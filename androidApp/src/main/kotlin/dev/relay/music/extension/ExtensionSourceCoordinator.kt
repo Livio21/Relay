@@ -7,32 +7,39 @@ import kotlinx.coroutines.CancellationException
 /**
  * Runs search/browse across installed source extensions and resolves selected tracks just in
  * time for playback or download. Owns the track → source mapping; persistence and UI state stay
- * with the host activity, which reports source failures through [onSourceFailure].
+ * with the host activity, which decides what a reported failure means.
  */
 internal class ExtensionSourceCoordinator(
     private val loader: AndroidExtensionLoader,
     private val storedSettings: (extensionId: String) -> Map<String, String>,
     private val accounts: ExtensionAccountManager,
-    private val onSourceFailure: suspend (InstalledExtension, Throwable) -> Unit,
 ) {
     private val origins = mutableMapOf<String, LoadedRelaySource>()
 
     suspend fun query(
         entries: List<Pair<InstalledExtension, ExtensionCatalogEntry>>,
         request: SourceBrowseRequest,
-    ): List<ExtensionSourceResults> {
+    ): SourceQueryOutcome {
         if (!request.appendsResults) origins.clear()
         val results = mutableListOf<ExtensionSourceResults>()
+        val failures = mutableListOf<SourceQueryFailure>()
         val sourceQuery = request.field.toSourceQuery(request.query)
         entries.forEach { (installed, entry) ->
             val sources = loader.load(entry).getOrElse { error ->
                 if (error is CancellationException) throw error
-                onSourceFailure(installed, error)
+                failures += SourceQueryFailure(installed, entry.name, error, error is ExtensionContractViolation)
                 emptyList()
             }.onEach { source ->
                 runCatching { loader.applySettings(source, storedSettings(entry.id)) }
             }
-            if (!prepareAccount(entry, sources)) return@forEach
+            if (sources.isEmpty()) return@forEach
+            when (val gate = prepareAccount(entry, sources)) {
+                AccountGate.Ready -> Unit
+                is AccountGate.Unavailable -> {
+                    failures += SourceQueryFailure(installed, entry.name, IllegalStateException(gate.message), contractViolation = false)
+                    return@forEach
+                }
+            }
             var failure: Throwable? = null
             for (source in sources) {
                 try {
@@ -42,7 +49,22 @@ internal class ExtensionSourceCoordinator(
                     } else {
                         loader.search(source, sourceQuery, request.page)
                     }
-                    val listings = if (request.page == 1) loader.listings(source) else emptyList()
+                    // Browse shelves are a bonus on top of search results: a listings timeout
+                    // must not throw away tracks the source already returned.
+                    val listings = if (request.page == 1) {
+                        try {
+                            loader.listings(source)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Throwable) {
+                            failures += SourceQueryFailure(
+                                installed, entry.name, error, error is ExtensionContractViolation,
+                            )
+                            emptyList()
+                        }
+                    } else {
+                        emptyList()
+                    }
                     result.tracks.forEach { track -> if (source.account == null) origins[track.key] = source }
                     if (result.tracks.isNotEmpty() || listings.isNotEmpty()) {
                         results += result.copy(listings = listings)
@@ -53,9 +75,11 @@ internal class ExtensionSourceCoordinator(
                     break
                 }
             }
-            failure?.let { onSourceFailure(installed, it) }
+            failure?.let {
+                failures += SourceQueryFailure(installed, entry.name, it, it is ExtensionContractViolation)
+            }
         }
-        return results
+        return SourceQueryOutcome(results, failures)
     }
 
     fun isExtensionTrack(track: Track): Boolean = track.sourceId.startsWith("extension:")
@@ -74,25 +98,53 @@ internal class ExtensionSourceCoordinator(
     fun clearOrigins() = origins.clear()
 
     /**
-     * Applies a valid token before source work. An account source without a token is skipped;
-     * an extension with no account, or one whose account spec returns null, is left to the source.
+     * Applies a valid token before source work. An account source without a token is skipped
+     * with a visible reason; an extension with no account, or one whose account spec returns
+     * null, is left to the source.
      */
-    private suspend fun prepareAccount(entry: ExtensionCatalogEntry, sources: List<LoadedRelaySource>): Boolean {
-        val account = accountSourceOf(sources)?.account ?: return true
-        val source = sources.firstOrNull { it.account === account } ?: return true
-        val spec = runCatching { loader.accountSpec(source) }.getOrNull()
+    private suspend fun prepareAccount(entry: ExtensionCatalogEntry, sources: List<LoadedRelaySource>): AccountGate {
+        val account = accountSourceOf(sources)?.account ?: return AccountGate.Ready
+        val source = sources.firstOrNull { it.account === account } ?: return AccountGate.Ready
+        val spec = try {
+            loader.accountSpec(source)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            return AccountGate.Unavailable(
+                "${entry.name} sign-in could not be checked: ${error.message ?: "the source did not respond."}",
+            )
+        }
         if (spec == null) {
             runCatching { loader.applyAccessToken(account, null, 0L) }
-            return true
+            return AccountGate.Ready
         }
-        val token = runCatching { accounts.accessToken(entry.id, spec) }.getOrNull()
+        val hadTokens = runCatching { accounts.hasTokens(entry.id, spec) }.getOrDefault(false)
+        val token = try {
+            accounts.accessToken(entry.id, spec)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            return AccountGate.Unavailable(
+                "${spec.providerName} sign-in could not be refreshed: ${error.message ?: "try again."}",
+            )
+        }
         if (token == null) {
             runCatching { loader.applyAccessToken(account, null, 0L) }
-            return false
+            val message = if (hadTokens) {
+                "${spec.providerName} sign-in has expired. Sign in again to search ${entry.name}."
+            } else {
+                "Sign in to ${spec.providerName} to search ${entry.name}."
+            }
+            return AccountGate.Unavailable(message)
         }
-        return runCatching {
+        return try {
             loader.applyAccessToken(account, token.accessToken, token.expiresAtEpochMs)
-        }.isSuccess
+            AccountGate.Ready
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            AccountGate.Unavailable("${spec.providerName} sign-in could not be applied: ${error.message ?: "try again."}")
+        }
     }
 
     private fun accountSourceOf(sources: List<LoadedRelaySource>): LoadedRelaySource? =
@@ -185,3 +237,38 @@ internal data class SourceSetup(
     val settings: List<SourceSettingDefinition>,
     val accountSpec: RelaySourceAccountSpec?,
 )
+
+/** One source that could not answer. Only a contract violation is grounds for disabling it. */
+internal data class SourceQueryFailure(
+    val installed: InstalledExtension,
+    val extensionName: String,
+    val error: Throwable,
+    val contractViolation: Boolean,
+)
+
+internal data class SourceQueryOutcome(
+    val results: List<ExtensionSourceResults>,
+    val failures: List<SourceQueryFailure>,
+)
+
+/**
+ * User-facing text for a query with failures. Contract violations are shown as a disable,
+ * everything else (timeout, network, sign-in required) leaves the source enabled.
+ */
+internal fun sourceSearchMessage(failures: List<SourceQueryFailure>, resultCount: Int): String? {
+    val lines = failures.map { failure ->
+        val reason = failure.error.message?.trim()?.take(240)?.ifBlank { null } ?: "the source did not respond."
+        if (failure.contractViolation) "${failure.extensionName} was disabled: $reason"
+        else "${failure.extensionName}: $reason"
+    }
+    return when {
+        lines.isNotEmpty() -> lines.joinToString("\n")
+        resultCount == 0 -> "No source results found."
+        else -> null
+    }
+}
+
+private sealed interface AccountGate {
+    data object Ready : AccountGate
+    data class Unavailable(val message: String) : AccountGate
+}

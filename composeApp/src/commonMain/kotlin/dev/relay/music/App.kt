@@ -95,7 +95,15 @@ internal fun RelayAppContent(
     val extensionsSubmenu = destination.extensionsSubmenu
     val browsedRepositoryId = destination.browsedRepositoryId
     val extensionsTab = destination.extensionsTab
-    val selectedCatalogExtension = destination.selectedCatalogExtension
+    // The destination stores what was tapped; the catalog keeps moving. Resolve the same
+    // source against the latest trusted catalog so a finished update does not leave a stale
+    // "UPDATE SOURCE" screen behind.
+    val selectedCatalogExtension = destination.selectedCatalogExtension?.let { selected ->
+        state.repositoryCatalogs[selected.repository.id]
+            ?.firstOrNull { it.id == selected.entry.id && it.kind == selected.entry.kind }
+            ?.let { latest -> selected.copy(entry = latest) }
+            ?: selected
+    }
     val browsedExtensionId = destination.browsedExtensionId
     val queueOpen = destination.queueOpen
     val lyricsOpen = destination.lyricsOpen
@@ -748,14 +756,14 @@ internal fun RelayAppContent(
     }
 }
 
-private val PAGE_TITLES = listOf("LIBRARY", "NOW PLAYING", "PLAYLISTS", "INSIGHTS", "EXTENSIONS", "SETTINGS")
+private val PAGE_TITLES = listOf("LIBRARY", "NOW PLAYING", "PLAYLISTS", "INSIGHTS", "SOURCES", "SETTINGS")
 
 internal val METRO_SECTIONS = listOf(
     MetroSection("Library", "albums · artists · songs", RelayIcons.Library),
     MetroSection("Now playing", "what's on", RelayIcons.Play),
     MetroSection("Playlists", "your lists", RelayIcons.Queue),
     MetroSection("Insights", "listening", RelayIcons.Insights),
-    MetroSection("Extensions", "sources", RelayIcons.Extension),
+    MetroSection("Sources", "search · browse", RelayIcons.Extension),
     MetroSection("Settings", "relay", RelayIcons.Settings),
 )
 internal const val LIBRARY_VIEW = 0

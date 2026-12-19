@@ -152,6 +152,16 @@ fun InstalledExtension.validate(): String? = when {
 fun InstalledExtension.resolvedCatalogEntry(candidates: Iterable<ExtensionCatalogEntry> = emptyList()): ExtensionCatalogEntry? =
     catalogSnapshot?.takeIf { it.matches(this) } ?: candidates.firstOrNull { it.matches(this) }
 
+/**
+ * The catalog row a source's details screen opens. Prefer the current trusted row for this
+ * source so an available update is visible even though the installed version differs; fall back
+ * to the exact installed snapshot when the catalog did not load its row.
+ */
+fun InstalledExtension.detailCatalogEntry(candidates: Iterable<ExtensionCatalogEntry>): ExtensionCatalogEntry? {
+    val valid = candidates.filter { it.validate() == null }
+    return valid.firstOrNull { it.id == extensionId && it.kind == kind } ?: resolvedCatalogEntry(valid)
+}
+
 private fun ExtensionCatalogEntry.matches(installed: InstalledExtension): Boolean =
     validate() == null && id == installed.extensionId && version == installed.version && kind == installed.kind &&
         permissions == installed.permissions && androidPackageName == installed.androidPackageName &&

@@ -22,6 +22,7 @@ import dev.relay.music.extension.validate
 import dev.relay.music.extension.asInstalled
 import dev.relay.music.extension.disabled
 import dev.relay.music.extension.resolvedCatalogEntry
+import dev.relay.music.extension.detailCatalogEntry
 import dev.relay.music.extension.SourceBrowseRequest
 import dev.relay.music.extension.SourceSearchField
 import dev.relay.music.extension.SourceSettingDefinition
@@ -129,6 +130,14 @@ class ExtensionProtocolTest {
         val legacy = installed.copy(catalogSnapshot = null)
         assertNull(legacy.resolvedCatalogEntry(listOf(entry.copy(version = "2.0.0"))))
         assertEquals(entry, legacy.resolvedCatalogEntry(listOf(entry.copy(version = "2.0.0"), entry)))
+
+        // An installed source stays openable while a newer catalog row is available, and when
+        // the catalog refresh did not return a valid row.
+        val newer = entry.copy(version = "2.0.0")
+        assertEquals(newer, installed.detailCatalogEntry(listOf(newer)))
+        assertEquals(entry, installed.detailCatalogEntry(emptyList()))
+        assertEquals(entry, installed.detailCatalogEntry(listOf(newer.copy(artifactSha256 = "invalid"))))
+        assertEquals(newer, legacy.detailCatalogEntry(listOf(newer)))
         assertNull(entry.asInstalled(descriptor.id, "Extension rejected the handshake.").validate())
         val disabled = entry.asInstalled(descriptor.id).disabled(" ")
         assertEquals("Extension failed to respond.", disabled.disabledReason)

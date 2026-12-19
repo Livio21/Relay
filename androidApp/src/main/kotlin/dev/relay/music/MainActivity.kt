@@ -135,6 +135,8 @@ import dev.relay.music.extension.SourceAccountStatus
 import dev.relay.music.extension.SourceAccountUi
 import dev.relay.music.source.api.RelaySourceAccountSpec
 import dev.relay.music.extension.ExtensionSourceResults
+import dev.relay.music.extension.SourceQueryFailure
+import dev.relay.music.extension.sourceSearchMessage
 import dev.relay.music.extension.ExtensionDownloadProgress
 import dev.relay.music.extension.RemoteTrackDownloadProgress
 import dev.relay.music.extension.InstalledExtension
@@ -224,7 +226,6 @@ class MainActivity : ComponentActivity() {
             extensionLoader,
             { relaySettings.sourceSettings[it].orEmpty() },
             extensionAccounts,
-            ::disableExtension,
         )
     }
     private val remoteTrackDownloadClient by lazy { RemoteTrackDownloadClient(applicationContext) }
@@ -1467,19 +1468,38 @@ class MainActivity : ComponentActivity() {
                 extensionSourceMessage = "Install a source extension, then refresh its repository if it is not listed here."
                 return@launch
             }
-            val results = extensionSources.query(entries, request)
+            val outcome = extensionSources.query(entries, request)
+            disableContractViolatingSources(outcome.failures)
             extensionSourceResults = if (request.appendsResults) {
                 extensionSourceResults.map { existing ->
-                    results.firstOrNull { it.extensionId == existing.extensionId }
+                    outcome.results.firstOrNull { it.extensionId == existing.extensionId }
                         ?.let { next -> next.copy(tracks = existing.tracks + next.tracks, listings = existing.listings) }
                         ?: existing
                 }
             } else {
-                results
+                outcome.results
             }
-            extensionSourceMessage =
-                if (extensionSourceResults.isEmpty()) "No source results found. Check Installed for disabled extensions." else null
+            extensionSourceMessage = sourceSearchMessage(outcome.failures, extensionSourceResults.size)
         }
+    }
+
+    /**
+     * A network failure, timeout or signed-out source says nothing about the extension's
+     * contract. Only a response the host rejected may persistently disable the source.
+     */
+    private suspend fun disableContractViolatingSources(failures: List<SourceQueryFailure>) {
+        val broken = failures.filter { it.contractViolation }
+        if (broken.isEmpty()) return
+        val reasons = broken.associate { failure ->
+            Triple(failure.installed.repositoryId, failure.installed.extensionId, failure.installed.version) to
+                (failure.error.message?.takeIf { it.isNotBlank() } ?: "The source returned an invalid response.")
+        }
+        val updated = relaySettings.installedExtensions.map { installed ->
+            val reason = reasons[Triple(installed.repositoryId, installed.extensionId, installed.version)]
+                ?: return@map installed
+            installed.disabled(reason)
+        }
+        settingsStore.save(relaySettings.copy(installedExtensions = updated))
     }
 
     private fun selectTrack(selected: Track) {
@@ -1559,11 +1579,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadSourceSettingSchema(extensionId: String) {
-        val entry = relaySettings.installedExtensions
-            .firstOrNull { it.extensionId == extensionId }
-            ?.let { installed ->
-                installed.resolvedCatalogEntry(repositoryCatalogs[installed.repositoryId].orEmpty())
-            } ?: return
+        val installed = relaySettings.installedExtensions.firstOrNull { it.extensionId == extensionId }
+        val entry = installed?.resolvedCatalogEntry(repositoryCatalogs[installed.repositoryId].orEmpty())
+        if (entry == null) {
+            // Without a trusted entry there is nothing to load; an empty schema lets the detail
+            // screen leave its "LOADING SOURCE…" state instead of never enabling BROWSE MUSIC.
+            sourceSettingSchemas = sourceSettingSchemas + (extensionId to emptyList())
+            sourceAccountSpecs = sourceAccountSpecs - extensionId
+            sourceAccounts = sourceAccounts - extensionId
+            return
+        }
         activityScope.launch {
             extensionSources.sourceSetup(entry).onSuccess { setup ->
                 sourceSettingSchemas = sourceSettingSchemas + (extensionId to setup.settings)
@@ -1694,16 +1719,6 @@ class MainActivity : ComponentActivity() {
                 ?.let { entry -> installed to entry }
         }
         .toList()
-
-    private suspend fun disableExtension(installed: InstalledExtension, error: Throwable) {
-        val updated = installed.disabled(error.message ?: error::class.java.simpleName)
-        settingsStore.save(
-            relaySettings.copy(
-                installedExtensions = relaySettings.installedExtensions
-                    .filterNot { it.repositoryId == updated.repositoryId && it.extensionId == updated.extensionId } + updated,
-            ),
-        )
-    }
 
     private fun exportBackup() {
         chooseBackupSections("Create backup", RelayBackupSection.all) { sections ->

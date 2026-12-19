@@ -70,6 +70,8 @@ Relay validates every response and disables a source that violates them:
 
 Relay has no DRM decryption path. A source that handles DRM must do its own licence/decryption/remuxing and return a playable URL; it can serve the result from its own loopback server. Extensions are personal-use tools; their authors are responsible for what they access. See `relay-extensions/EXTENSION_AUTHORING.md` §1.5.
 
+A response that breaks these bounds disables the source. A timeout, network failure or missing account token is reported in the search screen but leaves the source enabled and retryable.
+
 ## Eager vs lazy streams
 
 - **API-backed source, stream URL free in the search response:** set `streamUrl` on each track; skip `resolveStreamUrl`.

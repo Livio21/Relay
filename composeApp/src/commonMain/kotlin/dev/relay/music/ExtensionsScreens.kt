@@ -56,6 +56,7 @@ import dev.relay.music.extension.SourceAccountUi
 import dev.relay.music.extension.SourceSettingDefinition
 import dev.relay.music.extension.SourceSettingType
 import dev.relay.music.extension.isCompatible
+import dev.relay.music.extension.detailCatalogEntry
 import dev.relay.music.model.Playlist
 import dev.relay.music.model.Track
 import dev.relay.music.settings.RelaySettings
@@ -88,6 +89,22 @@ internal data class CatalogExtension(
     val repository: RepositoryDescriptor,
     val entry: ExtensionCatalogEntry,
 )
+
+/**
+ * What an installed source's details open: the newest trusted catalog row when there is one
+ * (so an available update is visible), otherwise the exact installed snapshot. An installed
+ * source must stay openable when the catalog moved on or a refresh did not load its row.
+ */
+private fun InstalledExtension.detailCatalogExtension(
+    settings: RelaySettings,
+    repositoryCatalogs: Map<String, List<ExtensionCatalogEntry>>,
+): CatalogExtension? {
+    val repository = settings.trustedRepositories.firstOrNull { it.id == repositoryId } ?: return null
+    val entry = detailCatalogEntry(repositoryCatalogs[repositoryId].orEmpty()) ?: return null
+    return CatalogExtension(repository, entry)
+}
+
+private fun countLabel(count: Int, noun: String): String = "$count $noun${if (count == 1) "" else "s"}"
 
 private fun InstalledExtension.asInstalledComponent() = InstalledComponent(
     identity = ComponentIdentity(kind.toUpdatableComponentKind(), repositoryId, extensionId),
@@ -224,7 +241,6 @@ internal fun ExtensionsScreen(
                     settings = settings,
                     repositoryCatalogs = repositoryCatalogs,
                     repositoryMessages = repositoryMessages,
-                    onBack = { onSubmenuChange(null) },
                     onRefresh = { onRefreshRepository(repository) },
                     onOpenSourceSearch = { onSubmenuChange(ExtensionsSubmenu.SOURCE_SEARCH) },
                     onExtensionSelected = onExtensionSelected,
@@ -416,17 +432,13 @@ internal fun ExtensionCatalogScreen(
                     settings.installedExtensions.forEach { installed ->
                         InstalledExtensionRow(
                             installed = installed,
-                            catalogExtension = catalogExtensions.firstOrNull {
-                                it.repository.id == installed.repositoryId && it.entry.id == installed.extensionId &&
-                                    it.entry.version == installed.version
-                            },
+                            catalogExtension = installed.detailCatalogExtension(settings, repositoryCatalogs),
                             componentUpdate = componentUpdates.firstOrNull {
                                 it.installed.identity == installed.asInstalledComponent().identity
                             },
                             orphaned = settings.trustedRepositories.none { it.id == installed.repositoryId },
                             download = extensionDownload?.takeIf { it.extensionId == installed.extensionId },
                             onOpen = onExtensionSelected,
-                            onUpdate = { extension -> onInstallExtension(extension.repository, extension.entry) },
                             onSetEnabled = onSetExtensionEnabled,
                             onUninstall = onUninstallExtension,
                         )
@@ -538,68 +550,68 @@ private fun InstalledExtensionRow(
     orphaned: Boolean,
     download: ExtensionDownloadProgress?,
     onOpen: (CatalogExtension) -> Unit,
-    onUpdate: (CatalogExtension) -> Unit,
     onSetEnabled: (InstalledExtension, Boolean) -> Unit,
     onUninstall: (InstalledExtension) -> Unit,
 ) {
-    val update = componentUpdate?.takeIf { it.isActionable }?.candidate?.payload
     val isThemePack = installed.kind == ExtensionKind.THEME_PACK
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp)
-            .then(
-                if (catalogExtension == null) Modifier else Modifier
-                    .semantics { contentDescription = "Inspect ${catalogExtension.entry.name}" }
-                    .clickable(role = Role.Button) { onOpen(catalogExtension) },
-            )
-            .padding(vertical = 8.dp),
-    ) {
-        BasicText(
-            installed.catalogSnapshot?.name ?: catalogExtension?.entry?.name ?: installed.extensionId,
-            style = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp),
-        )
-        BasicText(
-            listOfNotNull(
-                installed.version,
-                if (isThemePack) "installed" else if (installed.enabled) "enabled" else "disabled",
-                "orphaned".takeIf { orphaned },
-                componentUpdate?.candidate?.version?.let { "${componentUpdate.status.displayName().lowercase()} $it" },
-            ).joinToString(" · "),
-            style = RelayType.Kicker,
-            modifier = Modifier.padding(top = 2.dp),
-        )
-        installed.disabledReason?.takeUnless { isThemePack }?.let { reason ->
-            BasicText(reason, style = RelayType.Metadata, modifier = Modifier.padding(top = 4.dp))
+    val name = installed.catalogSnapshot?.name ?: catalogExtension?.entry?.name ?: installed.extensionId
+    val openable = catalogExtension != null
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .then(
+                    if (catalogExtension == null) Modifier else Modifier
+                        .semantics { contentDescription = "Open $name details" }
+                        .clickable(role = Role.Button) { onOpen(catalogExtension) },
+                )
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                BasicText(name, style = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp))
+                BasicText(
+                    listOfNotNull(
+                        installed.version,
+                        if (isThemePack) "installed" else if (installed.enabled) "enabled" else "disabled",
+                        "orphaned".takeIf { orphaned },
+                        componentUpdate?.candidate?.version?.let { "${componentUpdate.status.displayName().lowercase()} $it" },
+                    ).joinToString(" · "),
+                    style = RelayType.Kicker,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                installed.disabledReason?.takeUnless { isThemePack }?.let { reason ->
+                    BasicText(reason, style = RelayType.Metadata, modifier = Modifier.padding(top = 4.dp))
+                }
+                if (orphaned) {
+                    BasicText(
+                        "Repository removed. This extension will not receive updates.",
+                        style = RelayType.Metadata,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            if (openable) {
+                RelayIcon(RelayIcons.ChevronRight, null, tint = RelayColors.Muted, size = 18.dp)
+            }
         }
-        if (orphaned) {
-            BasicText(
-                "Repository removed. This extension will not receive updates.",
-                style = RelayType.Metadata,
-                modifier = Modifier.padding(top = 4.dp),
+        if (download != null) ExtensionDownloadBar(download)
+        // A row without an openable detail (orphaned or an unresolved catalog row) still
+        // needs its own controls; every normal source row manages them from its details.
+        if (!openable) {
+            if (!isThemePack) TransportAction(
+                label = if (installed.enabled) "DISABLE" else "ENABLE",
+                description = "${if (installed.enabled) "Disable" else "Enable"} $name",
+                enabled = download == null,
+                onClick = { onSetEnabled(installed, !installed.enabled) },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
-        }
-        if (!isThemePack) TransportAction(
-            label = if (installed.enabled) "DISABLE" else "ENABLE",
-            description = "${if (installed.enabled) "Disable" else "Enable"} ${installed.catalogSnapshot?.name ?: installed.extensionId}",
-            enabled = download == null,
-            onClick = { onSetEnabled(installed, !installed.enabled) },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        )
-        if (orphaned || isThemePack) TransportAction(
-            label = if (isThemePack) "REMOVE" else "UNINSTALL",
-            description = if (isThemePack) "Remove theme pack ${installed.extensionId}" else "Uninstall orphaned extension ${installed.extensionId}",
-            enabled = download == null && (isThemePack || installed.androidPackageName != null),
-            onClick = { onUninstall(installed) },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        )
-        when {
-            download != null -> ExtensionDownloadBar(download)
-            update != null -> TransportAction(
-                label = "UPDATE",
-                description = "Update ${update.entry.name} to ${update.entry.version}",
-                enabled = true,
-                onClick = { onUpdate(update) },
+            if (orphaned || isThemePack) TransportAction(
+                label = if (isThemePack) "REMOVE" else "UNINSTALL",
+                description = if (isThemePack) "Remove theme pack $name" else "Uninstall orphaned extension $name",
+                enabled = download == null && (isThemePack || installed.androidPackageName != null),
+                onClick = { onUninstall(installed) },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
         }
@@ -636,13 +648,16 @@ private fun ExtensionDetailsScreen(
     val isThemePack = entry.kind == ExtensionKind.THEME_PACK
     val source = entry.kind == ExtensionKind.SOURCE
     val installedCurrent = installed?.version == entry.version
-    val canBrowse = installedCurrent && installed.enabled && source
+    // Browsing follows the installed, enabled source, not whichever catalog version is open:
+    // an available update is an offer beside the source, never a gate on using it.
+    val sourceReady = source && installed?.enabled == true
     val permissions = entry.permissions
         .joinToString(" · ") { permission -> permission.name.replace('_', ' ') }
         .ifBlank { "none" }
-    val sourceSetupLoading = source && installedCurrent && installed.enabled && settingSchema == null
+    val sourceSetupLoading = sourceReady && settingSchema == null
+    var showDetails by remember(entry.id) { mutableStateOf(false) }
 
-    LaunchedEffect(entry.id, installed?.enabled, source) {
+    LaunchedEffect(entry.id, installed?.version, installed?.enabled, source) {
         if (source && installed?.enabled == true) onLoadSourceSettings(entry.id)
     }
 
@@ -655,15 +670,26 @@ private fun ExtensionDetailsScreen(
         BasicText(entry.name, style = RelayType.HeroTitle)
         BasicText(
             buildString {
-                append(entry.version)
-                append(" · ")
-                append(formatFileSize(entry.artifactSizeBytes))
-                append(" · ")
-                append(if (entry.isCompatible) "compatible" else "incompatible")
+                if (installed != null) {
+                    append(if (installed.enabled) "enabled" else "disabled")
+                    append(" · installed ")
+                    append(installed.version)
+                } else {
+                    append(entry.version)
+                    append(" · ")
+                    append(formatFileSize(entry.artifactSizeBytes))
+                    append(" · ")
+                    append(if (entry.isCompatible) "compatible" else "incompatible")
+                }
             },
             style = RelayType.Kicker,
             modifier = Modifier.padding(top = 6.dp),
         )
+        if (installed != null) {
+            installed.disabledReason?.takeUnless { isThemePack }?.let { reason ->
+                BasicText(reason, style = RelayType.Metadata, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
         BasicText(
             if (source) "search · browse" else entry.kind.name.replace('_', ' ').lowercase(),
             style = RelayType.Kicker.copy(color = RelayColors.Signal),
@@ -678,21 +704,21 @@ private fun ExtensionDetailsScreen(
             )
         } else if (download == null) {
             when {
-                canBrowse && sourceSetupLoading -> TransportAction(
+                sourceReady && sourceSetupLoading -> TransportAction(
                     label = "LOADING SOURCE…",
                     description = "Loading source setup for ${entry.name}",
                     enabled = false,
                     onClick = {},
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
                 )
-                canBrowse && account != null && account.status != SourceAccountStatus.CONNECTED -> TransportAction(
+                sourceReady && account != null && account.status != SourceAccountStatus.CONNECTED -> TransportAction(
                     label = "SIGN IN WITH ${account.providerName.uppercase()}",
                     description = "Sign in with ${account.providerName}",
                     enabled = true,
                     onClick = onSourceAccountAction,
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
                 )
-                canBrowse -> TransportAction(
+                sourceReady -> TransportAction(
                     label = "BROWSE MUSIC",
                     description = "Browse music from ${entry.name}",
                     enabled = true,
@@ -704,13 +730,6 @@ private fun ExtensionDetailsScreen(
                     description = "Enable ${entry.name} after verification",
                     enabled = true,
                     onClick = { onSetExtensionEnabled(installed, true) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-                )
-                installed != null && !installedCurrent -> TransportAction(
-                    label = if (isThemePack) "UPDATE THEME" else "UPDATE SOURCE",
-                    description = "Download and verify ${entry.name} ${entry.version}",
-                    enabled = true,
-                    onClick = { onInstallExtension(extension.repository, entry) },
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
                 )
                 installed == null && isThemePack -> TransportAction(
@@ -727,18 +746,18 @@ private fun ExtensionDetailsScreen(
                     onClick = { onInstallExtension(extension.repository, entry) },
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
                 )
-                installedCurrent -> Unit
-                else -> BasicText(
+                installed == null -> BasicText(
                     "This catalog artifact is not an Android APK.",
                     style = RelayType.Metadata,
                     modifier = Modifier.padding(top = 14.dp),
                 )
+                else -> Unit
             }
         } else {
             ExtensionDownloadBar(download)
         }
 
-        if (canBrowse && account != null && account.status == SourceAccountStatus.ERROR) {
+        if (sourceReady && account != null && account.status == SourceAccountStatus.ERROR) {
             account.message?.let { message ->
                 BasicText(
                     message,
@@ -747,7 +766,17 @@ private fun ExtensionDetailsScreen(
                 )
             }
         }
-        if (canBrowse && account != null && account.status == SourceAccountStatus.CONNECTED) {
+
+        if (installed?.enabled == true && source) {
+            SourceSettingsSection(
+                extensionId = entry.id,
+                schema = settingSchema,
+                values = settingValues,
+                onChange = onSourceSettingsChange,
+            )
+        }
+
+        if (sourceReady && account != null && account.status == SourceAccountStatus.CONNECTED) {
             BasicText(
                 "${account.providerName.uppercase()} ACCOUNT",
                 style = RelayType.Kicker,
@@ -762,56 +791,48 @@ private fun ExtensionDetailsScreen(
             )
         }
 
-        BasicText(
-            "signed by ${extension.repository.name}",
-            style = RelayType.Metadata.copy(color = RelayColors.Paper),
-            modifier = Modifier.padding(top = 16.dp),
-        )
-        BasicText(
-            "Relay verifies the repository signature and this source's declared permissions. " +
-                "The repository and source authors are responsible for their content.",
-            style = RelayType.Metadata,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        ExtensionDetail("repository", extension.repository.name)
-        ExtensionDetail("type", entry.kind.name.replace('_', ' ').lowercase())
-        ExtensionDetail("api", "${entry.api.minimum}–${entry.api.maximum}")
-        ExtensionDetail("permissions", permissions)
-        ExtensionDetail("signer", "P-256 key trusted for ${extension.repository.name}")
-        entry.androidPackageName?.let { ExtensionDetail("android package", it) }
-        entry.androidSigningCertificateSha256?.let { ExtensionDetail("apk signer", it) }
-        ExtensionDetail("artifact", entry.artifactUrl)
-        installed?.let {
-            ExtensionDetail("status", if (it.enabled) "enabled" else "disabled${it.disabledReason?.let { reason -> " — $reason" }.orEmpty()}")
-        }
-
-        if (installed?.enabled == true && source) {
-            SourceSettingsSection(
-                extensionId = entry.id,
-                schema = settingSchema,
-                values = settingValues,
-                onChange = onSourceSettingsChange,
-            )
+        if (installed != null && !installedCurrent && entry.isCompatible && download == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 22.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                BasicText(
+                    "${installed.version} → ${entry.version}",
+                    style = RelayType.Track.copy(fontSize = 18.sp, lineHeight = 22.sp, color = RelayColors.Paper),
+                    modifier = Modifier.weight(1f),
+                )
+                TransportAction(
+                    label = "UPDATE",
+                    description = "Update ${entry.name} to ${entry.version}",
+                    enabled = true,
+                    onClick = { onInstallExtension(extension.repository, entry) },
+                    modifier = Modifier.width(112.dp),
+                )
+            }
         }
 
         if (installed != null) {
-            ExtensionDetail("installed version", installed.version)
-            if (!canBrowse) {
-                TransportAction(
-                    label = if (installed.enabled) "DISABLE SOURCE" else "ENABLE SOURCE",
-                    description = if (installed.enabled) "Disable ${entry.name}" else "Enable ${entry.name} after verification",
+            val canDisable = source && installed.enabled
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (canDisable) TransportAction(
+                    label = "DISABLE SOURCE",
+                    description = "Disable ${entry.name}",
                     enabled = download == null,
-                    onClick = { onSetExtensionEnabled(installed, !installed.enabled) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                    onClick = { onSetExtensionEnabled(installed, false) },
+                    modifier = Modifier.weight(1f),
+                )
+                TransportAction(
+                    label = if (isThemePack) "REMOVE THEME" else "UNINSTALL",
+                    description = if (isThemePack) "Remove ${entry.name} from Relay" else "Uninstall ${entry.name} with Android confirmation",
+                    enabled = download == null && (isThemePack || installed.androidPackageName != null),
+                    onClick = { onUninstallExtension(installed) },
+                    modifier = if (canDisable) Modifier.weight(1f) else Modifier.fillMaxWidth(),
                 )
             }
-            TransportAction(
-                label = if (isThemePack) "REMOVE THEME" else "UNINSTALL SOURCE",
-                description = if (isThemePack) "Remove ${entry.name} from Relay" else "Uninstall ${entry.name} with Android confirmation",
-                enabled = download == null && (isThemePack || installed.androidPackageName != null),
-                onClick = { onUninstallExtension(installed) },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
         }
 
         entry.supportUrl?.let { supportUrl ->
@@ -822,6 +843,59 @@ private fun ExtensionDetailsScreen(
                 onClick = { onOpenSupportUrl(supportUrl) },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(top = 16.dp)
+                .semantics {
+                    contentDescription = if (showDetails) {
+                        "Hide repository and signature details"
+                    } else {
+                        "Show repository and signature details"
+                    }
+                }
+                .clickable(role = Role.Button) { showDetails = !showDetails },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(
+                "repository & signature details",
+                style = RelayType.Kicker.copy(color = RelayColors.Paper),
+                modifier = Modifier.weight(1f),
+            )
+            RelayIcon(
+                if (showDetails) RelayIcons.ChevronDown else RelayIcons.ChevronRight,
+                null,
+                tint = RelayColors.Muted,
+                size = 18.dp,
+            )
+        }
+        if (showDetails) {
+            BasicText(
+                "signed by ${extension.repository.name}",
+                style = RelayType.Metadata.copy(color = RelayColors.Paper),
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            BasicText(
+                "Relay verifies the repository signature and this source's declared permissions. " +
+                    "The repository and source authors are responsible for their content.",
+                style = RelayType.Metadata,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            ExtensionDetail("repository", extension.repository.name)
+            ExtensionDetail("type", entry.kind.name.replace('_', ' ').lowercase())
+            ExtensionDetail("api", "${entry.api.minimum}–${entry.api.maximum}")
+            ExtensionDetail("permissions", permissions)
+            ExtensionDetail("signer", "P-256 key trusted for ${extension.repository.name}")
+            entry.androidPackageName?.let { ExtensionDetail("android package", it) }
+            entry.androidSigningCertificateSha256?.let { ExtensionDetail("apk signer", it) }
+            ExtensionDetail("artifact", entry.artifactUrl)
+            ExtensionDetail("artifact size", formatFileSize(entry.artifactSizeBytes))
+            installed?.let {
+                ExtensionDetail("status", if (it.enabled) "enabled" else "disabled${it.disabledReason?.let { reason -> " — $reason" }.orEmpty()}")
+            }
         }
     }
 }
@@ -1238,7 +1312,7 @@ private fun SourcesRootScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BasicText(
-                    "${componentUpdates.size} updates available",
+                    "${countLabel(componentUpdates.size, "update")} available",
                     style = RelayType.HeroArtist.copy(fontSize = 18.sp, lineHeight = 22.sp, color = RelayColors.Signal),
                     modifier = Modifier.weight(1f),
                 )
@@ -1311,17 +1385,13 @@ private fun SourcesRootScreen(
             visibleInstalled.forEach { installed ->
                 InstalledExtensionRow(
                     installed = installed,
-                    catalogExtension = catalogExtensions.firstOrNull {
-                        it.repository.id == installed.repositoryId && it.entry.id == installed.extensionId &&
-                            it.entry.version == installed.version
-                    },
+                    catalogExtension = installed.detailCatalogExtension(settings, repositoryCatalogs),
                     componentUpdate = componentUpdates.firstOrNull {
                         it.installed.identity == installed.asInstalledComponent().identity
                     },
                     orphaned = settings.trustedRepositories.none { it.id == installed.repositoryId },
                     download = extensionDownload?.takeIf { it.extensionId == installed.extensionId },
                     onOpen = onExtensionSelected,
-                    onUpdate = { extension -> onInstallExtension(extension.repository, extension.entry) },
                     onSetEnabled = onSetExtensionEnabled,
                     onUninstall = onUninstallExtension,
                 )
@@ -1353,7 +1423,7 @@ private fun SourcesRootScreen(
                             style = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp),
                         )
                         BasicText(
-                            "$count sources · ${repositoryMessages[repository.id] ?: "not checked"}",
+                            "${countLabel(count, "source")} · ${repositoryMessages[repository.id] ?: "not checked"}",
                             style = RelayType.Kicker,
                             modifier = Modifier.padding(top = 2.dp),
                         )
@@ -1411,7 +1481,7 @@ private fun LocalLibraryRow(trackCount: Int, albumCount: Int, onClick: () -> Uni
         Column(modifier = Modifier.weight(1f)) {
             BasicText("local library", style = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp))
             BasicText(
-                "$albumCount albums · $trackCount tracks",
+                "${countLabel(albumCount, "album")} · ${countLabel(trackCount, "track")}",
                 style = RelayType.Kicker,
                 modifier = Modifier.padding(top = 2.dp),
             )
@@ -1449,7 +1519,6 @@ private fun RepositoryBrowseScreen(
     settings: RelaySettings,
     repositoryCatalogs: Map<String, List<ExtensionCatalogEntry>>,
     repositoryMessages: Map<String, String>,
-    onBack: () -> Unit,
     onRefresh: () -> Unit,
     onOpenSourceSearch: () -> Unit,
     onExtensionSelected: (CatalogExtension) -> Unit,
@@ -1485,20 +1554,13 @@ private fun RepositoryBrowseScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RelayIconButton(RelayIcons.Back, "Back to sources", onBack, tint = RelayColors.Paper)
-            BasicText("sources", style = RelayType.Metadata.copy(color = RelayColors.Muted))
-        }
         BasicText(
             repository.name,
             style = RelayType.HeroTitle,
             modifier = Modifier.padding(top = 4.dp),
         )
         BasicText(
-            "${repository.indexUrl.substringAfter("://").substringBefore("/")} · ${entries.count { it.kind == ExtensionKind.SOURCE }} sources · ${repositoryMessages[repository.id] ?: "not checked"}",
+            "${repository.indexUrl.substringAfter("://").substringBefore("/")} · ${countLabel(entries.count { it.kind == ExtensionKind.SOURCE }, "source")} · ${repositoryMessages[repository.id] ?: "not checked"}",
             style = RelayType.Kicker,
             modifier = Modifier.padding(top = 4.dp),
         )

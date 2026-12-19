@@ -20,7 +20,29 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** The extension returned data or metadata the host contract forbids. */
+internal class ExtensionContractViolation(message: String) : IllegalArgumentException(message)
+
+/** A source call exceeded Relay's deadline. This is transient, not a contract violation. */
+internal class ExtensionTimeoutException(message: String) : Exception(message)
+
+private class SourceCallOutcome<T>(val value: T)
+
+/** Bounded source call whose timeout stays inside this family, instead of cancelling the caller. */
+internal suspend fun <T> sourceCall(deadlineMs: Long, timeoutMessage: String, block: suspend () -> T): T {
+    val outcome = withTimeoutOrNull(deadlineMs) { SourceCallOutcome(block()) }
+    if (outcome == null) throw ExtensionTimeoutException(timeoutMessage)
+    return outcome.value
+}
+
+private fun contract(condition: Boolean, message: () -> String) {
+    if (!condition) throw ExtensionContractViolation(message())
+}
+
+private fun <T : Any> contractNotNull(value: T?, message: () -> String): T =
+    value ?: throw ExtensionContractViolation(message())
 
 /** Loads source classes from a verified extension APK, following Mihon's source-API model. */
 class AndroidExtensionLoader(
@@ -29,7 +51,7 @@ class AndroidExtensionLoader(
 ) {
     suspend fun load(entry: ExtensionCatalogEntry): Result<List<LoadedRelaySource>> = try {
         Result.success(
-            withTimeout(LOAD_TIMEOUT_MS) {
+            sourceCall(LOAD_TIMEOUT_MS, "The source took too long to load.") {
                 withContext(Dispatchers.IO) { runInterruptible { loadBlocking(entry) } }
             },
         )
@@ -40,30 +62,30 @@ class AndroidExtensionLoader(
     }
 
     private fun loadBlocking(entry: ExtensionCatalogEntry): List<LoadedRelaySource> {
-        require(entry.kind == ExtensionKind.SOURCE) { "Extension is not a source." }
-        require(entry.validate() == null) { entry.validate() ?: "Extension catalog entry is invalid." }
-        require(entry.isCompatible) {
+        contract(entry.kind == ExtensionKind.SOURCE) { "Extension is not a source." }
+        contract(entry.validate() == null) { entry.validate() ?: "Extension catalog entry is invalid." }
+        contract(entry.isCompatible) {
             "Requires extension API ${entry.api.minimum}-${entry.api.maximum}; Relay supports $SOURCE_API_MIN_VERSION-$SOURCE_API_ACCOUNT_VERSION."
         }
-        verifier.verify(entry)?.let(::error)
-        val applicationInfo = applicationInfo(entry.androidPackageName ?: error("Extension is not an Android APK."))
-        val metadata = requireNotNull(applicationInfo.metaData) { "Extension source metadata is missing." }
+        verifier.verify(entry)?.let { throw ExtensionContractViolation(it) }
+        val applicationInfo = applicationInfo(entry.androidPackageName ?: throw ExtensionContractViolation("Extension is not an Android APK."))
+        val metadata = contractNotNull(applicationInfo.metaData) { "Extension source metadata is missing." }
         val manifestApiVersion = metadata.getInt(RelaySourceApi.METADATA_API_VERSION, 0)
-        require(manifestApiVersion in RelaySourceApi.VERSION..RelaySourceApi.ACCOUNT_VERSION) {
+        contract(manifestApiVersion in RelaySourceApi.VERSION..RelaySourceApi.ACCOUNT_VERSION) {
             "Extension source API is incompatible."
         }
-        require(entry.api.accepts(manifestApiVersion)) {
+        contract(entry.api.accepts(manifestApiVersion)) {
             "Extension source API does not match its catalog entry."
         }
         metadata.getString(RelaySourceApi.METADATA_EXTENSION_ID)?.trim()?.takeIf(String::isNotEmpty)?.let { manifestId ->
-            require(manifestId == entry.id) { "Extension manifest ID does not match its catalog entry." }
+            contract(manifestId == entry.id) { "Extension manifest ID does not match its catalog entry." }
         }
         val entryClasses = metadata.getString(RelaySourceApi.METADATA_ENTRY_CLASS)
             ?.split(';')
             ?.map(String::trim)
             ?.filter(String::isNotEmpty)
             .orEmpty()
-        require(entryClasses.isNotEmpty() && entryClasses.size <= MAX_ENTRY_CLASSES) {
+        contract(entryClasses.isNotEmpty() && entryClasses.size <= MAX_ENTRY_CLASSES) {
             "Extension has no source entry class."
         }
 
@@ -76,12 +98,12 @@ class AndroidExtensionLoader(
             val entrySources = when (instance) {
                 is RelaySource -> listOf(instance)
                 is RelaySourceFactory -> {
-                    require(instance.getApiVersion() == manifestApiVersion) {
+                    contract(instance.getApiVersion() == manifestApiVersion) {
                         "Extension source factory API does not match its manifest."
                     }
                     instance.createSources()
                 }
-                else -> error("Extension entry does not implement RelaySource or RelaySourceFactory.")
+                else -> throw ExtensionContractViolation("Extension entry does not implement RelaySource or RelaySourceFactory.")
             }
             entrySources.map { source -> source to account }
         }
@@ -89,37 +111,40 @@ class AndroidExtensionLoader(
             if (found.none { it === account }) found.add(account)
             found
         }
-        require(accounts.size <= 1) { "Extension declares more than one source account." }
+        contract(accounts.size <= 1) { "Extension declares more than one source account." }
         if (accounts.isNotEmpty()) {
-            require(manifestApiVersion >= RelaySourceApi.ACCOUNT_VERSION) {
+            contract(manifestApiVersion >= RelaySourceApi.ACCOUNT_VERSION) {
                 "Source account support requires source API ${RelaySourceApi.ACCOUNT_VERSION}."
             }
         }
         val account = accounts.singleOrNull()
-        require(loadedEntries.isNotEmpty() && loadedEntries.size <= MAX_SOURCES) {
+        contract(loadedEntries.isNotEmpty() && loadedEntries.size <= MAX_SOURCES) {
             "Extension returned an invalid number of sources."
         }
         val sourceIds = mutableSetOf<String>()
         return loadedEntries.map { (source, _) ->
             val sourceId = source.getId().orEmpty()
             val sourceName = source.getName().orEmpty().trim()
-            require(sourceId.isValidSourceId() && sourceName.isNotEmpty() && sourceName.length <= 128) {
+            contract(sourceId.isValidSourceId() && sourceName.isNotEmpty() && sourceName.length <= 128) {
                 "Extension source identity is invalid."
             }
-            require(sourceIds.add(sourceId)) { "Extension source IDs are duplicated." }
+            contract(sourceIds.add(sourceId)) { "Extension source IDs are duplicated." }
             LoadedRelaySource(entry, source, sourceId, sourceName, account)
         }
     }
 
     /** Bounded, validated browse listings; an empty list means the source is search-only. */
-    suspend fun listings(source: LoadedRelaySource): List<SourceListing> = withTimeout(LISTINGS_TIMEOUT_MS) {
+    suspend fun listings(source: LoadedRelaySource): List<SourceListing> = sourceCall(
+        LISTINGS_TIMEOUT_MS,
+        "The source took too long to list its browse categories.",
+    ) {
         withContext(Dispatchers.IO) { runInterruptible { source.source.getListings() } }
     }.orEmpty().also { listings ->
-        require(listings.size <= MAX_LISTINGS) { "Extension returned too many listings." }
-        require(listings.all { it.getId().orEmpty().isValidListingId() && !it.getName().isNullOrBlank() && it.getName().length <= 64 }) {
+        contract(listings.size <= MAX_LISTINGS) { "Extension returned too many listings." }
+        contract(listings.all { it.getId().orEmpty().isValidListingId() && !it.getName().isNullOrBlank() && it.getName().length <= 64 }) {
             "Extension listing is invalid."
         }
-        require(listings.map { it.getId() }.distinct().size == listings.size) { "Extension listing IDs are duplicated." }
+        contract(listings.map { it.getId() }.distinct().size == listings.size) { "Extension listing IDs are duplicated." }
     }.map { SourceListing(it.getId(), it.getName().trim()) }
 
     suspend fun search(source: LoadedRelaySource, query: String, page: Int): ExtensionSourceResults {
@@ -139,7 +164,7 @@ class AndroidExtensionLoader(
         page: Int,
         request: () -> RelaySourcePage,
     ): ExtensionSourceResults {
-        val result = withTimeout(SEARCH_TIMEOUT_MS) {
+        val result = sourceCall(SEARCH_TIMEOUT_MS, "The source took too long to answer.") {
             withContext(Dispatchers.IO) { runInterruptible(block = request) }
         }
         return result.toResults(source.entry.id, source.sourceId, source.sourceName, page)
@@ -148,35 +173,53 @@ class AndroidExtensionLoader(
     /** Called just before playback or download for tracks whose search result had no stream URL. */
     suspend fun resolveStreamUrl(source: LoadedRelaySource, trackId: String): String? {
         require(trackId.isValidTrackId()) { "Extension track ID is invalid." }
-        return withTimeout(STREAM_TIMEOUT_MS) {
-            withContext(Dispatchers.IO) { runInterruptible { source.source.resolveStreamUrl(trackId) } }
-        }?.trim()?.takeIf(String::isValidMediaUrl)
+        return try {
+            sourceCall(STREAM_TIMEOUT_MS, "The source took too long to resolve a stream.") {
+                withContext(Dispatchers.IO) { runInterruptible { source.source.resolveStreamUrl(trackId) } }
+            }?.trim()?.takeIf(String::isValidMediaUrl)
+        } catch (_: ExtensionTimeoutException) {
+            null
+        }
     }
 
     suspend fun resolveArtworkUrl(source: LoadedRelaySource, trackId: String): String? {
         require(trackId.isValidTrackId()) { "Extension track ID is invalid." }
-        return withTimeout(ARTWORK_TIMEOUT_MS) {
-            withContext(Dispatchers.IO) { runInterruptible { source.source.resolveArtworkUrl(trackId) } }
-        }?.trim()?.takeIf(String::isValidMediaUrl)
+        return try {
+            sourceCall(ARTWORK_TIMEOUT_MS, "The source took too long to resolve artwork.") {
+                withContext(Dispatchers.IO) { runInterruptible { source.source.resolveArtworkUrl(trackId) } }
+            }?.trim()?.takeIf(String::isValidMediaUrl)
+        } catch (_: ExtensionTimeoutException) {
+            null
+        }
     }
 
     suspend fun resolveDownloadUrl(source: LoadedRelaySource, trackId: String): String? {
         require(trackId.isValidTrackId()) { "Extension track ID is invalid." }
-        return withTimeout(DOWNLOAD_URL_TIMEOUT_MS) {
-            withContext(Dispatchers.IO) { runInterruptible { source.source.resolveDownloadUrl(trackId) } }
-        }?.trim()?.takeIf(String::isValidMediaUrl)
+        return try {
+            sourceCall(DOWNLOAD_URL_TIMEOUT_MS, "The source took too long to resolve a download.") {
+                withContext(Dispatchers.IO) { runInterruptible { source.source.resolveDownloadUrl(trackId) } }
+            }?.trim()?.takeIf(String::isValidMediaUrl)
+        } catch (_: ExtensionTimeoutException) {
+            null
+        }
     }
 
     /** Allow-listed extra headers Relay attaches to this source's stream/artwork/download requests. */
-    suspend fun mediaRequestHeaders(source: LoadedRelaySource): Map<String, String> = withTimeout(LISTINGS_TIMEOUT_MS) {
+    suspend fun mediaRequestHeaders(source: LoadedRelaySource): Map<String, String> = sourceCall(
+        LISTINGS_TIMEOUT_MS,
+        "The source took too long to provide media headers.",
+    ) {
         withContext(Dispatchers.IO) { runInterruptible { source.source.getMediaRequestHeaders() } }
     }.orEmpty().let(::sanitizeMediaHeaders)
 
     /** Bounded, validated source preference schema; empty when the source declares none. */
-    suspend fun settingDefinitions(source: LoadedRelaySource): List<SourceSettingDefinition> = withTimeout(LISTINGS_TIMEOUT_MS) {
+    suspend fun settingDefinitions(source: LoadedRelaySource): List<SourceSettingDefinition> = sourceCall(
+        LISTINGS_TIMEOUT_MS,
+        "The source took too long to describe its settings.",
+    ) {
         withContext(Dispatchers.IO) { runInterruptible { source.source.getSettings() } }
     }.orEmpty().also { settings ->
-        require(settings.size <= MAX_SETTINGS) { "Extension declared too many settings." }
+        contract(settings.size <= MAX_SETTINGS) { "Extension declared too many settings." }
     }.map { setting ->
         SourceSettingDefinition(
             id = setting.getId().orEmpty(),
@@ -189,10 +232,10 @@ class AndroidExtensionLoader(
             defaultValue = setting.getDefaultValue().orEmpty(),
             choices = setting.getChoices().orEmpty().filterNotNull(),
         ).also { definition ->
-            definition.validate()?.let(::error)
+            definition.validate()?.let { throw ExtensionContractViolation(it) }
         }
     }.also { definitions ->
-        require(definitions.map { it.id }.distinct().size == definitions.size) { "Extension setting IDs are duplicated." }
+        contract(definitions.map { it.id }.distinct().size == definitions.size) { "Extension setting IDs are duplicated." }
     }
 
     /** Hands sanitized stored preference values to the source. Unknown or invalid values are dropped. */
@@ -200,7 +243,7 @@ class AndroidExtensionLoader(
         if (values.isEmpty()) return
         val sanitized = sanitizeSourceSettingValues(settingDefinitions(source), values)
         if (sanitized.isEmpty()) return
-        withTimeout(LISTINGS_TIMEOUT_MS) {
+        sourceCall(LISTINGS_TIMEOUT_MS, "The source took too long to apply its settings.") {
             withContext(Dispatchers.IO) { runInterruptible { source.source.applySettings(sanitized) } }
         }
     }
@@ -216,16 +259,16 @@ class AndroidExtensionLoader(
     /** Reads and validates the browser-account configuration declared by a loaded source. */
     suspend fun accountSpec(source: LoadedRelaySource): RelaySourceAccountSpec? {
         val account = source.account ?: return null
-        val spec = withTimeout(LISTINGS_TIMEOUT_MS) {
+        val spec = sourceCall(LISTINGS_TIMEOUT_MS, "The source took too long to describe its account.") {
             withContext(Dispatchers.IO) { runInterruptible { account.getAccountSpec() } }
         } ?: return null
-        spec.validationError()?.let(::error)
+        spec.validationError()?.let { throw ExtensionContractViolation(it) }
         return spec
     }
 
     /** Hands the host-managed user token to the extension object that declared the account. */
     suspend fun applyAccessToken(account: RelaySourceAccount, accessToken: String?, expiresAtEpochMs: Long) {
-        withTimeout(LISTINGS_TIMEOUT_MS) {
+        sourceCall(LISTINGS_TIMEOUT_MS, "The source took too long to accept the sign-in token.") {
             withContext(Dispatchers.IO) {
                 runInterruptible { account.applyAccessToken(accessToken, expiresAtEpochMs) }
             }
@@ -263,15 +306,15 @@ internal fun RelaySourcePage.toResults(
     sourceName: String,
     page: Int,
 ): ExtensionSourceResults {
-    require(sourceId.isValidSourceId() && sourceName.isNotBlank() && sourceName.length <= 128) {
+    contract(sourceId.isValidSourceId() && sourceName.isNotBlank() && sourceName.length <= 128) {
         "Extension source identity is invalid."
     }
     val sourceTracks = getTracks()
-    require(sourceTracks.size <= MAX_SOURCE_TRACKS) { "Extension returned too many tracks." }
+    contract(sourceTracks.size <= MAX_SOURCE_TRACKS) { "Extension returned too many tracks." }
     val tracks = sourceTracks.map { sourceTrack ->
-        requireNotNull(sourceTrack.toTrack(extensionId, sourceId)) { "Extension returned an invalid track." }
+        contractNotNull(sourceTrack.toTrack(extensionId, sourceId)) { "Extension returned an invalid track." }
     }
-    require(tracks.map { it.id }.distinct().size == tracks.size) { "Extension returned duplicate track IDs." }
+    contract(tracks.map { it.id }.distinct().size == tracks.size) { "Extension returned duplicate track IDs." }
     return ExtensionSourceResults(extensionId, sourceName, tracks, page = page, hasNextPage = getHasNextPage())
 }
 
