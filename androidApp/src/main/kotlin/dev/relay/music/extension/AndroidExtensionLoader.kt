@@ -91,10 +91,9 @@ class AndroidExtensionLoader(
 
         val optimizedDirectory = File(context.codeCacheDir, "relay-extensions").apply { mkdirs() }
         val classLoader = RelayExtensionClassLoader(applicationInfo.sourceDir, optimizedDirectory.path, context.classLoader)
-        val loadedEntries = entryClasses.flatMap { className ->
+        val loadedEntries = entryClasses.map { className ->
             val resolvedName = if (className.startsWith('.')) "${entry.androidPackageName}$className" else className
             val instance = Class.forName(resolvedName, false, classLoader).getDeclaredConstructor().newInstance()
-            val account = instance as? RelaySourceAccount
             val entrySources = when (instance) {
                 is RelaySource -> listOf(instance)
                 is RelaySourceFactory -> {
@@ -105,12 +104,11 @@ class AndroidExtensionLoader(
                 }
                 else -> throw ExtensionContractViolation("Extension entry does not implement RelaySource or RelaySourceFactory.")
             }
-            entrySources.map { source -> source to account }
+            instance to entrySources
         }
-        val accounts = loadedEntries.mapNotNull { it.second }.fold(mutableListOf<RelaySourceAccount>()) { found, account ->
-            if (found.none { it === account }) found.add(account)
-            found
-        }
+        val sources = loadedEntries.flatMap { it.second }
+        // The account may be implemented by the factory or by one of the sources it returns.
+        val accounts = relaySourceAccounts(loadedEntries.map { it.first }, sources)
         contract(accounts.size <= 1) { "Extension declares more than one source account." }
         if (accounts.isNotEmpty()) {
             contract(manifestApiVersion >= RelaySourceApi.ACCOUNT_VERSION) {
@@ -118,11 +116,11 @@ class AndroidExtensionLoader(
             }
         }
         val account = accounts.singleOrNull()
-        contract(loadedEntries.isNotEmpty() && loadedEntries.size <= MAX_SOURCES) {
+        contract(sources.isNotEmpty() && sources.size <= MAX_SOURCES) {
             "Extension returned an invalid number of sources."
         }
         val sourceIds = mutableSetOf<String>()
-        return loadedEntries.map { (source, _) ->
+        return sources.map { source ->
             val sourceId = source.getId().orEmpty()
             val sourceName = source.getName().orEmpty().trim()
             contract(sourceId.isValidSourceId() && sourceName.isNotEmpty() && sourceName.length <= 128) {
@@ -363,6 +361,24 @@ internal fun RelaySourceTrack.toTrack(extensionId: String, sourceId: String): Tr
         durationMs = durationMs,
         artworkUri = artworkUrl?.trim()?.takeIf(String::isValidMediaUrl),
     )
+}
+
+/**
+ * Finds the extension-level account implementation. It may be the entry object itself (a factory
+ * or a direct source) or any source returned by that factory. Deduplicate by identity so a
+ * source that is also its own entry does not count twice.
+ */
+internal fun relaySourceAccounts(entries: Iterable<Any>, sources: Iterable<RelaySource>): List<RelaySourceAccount> {
+    val accounts = ArrayList<RelaySourceAccount>()
+    for (entry in entries) {
+        val account = entry as? RelaySourceAccount ?: continue
+        if (accounts.none { it === account }) accounts.add(account)
+    }
+    for (source in sources) {
+        val account = source as? RelaySourceAccount ?: continue
+        if (accounts.none { it === account }) accounts.add(account)
+    }
+    return accounts
 }
 
 private fun String.isValidSourceId() = matches(Regex("[a-z0-9][a-z0-9._-]{0,127}"))
