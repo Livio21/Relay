@@ -1,13 +1,15 @@
-# Relay source API v2
+# Relay source API
 
 How to build an Android source extension for Relay. Start from `relay-android-extension-template`; the FMA source in the `relay-extensions` repository is the real-world reference.
+
+The base source API is level 2. API level 3 adds optional host-managed browser sign-in; existing level-2 sources keep loading.
 
 ## Contract
 
 An extension APK declares in its manifest:
 
 ```xml
-<meta-data android:name="relay.source.api" android:value="2" />
+<meta-data android:name="relay.source.api" android:value="2" /><!-- use 3 for RelaySourceAccount -->
 <meta-data android:name="relay.source.id" android:value="your.extension.id" />
 <meta-data android:name="relay.source.class" android:value=".YourSourceFactory" />
 ```
@@ -27,15 +29,46 @@ and **extends `BaseRelaySource`** (or uses `RelaySourceFactory` for several sour
 | `getSettings()` | no | User-editable preferences (max 16): `TEXT`, `TOGGLE`, or `CHOICE`. Relay renders them under the extension's details screen and stores values per extension. This is where users enter their own free service API key when the source needs one. |
 | `applySettings(values)` | with settings | Called right after load and on every user edit. Ignore unknown keys. Never embed a default key or secret in the APK — keys come from the user, never from you. |
 
+## Browser accounts (API level 3)
+
+A source that needs the user's own account can let Relay run the OAuth 2.0 authorization-code flow with PKCE. Implement `RelaySourceAccount` on the source (or on a `RelaySourceFactory` when one extension exposes several sources), declare source API `3` in the manifest, return `3` from `RelaySourceFactory.getApiVersion()`, and publish the catalog entry with `"api": {"minimum": 3, "maximum": 3}`.
+
+```kotlin
+class TidalSource : BaseRelaySource(), RelaySourceAccount {
+    @Volatile private var accessToken: String? = null
+
+    override fun getAccountSpec() = RelaySourceAccountSpec(
+        "Tidal",
+        "https://login.tidal.com/authorize",
+        "https://auth.tidal.com/v1/oauth2/token",
+        clientId,              // the user's public TIDAL developer-app client ID
+        "user.read collection.read playlists.read playback",
+    )
+
+    override fun applyAccessToken(accessToken: String?, expiresAtEpochMs: Long) {
+        this.accessToken = accessToken
+    }
+}
+```
+
+- `getAccountSpec()` returns the provider label, authorization URL, token URL, public client ID, and space-separated scopes. Return `null` when this source does not currently use an account. The host requires HTTPS for both endpoints, caps the provider name at 64 chars, the client ID at 512, scopes at 1024, and rejects control characters.
+- Relay uses the redirect URI `relay://oauth/callback` (`RelaySourceApi.OAUTH_REDIRECT_URI`). Register that exact URI in the provider's OAuth application.
+- Relay owns the flow: authorization URL with `state` + PKCE S256, the browser handoff, code exchange, token refresh, and sign-out. It never forwards a client secret; use a public client. The client ID is configuration, not a secret; never embed a client secret, refresh token, or user token.
+- Before a source call, Relay loads a valid access token from its encrypted, no-backup store, refreshes it when needed, and calls `applyAccessToken`. The extension receives only the access token; it must not persist or log it. When the access token is `null`, the user is signed out.
+- An extension with an account spec is skipped by global source search until connected. The source details screen makes **SIGN IN WITH <provider>** the primary action and only shows **BROWSE MUSIC** after the token exchange succeeds. Signing out clears the stored tokens and any pending flow.
+- The account is extension-wide: implement the interface on the factory for multi-source extensions. An extension may declare at most one account.
+
 ## Host-enforced bounds
 
 Relay validates every response and disables a source that violates them:
 
-- All URLs HTTPS, ≤ 8192 chars. Track IDs ≤ 512 chars. Titles/artists non-blank, ≤ 1024 chars.
+- URLs are HTTPS and ≤ 8192 chars, except an extension's own loopback server (`http://127.0.0.1[:port]/...` or `http://localhost[:port]/...`). Track IDs ≤ 512 chars. Titles/artists non-blank, ≤ 1024 chars.
 - ≤ 100 tracks per page; ≤ 24 listings; queries arrive ≤ 256 chars.
 - Timeouts: 5 s load/listings/artwork, 10 s search/browse/stream/download resolution.
 - Media headers pass an allow-list (`User-Agent`, `Referer`, `Origin`, `Cookie`, `Authorization`, `Accept`), ≤ 8 entries, values ≤ 4096 chars, no CR/LF.
 - A track with no `streamUrl` **must** resolve through `resolveStreamUrl`, or playback of it fails with a visible error.
+
+Relay has no DRM decryption path. A source that handles DRM must do its own licence/decryption/remuxing and return a playable URL; it can serve the result from its own loopback server. Extensions are personal-use tools; their authors are responsible for what they access. See `relay-extensions/EXTENSION_AUTHORING.md` §1.5.
 
 ## Eager vs lazy streams
 
@@ -44,7 +77,12 @@ Relay validates every response and disables a source that violates them:
 
 ## Versioning
 
-`RelaySourceApi.VERSION` is 2. The manifest value, the factory's `getApiVersion()`, and the repository catalog entry's `api` range must all cover the host's version or Relay refuses to load the source (installed but disabled, with the reason shown). v1 extensions (single-argument `search`) are not loaded by a v2 host — rebuild against the v2 jar.
+`RelaySourceApi.VERSION` is the base API level (2); `RelaySourceApi.ACCOUNT_VERSION` is 3. A host supports source levels 2 through 3. The manifest value, the factory's `getApiVersion()`, and the repository catalog entry's `api` range must agree on the declared level or Relay refuses to load the source (installed but disabled, with the reason shown).
+
+- Existing sources remain level 2 and load unchanged.
+- Account sources declare level 3 and use catalog range `3–3`.
+- Only account sources need the new level; a level-2 source must not implement `RelaySourceAccount`.
+- v1 extensions (single-argument `search`) are not loaded by this host — rebuild against the current jar.
 
 ## Release checklist (repository owners)
 

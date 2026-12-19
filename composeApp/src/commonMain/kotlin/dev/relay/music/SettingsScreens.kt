@@ -69,6 +69,7 @@ import dev.relay.music.playback.ShuffleProfile
 import dev.relay.music.ui.RelayIcon
 import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayMarqueeText
+import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
 import dev.relay.music.playback.newShuffleProfile
 import dev.relay.music.haptics.HapticIntensity
@@ -212,20 +213,6 @@ internal fun SettingsScreen(
                     onScanPairingLink = onScanPairingLink,
                 )
             }
-        }
-        SettingsAccordion("SOURCE REPOSITORIES", submenu == SettingsSubmenu.REPOSITORIES, { toggle(SettingsSubmenu.REPOSITORIES) }) {
-            RepositorySettings(
-                settings,
-                repositoryCatalogs,
-                repositoryMessages,
-                onAddTrustedRepository,
-                onImportRepository,
-                onRemoveTrustedRepository,
-                importedRepository,
-                repositoryImportMessage,
-                repositoryImportVersion,
-                onRefreshRepository,
-            )
         }
         SettingsAccordion("THEME PACKS", submenu == SettingsSubmenu.THEME_PACKS, { toggle(SettingsSubmenu.THEME_PACKS) }) {
             ThemePackSettings(settings, onImportThemePack, onApplyThemePack, onRemoveThemePack, onImportThemeBackground)
@@ -632,7 +619,6 @@ internal fun EqualizerBandSlider(
                 .padding(top = 8.dp)
                 .width(48.dp)
                 .height(160.dp)
-                .border(1.dp, RelayColors.Line)
                 .onSizeChanged { heightPx = it.height }
                 .pointerInput(heightPx) {
                     detectDragGestures(
@@ -689,12 +675,15 @@ private fun ValuePickerDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(RelayColors.Panel)
-                .border(1.dp, RelayColors.Line)
-                .padding(12.dp),
+                .padding(16.dp),
         ) {
-            BasicText(title, style = RelayType.Track, modifier = Modifier.padding(bottom = 8.dp))
+            BasicText(
+                title.lowercase(),
+                style = RelayType.SectionTitle.copy(fontSize = 28.sp, lineHeight = 30.sp),
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
             choices.forEachIndexed { index, choice ->
-                SettingsChoice(choice, if (index == selectedIndex) "SELECTED" else "", "Select $choice") { onSelect(index) }
+                SettingsChoice(choice.lowercase(), if (index == selectedIndex) "selected" else "", "Select $choice") { onSelect(index) }
             }
             TransportAction("CANCEL", "Close $title selector", true, onDismiss, Modifier.fillMaxWidth().padding(top = 8.dp))
         }
@@ -719,8 +708,7 @@ private fun ShuffleProfileEditorDialog(
                 .heightIn(max = 620.dp)
                 .verticalScroll(rememberScrollState())
                 .background(RelayColors.Panel)
-                .border(1.dp, RelayColors.Line)
-                .padding(12.dp),
+                .padding(16.dp),
         ) {
             SettingsHeading("SHUFFLE PROFILE")
             MetadataField("PROFILE NAME", draft.name) { draft = draft.copy(name = it.take(32)) }
@@ -1154,10 +1142,9 @@ private fun SyncSettings(
         lanSync.warning?.let { BasicText("NOTE · $it", style = RelayType.Metadata, modifier = Modifier.padding(top = 4.dp)) }
         if (!lanSync.active && !lanSync.awaitingConfirmation) {
             TransportAction("HOST LAN SYNC", "Host one encrypted local-network data sync session", true, onStartLanSyncHost, Modifier.fillMaxWidth().padding(top = 8.dp))
-            BasicTextField(
+            RelayTextField(
                 value = address,
                 onValueChange = { address = it.take(128) },
-                singleLine = true,
                 textStyle = RelayType.Metadata.copy(color = RelayColors.Paper),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, RelayColors.Line).padding(12.dp)
                     .semantics { contentDescription = "LAN sync host address and port" },
@@ -1217,10 +1204,9 @@ private fun SyncSettings(
                 onJoinDiscovered = onJoinDiscovered,
                 onScanPairingLink = onScanPairingLink,
             )
-            BasicTextField(
+            RelayTextField(
                 value = playTogetherAddress,
                 onValueChange = { playTogetherAddress = it.take(128) },
-                singleLine = true,
                 textStyle = RelayType.Metadata.copy(color = RelayColors.Paper),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, RelayColors.Line).padding(12.dp)
                     .semantics { contentDescription = "Play Together host address and port" },

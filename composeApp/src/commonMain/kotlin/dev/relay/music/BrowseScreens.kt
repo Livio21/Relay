@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -63,27 +64,22 @@ internal enum class LibraryBrowseMode(val label: String) {
     TRACKS("TRACKS"),
     ALBUMS("ALBUMS"),
     ARTISTS("ARTISTS"),
+    LIKED("LIKED"),
 }
 
-/** The library's three browse modes, styled as flat segmented text buttons. */
+/** Borderless library browse tabs with an accent underline. */
 @Composable
 internal fun LibraryBrowseModes(
     selected: LibraryBrowseMode,
     onSelect: (LibraryBrowseMode) -> Unit,
 ) {
     val haptics = LocalRelayHaptics.current
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         LibraryBrowseMode.entries.forEach { mode ->
             val isSelected = mode == selected
-            Box(
+            Column(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .background(if (isSelected) RelayColors.Panel else RelayColors.Ink)
-                    .relayBorder()
                     .semantics(mergeDescendants = true) {
                         this.selected = isSelected
                         contentDescription = "Show ${mode.label.lowercase()}"
@@ -94,13 +90,22 @@ internal fun LibraryBrowseModes(
                             onSelect(mode)
                         }
                     },
-                contentAlignment = Alignment.Center,
             ) {
                 BasicText(
-                    mode.label,
-                    style = RelayType.Utility.copy(
+                    mode.label.lowercase(),
+                    style = RelayType.HeroArtist.copy(
+                        fontSize = 18.sp,
+                        lineHeight = 20.sp,
                         color = if (isSelected) RelayColors.Signal else RelayColors.Muted,
                     ),
+                    maxLines = 1,
+                    modifier = Modifier.padding(vertical = 14.dp),
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(if (isSelected) RelayColors.Signal else Color.Transparent),
                 )
             }
         }

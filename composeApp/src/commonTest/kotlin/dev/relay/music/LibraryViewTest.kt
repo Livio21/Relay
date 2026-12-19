@@ -45,6 +45,25 @@ class LibraryViewTest {
     }
 
     @Test
+    fun likedTracksKeepOnlyFavoritesInLibraryOrder() {
+        val favorites = setOf(trackKey(library[0]), trackKey(library[2]))
+
+        assertEquals(
+            listOf("Signal Test", "Wideband"),
+            likedTracks(libraryView(library, flags), favorites).map { it.title },
+        )
+        assertEquals(emptyList(), likedTracks(libraryView(library, flags), emptySet()))
+    }
+
+    @Test
+    fun playlistSearchMatchesAndPreservesOriginalIndexes() {
+        val entries = filteredPlaylistEntries(library, "relay")
+        assertEquals(listOf(0, 2), entries.map { it.index })
+        assertEquals(listOf("Wideband", "Signal Test"), entries.map { it.value.title })
+        assertEquals(emptyList(), filteredPlaylistEntries(library, "missing"))
+    }
+
+    @Test
     fun excludesArchivedTracksEvenWhenTheyMatch() {
         val archivedFlags = flags + (trackKey(library[0]) to TrackFlags(archived = true))
 

@@ -10,6 +10,7 @@ import dev.relay.music.extension.RemoteTrackDownloadProgress
 import dev.relay.music.extension.InstalledExtension
 import dev.relay.music.extension.SourceBrowseRequest
 import dev.relay.music.extension.SourceSettingDefinition
+import dev.relay.music.extension.SourceAccountUi
 import dev.relay.music.extension.RepositoryDescriptor
 import dev.relay.music.lastfm.LastFmConnectionState
 import dev.relay.music.model.MetadataCandidate
@@ -64,6 +65,8 @@ data class RelayAppState(
     val extensionSourceMessage: String? = null,
     /** Loaded source preference schemas, keyed by extension ID. */
     val sourceSettingSchemas: Map<String, List<SourceSettingDefinition>> = emptyMap(),
+    /** Host-managed browser-account state, keyed by extension ID. */
+    val sourceAccounts: Map<String, SourceAccountUi> = emptyMap(),
     val extensionDownload: ExtensionDownloadProgress? = null,
     val remoteTrackDownload: RemoteTrackDownloadProgress? = null,
     val downloadedRemoteTrackKeys: Set<String> = emptySet(),
@@ -196,6 +199,7 @@ data class RelayAppActions(
     val onSearchExtensionSources: (SourceBrowseRequest) -> Unit = {},
     val onLoadSourceSettings: (String) -> Unit = {},
     val onSourceSettingsChange: (String, Map<String, String>) -> Unit = { _, _ -> },
+    val onSourceAccountAction: (String) -> Unit = {},
     val onRefreshExtensions: () -> Unit = {},
     val onDownloadRemoteTrack: (Track) -> Unit = {},
     val onDeleteDownload: (String, String) -> Unit = { _, _ -> },

@@ -21,6 +21,7 @@ class RelayDestinationTest {
         assertTrue(RelayDestination(NOW_PLAYING_VIEW, queueOpen = true).hasSubState)
         assertTrue(RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK).hasSubState)
         assertTrue(RelayDestination(EXTENSIONS_VIEW, extensionsSubmenu = ExtensionsSubmenu.SOURCE_SEARCH).hasSubState)
+        assertTrue(RelayDestination(EXTENSIONS_VIEW, extensionsSubmenu = ExtensionsSubmenu.BROWSE_REPOSITORY, browsedRepositoryId = "repo").hasSubState)
         assertTrue(RelayDestination(LIBRARY_VIEW, albumKey = "artist\u0000album").hasSubState)
         assertTrue(RelayDestination(LIBRARY_VIEW, artistKey = "artist").hasSubState)
     }
@@ -31,7 +32,8 @@ class RelayDestinationTest {
             view = PLAYLISTS_VIEW,
             selectedPlaylistId = 5,
             settingsSubmenu = SettingsSubmenu.PLAYBACK,
-            extensionsSubmenu = ExtensionsSubmenu.DETAILS,
+            extensionsSubmenu = ExtensionsSubmenu.BROWSE_REPOSITORY,
+            browsedRepositoryId = "org.relay.repo",
             browsedExtensionId = "org.relay.extensions.fma",
             queueOpen = true,
             albumKey = "artist\u0000album",

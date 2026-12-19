@@ -39,11 +39,22 @@ object ExtensionStreamResolver {
             ?: error("Trusted install details for ${ref.extensionId} are unavailable. Refresh its repository or reinstall the extension.")
 
         val loader = AndroidExtensionLoader(context)
-        val source = loader.load(entry).getOrThrow()
+        val loadedSources = loader.load(entry).getOrThrow()
             .onEach { loaded ->
                 runCatching { loader.applySettings(loaded, settings.sourceSettings[entry.id].orEmpty()) }
             }
-            .firstOrNull { it.source.getId() == ref.sourceId }
+        val accountSource = loadedSources.firstOrNull { it.account != null }
+        accountSource?.account?.let { account ->
+            val spec = runCatching { loader.accountSpec(accountSource) }.getOrNull()
+            if (spec != null) {
+                val token = ExtensionAccountManager(context).accessToken(entry.id, spec)
+                    ?: error("Sign in to ${spec.providerName} to play this track.")
+                loader.applyAccessToken(account, token.accessToken, token.expiresAtEpochMs)
+            } else {
+                runCatching { loader.applyAccessToken(account, null, 0L) }
+            }
+        }
+        val source = loadedSources.firstOrNull { it.source.getId() == ref.sourceId }
             ?: error("The ${ref.extensionId} extension no longer offers this source.")
 
         val url = loader.resolveStreamUrl(source, ref.trackId)

@@ -41,3 +41,8 @@ private fun Track.sortField(sort: LibrarySort): String = when (sort) {
     LibrarySort.ARTIST -> albumArtist ?: artist
     LibrarySort.ALBUM -> album.orEmpty()
 }.trim().lowercase()
+
+
+/** Liked Songs view: preserves the filtered/sorted library order and keeps only favorites. */
+fun likedTracks(tracks: List<Track>, favoriteTrackKeys: Set<String>): List<Track> =
+    tracks.filter { trackKey(it) in favoriteTrackKeys }

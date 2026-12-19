@@ -1,0 +1,671 @@
+{
+  "ablations": {
+    "plain chroma": 9,
+    "bass-weighted": 12
+  },
+  "orderedTitles": [
+    "Salt Air",
+    "Slow Return",
+    "Low Beam",
+    "Paper Lanterns",
+    "Quiet Hours",
+    "Tape Hiss",
+    "Signal Fires",
+    "Last Light",
+    "Low Tide",
+    "Afterglow",
+    "Drift Compass",
+    "Static Bloom"
+  ],
+  "orderedPlan": {
+    "junctions": [
+      {
+        "index": 0,
+        "after": "Salt Air",
+        "before": "Slow Return",
+        "preset": "BLEND",
+        "lengthMs": 4000,
+        "startMs": 20020,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "same record (\u03940 BPM, 8A\u21928A, \u0394energy +0.00)",
+        "problems": []
+      },
+      {
+        "index": 1,
+        "after": "Slow Return",
+        "before": "Low Beam",
+        "preset": "FADE",
+        "lengthMs": 4000,
+        "startMs": 20020,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "compatible key, tempo drifting (\u03948 BPM, 8A\u21928A, \u0394energy -0.01)",
+        "problems": []
+      },
+      {
+        "index": 2,
+        "after": "Low Beam",
+        "before": "Paper Lanterns",
+        "preset": "BLEND",
+        "lengthMs": 4000,
+        "startMs": 21768,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "same record (\u03944 BPM, 8A\u21927A, \u0394energy -0.00)",
+        "problems": []
+      },
+      {
+        "index": 3,
+        "after": "Paper Lanterns",
+        "before": "Quiet Hours",
+        "preset": "BLEND",
+        "lengthMs": 4000,
+        "startMs": 22911,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "same record (\u03944 BPM, 7A\u21927B, \u0394energy -0.01)",
+        "problems": []
+      },
+      {
+        "index": 4,
+        "after": "Quiet Hours",
+        "before": "Tape Hiss",
+        "preset": "CUT",
+        "lengthMs": 0,
+        "startMs": 29700,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "tempo gap too wide to cover (\u039444 BPM, 7B\u21928B, \u0394energy +0.05)",
+        "problems": []
+      },
+      {
+        "index": 5,
+        "after": "Tape Hiss",
+        "before": "Signal Fires",
+        "preset": "BLEND",
+        "lengthMs": 4000,
+        "startMs": 23282,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "same record (\u03940 BPM, 8B\u21929B, \u0394energy -0.00)",
+        "problems": []
+      },
+      {
+        "index": 6,
+        "after": "Signal Fires",
+        "before": "Last Light",
+        "preset": "BLEND",
+        "lengthMs": 4000,
+        "startMs": 23282,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "same record (\u03945 BPM, 9B\u21929A, \u0394energy -0.01)",
+        "problems": []
+      },
+      {
+        "index": 7,
+        "after": "Last Light",
+        "before": "Low Tide",
+        "preset": "DIP",
+        "lengthMs": 6000,
+        "startMs": 22429,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "tempo step; dip instead of overlap (\u039411 BPM, 9A\u21928A, \u0394energy +0.00)",
+        "problems": []
+      },
+      {
+        "index": 8,
+        "after": "Low Tide",
+        "before": "Afterglow",
+        "preset": "BLEND",
+        "lengthMs": 6000,
+        "startMs": 16298,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "compatible keys, tempo close (\u03946 BPM, 8A\u21929A, \u0394energy +0.00)",
+        "problems": []
+      },
+      {
+        "index": 9,
+        "after": "Afterglow",
+        "before": "Drift Compass",
+        "preset": "DIP",
+        "lengthMs": 6000,
+        "startMs": 17127,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "tempo step; dip instead of overlap (\u039412 BPM, 9A\u21929B, \u0394energy -0.02)",
+        "problems": []
+      },
+      {
+        "index": 10,
+        "after": "Drift Compass",
+        "before": "Static Bloom",
+        "preset": "CUT",
+        "lengthMs": 0,
+        "startMs": 29700,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "tempo gap too wide to cover (\u039441 BPM, 9B\u21928B, \u0394energy +0.04)",
+        "problems": []
+      }
+    ],
+    "endFade": {
+      "preset": "FADE",
+      "lengthMs": 8000,
+      "startMs": 22000,
+      "reason": "end of set"
+    }
+  },
+  "corpus": [
+    {
+      "seconds": 30.0,
+      "bpm": 95.9,
+      "bpmConfidence": 0.85,
+      "tonic": "A",
+      "mode": "minor",
+      "keyConfidence": 0.23,
+      "camelot": "8A",
+      "energy": 0.1033,
+      "analysisMs": 85,
+      "title": "Salt Air",
+      "artist": "Harbor Lights",
+      "album": "Low Tide",
+      "durationMs": 30000,
+      "trueBpm": 96,
+      "trueKey": "A minor",
+      "trueCamelot": "8A",
+      "bpmOk": true,
+      "keyOk": true,
+      "keyCompatibleOk": true,
+      "trueEnergy": 0.45
+    },
+    {
+      "seconds": 30.0,
+      "bpm": 95.9,
+      "bpmConfidence": 0.85,
+      "tonic": "A",
+      "mode": "minor",
+      "keyConfidence": 0.227,
+      "camelot": "8A",
+      "energy": 0.1063,
+      "analysisMs": 36,
+      "title": "Slow Return",
+      "artist": "Harbor Lights",
+      "album": "Low Tide",
+      "durationMs": 30000,
+      "trueBpm": 96,
+      "trueKey": "A minor",
+      "trueCamelot": "8A",
+      "bpmOk": true,
+      "keyOk": true,
+      "keyCompatibleOk": true,
+      "trueEnergy": 0.5
+    },
+    {
+      "seconds": 30.0,
+      "bpm": 123.7,
+      "bpmConfidence": 0.84,
+      "tonic": "C",
+      "mode": "major",
+      "keyConfidence": 0.068,
+      "camelot": "8B",
+      "energy": 0.1338,
+      "analysisMs": 24,
+      "title": "Tape Hiss",
+      "artist": "North Signal",
+      "album": "Field Notes",
+      "durationMs": 30000,
+      "trueBpm": 124,
+      "trueKey": "C major",
+      "trueCamelot": "8B",
+      "bpmOk": true,
+      "keyOk": true,
+      "keyCompatibleOk": true,
+      "trueEnergy": 0.8
+    },
+    {
+      "seconds": 30.0,
+      "bpm": 117.8,
+      "bpmConfidence": 0.87,
+      "tonic": "A",
+      "mode": "minor",
+      "keyConfidence": 0.217,
+      "camelot": "8A",
+      "energy": 0.1211,
+      "analysisMs": 25,
+      "title": "Low Tide",
+      "artist": "Harbor Lights",
+      "album": "Low Tide",
+      "durationMs": 30000,
+      "trueBpm": 118,
+      "trueKey": "A minor",
+      "trueCamelot": "8A",
+      "bpmOk": true,
+      "keyOk": true,
+      "keyCompatibleOk": true,
+      "trueEnergy": 0.55
+    },
+    {
+      "seconds": 30.0,
+      "bpm": 123.7,
+      "bpmConfidence": 0.83,
+      "tonic": "G",
+      "mode": "major",
+      "keyConfidence": 0.023,
+      "camelot": "9B",
+      "energy": 0.1333,
+      "analysisMs": 24,
+      "title": "Signal Fires",
+      "artist": "North Signal",
+      "album": "Field Notes",
+      "durationMs": 30000,
+      "trueBpm": 124,
+      "trueKey": "G major",
+      "trueCamelot": "9B",
+      "bpmOk": true,
+      "keyOk": true,
+      "keyCompatibleOk": true,
+      "trueEnergy": 0.85
+    },
+    {
+      "seconds": 30.0,
+      "bpm": 83.8,
+      "bpmConfidence": 0.78,
+      "tonic": "D",
+      "mode": "minor",
+      "keyConfidence": 0.174,
+      "camelot": "7A",
+      "energy": 0.095,
+      "analysisMs": 25,
+      "title": "Paper Lanterns",
+      "artist": "Sabl\u00e9 Coast",
+      "album": "Paper Radio",
+      "durationMs": 30000,
+      "trueBpm": 84,
+      "trueKey": "D minor",
+      "trueCamelot": "7A",
+      "bpmOk": true,
+      "keyOk": true,
+      "keyCompatibleOk": true,
+      "trueEnergy": 0.35
+    },
+    {
+      "seconds": 30.0,
+      "bpm": 80.2,
+      "bpmConfidence": 0.76,
+      "tonic": "F",
+      "mode": "major",
+      "keyConfidence": 0.086,
+      "camelot": "7B",
+      "energy": 0.0823,
+      "analysisMs": 24,
+      "title": "Quiet Hours",
+      "artist": "Sabl\u00e9 Coast",
+      "album": "Paper Radio",
+      "durationMs": 30000,
+      "trueBpm": 80,
+      "trueKey": "F major",
+      "trueCamelot": "7B",
+      "bpmOk": true,
+      "keyOk": true,
+      "keyCompatibleOk": true,
+      "trueEnergy": 0.3
+    },
+    {
+      "seconds": 30.0,
+      "bpm": 112.1,
+      "bpmConfidence": 0.88,
+      "tonic": "E",
+      "mode": "minor",
+      "keyConfidence": 0.262,
+      "camelot": "9A",
+      "energy": 0.1224,
+      "analysisMs": 25,
+      "title": "Afterglow",
+      "artist": "Harbor Lights",
+      "album": "Night Ferry",
+      "durationMs": 30000,
+      "trueBpm": 112,
+      "trueKey": "E minor",
+      "trueCamelot": "9A",
+      "bpmOk": true,
+      "keyOk": true,
+      "keyCompatibleOk": true,
+      "trueEnergy": 0.6
+    },
+    {
+      "seconds": 30.0,
+      "bpm": 140.3,
+      "bpmConfidence": 0.7,
+      "tonic": "C",
+      "mode": "major",
+      "keyConfidence": 0.098,
+      "camelot": "8B",
+      "energy": 0.1425,
+      "analysisMs": 24,
+      "title": "Static Bloom",
+      "artist": "North Signal",
+      "album": "Field Notes",
+      "durationMs": 30000,
+      "trueBpm": 140,
+      "trueKey": "C major",
+      "trueCamelot": "8B",
+      "bpmOk": true,
+      "keyOk": true,
+      "keyCompatibleOk": true,
+      "trueEnergy": 0.9
+    },
+    {
+      "seconds": 30.0,
+      "bpm": 88.2,
+      "bpmConfidence": 0.74,
+      "tonic": "A",
+      "mode": "minor",
+      "keyConfidence": 0.21,
+      "camelot": "8A",
+      "energy": 0.0965,
+      "analysisMs": 25,
+      "title": "Low Beam",
+      "artist": "Sabl\u00e9 Coast",
+      "album": "Paper Radio",
+      "durationMs": 30000,
+      "trueBpm": 88,
+      "trueKey": "A minor",
+      "trueCamelot": "8A",
+      "bpmOk": true,
+      "keyOk": true,
+      "keyCompatibleOk": true,
+      "trueEnergy": 0.4
+    },
+    {
+      "seconds": 30.0,
+      "bpm": 99.8,
+      "bpmConfidence": 0.82,
+      "tonic": "G",
+      "mode": "major",
+      "keyConfidence": 0.027,
+      "camelot": "9B",
+      "energy": 0.1038,
+      "analysisMs": 24,
+      "title": "Drift Compass",
+      "artist": "Harbor Lights",
+      "album": "Night Ferry",
+      "durationMs": 30000,
+      "trueBpm": 100,
+      "trueKey": "G major",
+      "trueCamelot": "9B",
+      "bpmOk": true,
+      "keyOk": true,
+      "keyCompatibleOk": true,
+      "trueEnergy": 0.5
+    },
+    {
+      "seconds": 30.0,
+      "bpm": 128.4,
+      "bpmConfidence": 0.82,
+      "tonic": "E",
+      "mode": "minor",
+      "keyConfidence": 0.27,
+      "camelot": "9A",
+      "energy": 0.1206,
+      "analysisMs": 24,
+      "title": "Last Light",
+      "artist": "North Signal",
+      "album": "Field Notes",
+      "durationMs": 30000,
+      "trueBpm": 128,
+      "trueKey": "E minor",
+      "trueCamelot": "9A",
+      "bpmOk": true,
+      "keyOk": true,
+      "keyCompatibleOk": true,
+      "trueEnergy": 0.7
+    }
+  ],
+  "accuracy": {
+    "bpmHits": 12,
+    "keyHits": 12,
+    "tracks": 12,
+    "bpmPercent": 100.0,
+    "keyPercent": 100.0,
+    "keyCompatibleHits": 12,
+    "keyCompatiblePercent": 100.0,
+    "analysisMsPerMinute": 61.0
+  },
+  "plan": {
+    "junctions": [
+      {
+        "index": 0,
+        "after": "Salt Air",
+        "before": "Slow Return",
+        "preset": "BLEND",
+        "lengthMs": 4000,
+        "startMs": 20020,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "same record (\u03940 BPM, 8A\u21928A, \u0394energy +0.00)",
+        "problems": []
+      },
+      {
+        "index": 1,
+        "after": "Slow Return",
+        "before": "Tape Hiss",
+        "preset": "CUT",
+        "lengthMs": 0,
+        "startMs": 29700,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "tempo gap too wide to cover (\u039428 BPM, 8A\u21928B, \u0394energy +0.03)",
+        "problems": []
+      },
+      {
+        "index": 2,
+        "after": "Tape Hiss",
+        "before": "Low Tide",
+        "preset": "BLEND",
+        "lengthMs": 6000,
+        "startMs": 23282,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "compatible keys, tempo close (\u03946 BPM, 8B\u21928A, \u0394energy -0.01)",
+        "problems": []
+      },
+      {
+        "index": 3,
+        "after": "Low Tide",
+        "before": "Signal Fires",
+        "preset": "DIP",
+        "lengthMs": 6000,
+        "startMs": 16298,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "tempo step; dip instead of overlap (\u03946 BPM, 8A\u21929B, \u0394energy +0.01)",
+        "problems": []
+      },
+      {
+        "index": 4,
+        "after": "Signal Fires",
+        "before": "Paper Lanterns",
+        "preset": "CUT",
+        "lengthMs": 0,
+        "startMs": 29700,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "tempo gap too wide to cover (\u039440 BPM, 9B\u21927A, \u0394energy -0.04)",
+        "problems": []
+      },
+      {
+        "index": 5,
+        "after": "Paper Lanterns",
+        "before": "Quiet Hours",
+        "preset": "BLEND",
+        "lengthMs": 4000,
+        "startMs": 22911,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "same record (\u03944 BPM, 7A\u21927B, \u0394energy -0.01)",
+        "problems": []
+      },
+      {
+        "index": 6,
+        "after": "Quiet Hours",
+        "before": "Afterglow",
+        "preset": "CUT",
+        "lengthMs": 0,
+        "startMs": 29700,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "tempo gap too wide to cover (\u039432 BPM, 7B\u21929A, \u0394energy +0.04)",
+        "problems": []
+      },
+      {
+        "index": 7,
+        "after": "Afterglow",
+        "before": "Static Bloom",
+        "preset": "CUT",
+        "lengthMs": 0,
+        "startMs": 29700,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "tempo gap too wide to cover (\u039428 BPM, 9A\u21928B, \u0394energy +0.02)",
+        "problems": []
+      },
+      {
+        "index": 8,
+        "after": "Static Bloom",
+        "before": "Low Beam",
+        "preset": "CUT",
+        "lengthMs": 0,
+        "startMs": 29700,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "tempo gap too wide to cover (\u039452 BPM, 8B\u21928A, \u0394energy -0.05)",
+        "problems": []
+      },
+      {
+        "index": 9,
+        "after": "Low Beam",
+        "before": "Drift Compass",
+        "preset": "DIP",
+        "lengthMs": 6000,
+        "startMs": 21768,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "tempo step; dip instead of overlap (\u039412 BPM, 8A\u21929B, \u0394energy +0.01)",
+        "problems": []
+      },
+      {
+        "index": 10,
+        "after": "Drift Compass",
+        "before": "Last Light",
+        "preset": "CUT",
+        "lengthMs": 0,
+        "startMs": 29700,
+        "outLevelDb": 0.0,
+        "inLevelDb": 0.0,
+        "reason": "tempo gap too wide to cover (\u039429 BPM, 9B\u21929A, \u0394energy +0.02)",
+        "problems": []
+      }
+    ],
+    "endFade": {
+      "preset": "FADE",
+      "lengthMs": 8000,
+      "startMs": 22000,
+      "reason": "end of set"
+    }
+  },
+  "planSummary": {
+    "counts": {
+      "BLEND": 3,
+      "CUT": 6,
+      "DIP": 2
+    },
+    "total": 11
+  },
+  "naiveSummary": {
+    "counts": {
+      "BLEND": 11
+    },
+    "total": 11
+  },
+  "riskyJunctions": [
+    {
+      "after": "Slow Return",
+      "before": "Tape Hiss",
+      "bpmGap": 27.8,
+      "keys": [
+        "8A",
+        "8B"
+      ]
+    },
+    {
+      "after": "Low Tide",
+      "before": "Signal Fires",
+      "bpmGap": 5.9,
+      "keys": [
+        "8A",
+        "9B"
+      ]
+    },
+    {
+      "after": "Signal Fires",
+      "before": "Paper Lanterns",
+      "bpmGap": 39.9,
+      "keys": [
+        "9B",
+        "7A"
+      ]
+    },
+    {
+      "after": "Quiet Hours",
+      "before": "Afterglow",
+      "bpmGap": 31.9,
+      "keys": [
+        "7B",
+        "9A"
+      ]
+    },
+    {
+      "after": "Afterglow",
+      "before": "Static Bloom",
+      "bpmGap": 28.2,
+      "keys": [
+        "9A",
+        "8B"
+      ]
+    },
+    {
+      "after": "Static Bloom",
+      "before": "Low Beam",
+      "bpmGap": 52.1,
+      "keys": [
+        "8B",
+        "8A"
+      ]
+    },
+    {
+      "after": "Low Beam",
+      "before": "Drift Compass",
+      "bpmGap": 11.6,
+      "keys": [
+        "8A",
+        "9B"
+      ]
+    },
+    {
+      "after": "Drift Compass",
+      "before": "Last Light",
+      "bpmGap": 28.6,
+      "keys": [
+        "9B",
+        "9A"
+      ]
+    }
+  ],
+  "riskyOriginal": 8,
+  "riskyOrdered": 4,
+  "misses": []
+}

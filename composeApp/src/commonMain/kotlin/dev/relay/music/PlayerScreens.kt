@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -205,7 +206,6 @@ internal fun CompactPlayerSurface(
     val track = playbackState.currentTrack
     Box(
         modifier = modifier
-            .border(1.dp, RelayColors.Line)
             .fillMaxWidth(),
     ) {
         track?.artworkUri?.let { artworkUri ->
@@ -218,6 +218,7 @@ internal fun CompactPlayerSurface(
         }
         Box(Modifier.matchParentSize().background(RelayColors.Panel.copy(alpha = 0.82f)))
         Column(modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(RelayColors.Line))
             PlayerProgress(
             progressText = false,
             playbackState = playbackState,
@@ -230,6 +231,7 @@ internal fun CompactPlayerSurface(
             modifier = Modifier.fillMaxWidth().height(64.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Spacer(Modifier.width(8.dp))
             PlayerArtwork(
                 track = track,
                 emptyLabel = "NO ART",
@@ -239,7 +241,7 @@ internal fun CompactPlayerSurface(
             PlayerIdentity(
                 track = track,
                 expanded = false,
-                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                modifier = Modifier.weight(1f).padding(start = 16.dp, end = 12.dp),
             )
             RelayIconButton(RelayIcons.Previous, "Previous track", onPrevious)
             RelayIconButton(
@@ -249,7 +251,12 @@ internal fun CompactPlayerSurface(
                 tint = RelayColors.Signal,
                 size = 28.dp,
             )
-            RelayIconButton(RelayIcons.Next, "Next track", onNext)
+            RelayIconButton(
+                icon = RelayIcons.Next,
+                description = "Next track",
+                onClick = onNext,
+                modifier = Modifier.padding(end = 4.dp),
+            )
         }
             playbackState.error?.let { message ->
                 BasicText(
@@ -317,8 +324,7 @@ internal fun ExpandedPlayerSurface(
     var drawerHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val baseDrawerHeight = 44.dp
-    val baseDrawerPx = with(density) { baseDrawerHeight.toPx() }.toInt()
-    val targetOffsetPx = if (drawer == PlayerDrawer.NONE) 0 else (drawerHeightPx - baseDrawerPx).coerceAtLeast(0)
+    val targetOffsetPx = if (drawer == PlayerDrawer.NONE) 0 else drawerHeightPx.coerceAtLeast(0)
     val contentOffset by animateDpAsState(
         targetValue = with(density) { targetOffsetPx.toDp() },
         label = "playerDrawerOffset",
@@ -1095,6 +1101,7 @@ internal fun LyricsEditor(
             value = draft,
             onValueChange = { draft = it; saveError = null },
             textStyle = RelayType.Metadata.copy(color = RelayColors.Paper),
+            cursorBrush = SolidColor(RelayColors.Signal),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)

@@ -36,6 +36,9 @@ development, donations are accepted and appreciated — they never unlock
 features. Everything in Relay is available to everyone on equal terms.
 Donation link: <https://github.com/Livio21> (Sponsors page).
 
+Relay ships no music and no accounts; extensions are third-party and
+installed by you. See [TERMS.md](TERMS.md) for the usage policy.
+
 ## License
 
 Split licensing:

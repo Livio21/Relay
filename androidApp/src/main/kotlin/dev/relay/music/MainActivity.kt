@@ -129,6 +129,11 @@ import dev.relay.music.extension.isCompatible
 import dev.relay.music.extension.resolvedCatalogEntry
 import dev.relay.music.extension.validate
 import dev.relay.music.extension.repositoryTrustError
+import dev.relay.music.extension.AccountSignInOutcome
+import dev.relay.music.extension.ExtensionAccountManager
+import dev.relay.music.extension.SourceAccountStatus
+import dev.relay.music.extension.SourceAccountUi
+import dev.relay.music.source.api.RelaySourceAccountSpec
 import dev.relay.music.extension.ExtensionSourceResults
 import dev.relay.music.extension.ExtensionDownloadProgress
 import dev.relay.music.extension.RemoteTrackDownloadProgress
@@ -213,8 +218,14 @@ class MainActivity : ComponentActivity() {
     private val extensionArtifactClient by lazy { ExtensionArtifactClient(applicationContext) }
     private val extensionInstaller by lazy { AndroidExtensionInstaller(applicationContext) }
     private val extensionLoader by lazy { AndroidExtensionLoader(applicationContext) }
+    private val extensionAccounts by lazy { ExtensionAccountManager(applicationContext) }
     private val extensionSources by lazy {
-        ExtensionSourceCoordinator(extensionLoader, { relaySettings.sourceSettings[it].orEmpty() }, ::disableExtension)
+        ExtensionSourceCoordinator(
+            extensionLoader,
+            { relaySettings.sourceSettings[it].orEmpty() },
+            extensionAccounts,
+            ::disableExtension,
+        )
     }
     private val remoteTrackDownloadClient by lazy { RemoteTrackDownloadClient(applicationContext) }
     private val metadataRepair by lazy {
@@ -242,6 +253,8 @@ class MainActivity : ComponentActivity() {
     private var extensionSourceResults by mutableStateOf(emptyList<ExtensionSourceResults>())
     private var extensionSourceMessage by mutableStateOf<String?>(null)
     private var sourceSettingSchemas by mutableStateOf<Map<String, List<SourceSettingDefinition>>>(emptyMap())
+    private var sourceAccounts by mutableStateOf<Map<String, SourceAccountUi>>(emptyMap())
+    private var sourceAccountSpecs = emptyMap<String, RelaySourceAccountSpec>()
     private var remoteTrackDownload by mutableStateOf<RemoteTrackDownloadProgress?>(null)
     private var downloadedRemoteTrackKeys by mutableStateOf(emptySet<String>())
     private var offlineDownloadUris = emptyMap<String, String>()
@@ -692,6 +705,7 @@ class MainActivity : ComponentActivity() {
         observeLibraryPersistence()
         refreshPairedDevices()
         handleRepositoryLink(intent)
+        handleSourceAccountLink(intent)
 
         setContent {
             val playbackState by playerEngine.state.collectAsState()
@@ -745,6 +759,7 @@ class MainActivity : ComponentActivity() {
                     extensionSourceResults = extensionSourceResults,
                     extensionSourceMessage = extensionSourceMessage,
                     sourceSettingSchemas = sourceSettingSchemas,
+                    sourceAccounts = sourceAccounts,
                     extensionDownload = extensionInstallCoordinator.downloadProgress,
                     remoteTrackDownload = remoteTrackDownload,
                     downloadedRemoteTrackKeys = downloadedRemoteTrackKeys,
@@ -836,6 +851,7 @@ class MainActivity : ComponentActivity() {
                     onSearchExtensionSources = ::searchExtensionSources,
                     onLoadSourceSettings = ::loadSourceSettingSchema,
                     onSourceSettingsChange = ::saveSourceSettings,
+                    onSourceAccountAction = ::handleSourceAccountAction,
                     onRefreshExtensions = { refreshAllRepositories(announceUpdates = false) },
                     onDownloadRemoteTrack = ::downloadRemoteTrack,
                     onDeleteDownload = downloadsController::delete,
@@ -896,6 +912,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleRepositoryLink(intent)
+        handleSourceAccountLink(intent)
     }
 
     /**
@@ -1022,8 +1039,25 @@ class MainActivity : ComponentActivity() {
             settingsStore.settings.collect { settings ->
                 val extensionsChanged = settings.installedExtensions != relaySettings.installedExtensions ||
                     settings.sourceSettings != relaySettings.sourceSettings
+                val removedSourceIds = relaySettings.installedExtensions
+                    .asSequence()
+                    .filter { it.kind == ExtensionKind.SOURCE }
+                    .map { it.extensionId }
+                    .toSet() - settings.installedExtensions
+                    .asSequence()
+                    .filter { it.kind == ExtensionKind.SOURCE }
+                    .map { it.extensionId }
+                    .toSet()
                 relaySettings = settings
                 if (extensionsChanged) ExtensionStreamResolver.clearCache()
+                if (removedSourceIds.isNotEmpty()) {
+                    activityScope.launch {
+                        removedSourceIds.forEach { extensionAccounts.clearForExtension(it) }
+                    }
+                    sourceAccounts = sourceAccounts - removedSourceIds
+                    sourceAccountSpecs = sourceAccountSpecs - removedSourceIds
+                    sourceSettingSchemas = sourceSettingSchemas - removedSourceIds
+                }
             }
         }
         activityScope.launch {
@@ -1525,17 +1559,120 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadSourceSettingSchema(extensionId: String) {
-        if (sourceSettingSchemas.containsKey(extensionId)) return
         val entry = relaySettings.installedExtensions
             .firstOrNull { it.extensionId == extensionId }
             ?.let { installed ->
                 installed.resolvedCatalogEntry(repositoryCatalogs[installed.repositoryId].orEmpty())
             } ?: return
         activityScope.launch {
-            extensionSources.settingDefinitions(entry).onSuccess { schema ->
-                sourceSettingSchemas = sourceSettingSchemas + (extensionId to schema)
+            extensionSources.sourceSetup(entry).onSuccess { setup ->
+                sourceSettingSchemas = sourceSettingSchemas + (extensionId to setup.settings)
+                val spec = setup.accountSpec
+                if (spec == null) {
+                    sourceAccountSpecs = sourceAccountSpecs - extensionId
+                    sourceAccounts = sourceAccounts - extensionId
+                } else {
+                    sourceAccountSpecs = sourceAccountSpecs + (extensionId to spec)
+                    val connected = extensionAccounts.hasTokens(extensionId, spec)
+                    val current = sourceAccounts[extensionId]
+                    val status = when {
+                        connected -> SourceAccountStatus.CONNECTED
+                        current?.status == SourceAccountStatus.ERROR -> SourceAccountStatus.ERROR
+                        else -> SourceAccountStatus.SIGNED_OUT
+                    }
+                    sourceAccounts = sourceAccounts + (extensionId to SourceAccountUi(
+                        providerName = spec.providerName,
+                        status = status,
+                        message = current?.message.takeIf { status == SourceAccountStatus.ERROR },
+                    ))
+                }
             }.onFailure {
                 sourceSettingSchemas = sourceSettingSchemas + (extensionId to emptyList())
+            }
+        }
+    }
+
+    private fun handleSourceAccountAction(extensionId: String) {
+        val current = sourceAccounts[extensionId] ?: return
+        if (current.status == SourceAccountStatus.CONNECTED) {
+            activityScope.launch {
+                extensionAccounts.signOut(extensionId)
+                sourceAccounts = sourceAccounts + (extensionId to current.copy(
+                    status = SourceAccountStatus.SIGNED_OUT,
+                    message = null,
+                ))
+                extensionSources.clearOrigins()
+                ExtensionStreamResolver.clearCache()
+            }
+            return
+        }
+        val spec = sourceAccountSpecs[extensionId] ?: return
+        sourceAccounts = sourceAccounts + (extensionId to current.copy(
+            status = SourceAccountStatus.SIGNED_OUT,
+            message = null,
+        ))
+        activityScope.launch {
+            extensionAccounts.beginSignIn(extensionId, spec).fold(
+                onSuccess = { url ->
+                    val opened = runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                    }.isSuccess
+                    if (!opened) {
+                        extensionAccounts.cancelSignIn(extensionId)
+                        sourceAccounts = sourceAccounts + (extensionId to SourceAccountUi(
+                            providerName = spec.providerName,
+                            status = SourceAccountStatus.ERROR,
+                            message = "Could not open a browser for ${spec.providerName} sign-in.",
+                        ))
+                    }
+                },
+                onFailure = { error ->
+                    sourceAccounts = sourceAccounts + (extensionId to SourceAccountUi(
+                        providerName = spec.providerName,
+                        status = SourceAccountStatus.ERROR,
+                        message = error.message ?: "Could not start ${spec.providerName} sign-in.",
+                    ))
+                },
+            )
+        }
+    }
+
+    /** `relay://oauth/callback` completes a host-managed source sign-in; state is checked there. */
+    private fun handleSourceAccountLink(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme != "relay" || data.host != "oauth") return
+        activityScope.launch {
+            // A browser callback can be the cold-start intent, before the settings collector has
+            // loaded installed extensions. Read them before deciding whether the source still exists.
+            settingsStore.load()
+            val installedSourceIds = settingsStore.settings.value.installedExtensions
+                .asSequence()
+                .filter { it.kind == ExtensionKind.SOURCE }
+                .map { it.extensionId }
+                .toSet()
+            when (val outcome = extensionAccounts.completeSignIn(data) { it in installedSourceIds }) {
+                is AccountSignInOutcome.Success -> {
+                    sourceAccounts = sourceAccounts + (outcome.extensionId to SourceAccountUi(
+                        providerName = outcome.providerName,
+                        status = SourceAccountStatus.CONNECTED,
+                    ))
+                    extensionSources.clearOrigins()
+                    ExtensionStreamResolver.clearCache()
+                    messenger.info("Signed in to ${outcome.providerName}.", longLength = true)
+                }
+                is AccountSignInOutcome.Failure -> {
+                    outcome.extensionId?.let { extensionId ->
+                        val provider = outcome.providerName ?: sourceAccounts[extensionId]?.providerName
+                        if (provider != null) {
+                            sourceAccounts = sourceAccounts + (extensionId to SourceAccountUi(
+                                providerName = provider,
+                                status = SourceAccountStatus.ERROR,
+                                message = outcome.message,
+                            ))
+                        }
+                    }
+                    messenger.info(outcome.message, longLength = true)
+                }
             }
         }
     }

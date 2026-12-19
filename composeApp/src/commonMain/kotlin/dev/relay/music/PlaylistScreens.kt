@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import dev.relay.music.model.Track
 import dev.relay.music.model.Playlist
 import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.RelayMarqueeText
 
@@ -51,6 +52,7 @@ internal fun PlaylistDetailScreen(
     var renaming by remember { mutableStateOf(false) }
     var renameValue by remember { mutableStateOf(playlist.name) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var query by remember(playlist.id) { mutableStateOf("") }
     val loadedTracks = tracks.orEmpty()
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         CollectionHeader(
@@ -80,9 +82,19 @@ internal fun PlaylistDetailScreen(
             TransportAction(
                 label = if (editing) "DONE" else "EDIT",
                 description = if (editing) "Finish editing" else "Reorder or remove tracks",
-                enabled = !tracks.isNullOrEmpty(),
+                enabled = !tracks.isNullOrEmpty() && (editing || query.isBlank()),
                 onClick = { editing = !editing },
                 modifier = Modifier.weight(1f),
+            )
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            MetadataField(
+                label = "SEARCH PLAYLIST",
+                value = query,
+                onValueChange = {
+                    query = it
+                    if (it.isNotBlank()) editing = false
+                },
             )
         }
         if (editing) {
@@ -109,11 +121,10 @@ internal fun PlaylistDetailScreen(
             confirmDelete = false
         }
         if (renaming) {
-            BasicTextField(
+            RelayTextField(
                 value = renameValue,
                 onValueChange = { renameValue = it },
                 textStyle = RelayType.Track.copy(color = RelayColors.Paper),
-                singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -129,18 +140,36 @@ internal fun PlaylistDetailScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
-        tracks?.forEachIndexed { index, track ->
-            TrackOrderRow(
-                index = index,
-                track = track,
-                active = playingTrackKey == trackKey(track),
-                editing = editing,
-                isFirst = index == 0,
-                isLast = index == tracks.lastIndex,
-                onPlay = { onPlayTrack(index) },
-                onRemove = { onRemoveEntry(index) },
-                onMove = { delta -> onMoveEntry(index, delta) },
+        if (tracks != null && tracks.isEmpty()) {
+            BasicText(
+                "No tracks in this playlist yet.",
+                style = RelayType.Metadata,
+                modifier = Modifier.padding(16.dp),
             )
+        } else {
+            val visibleEntries = filteredPlaylistEntries(loadedTracks, query)
+            if (visibleEntries.isEmpty()) {
+                BasicText(
+                    "No tracks match this search.",
+                    style = RelayType.Metadata,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+            visibleEntries.forEachIndexed { visibleIndex, entry ->
+                val index = entry.index
+                val track = entry.value
+                TrackOrderRow(
+                    index = index,
+                    track = track,
+                    active = playingTrackKey == trackKey(track),
+                    editing = editing,
+                    isFirst = visibleIndex == 0,
+                    isLast = visibleIndex == visibleEntries.lastIndex,
+                    onPlay = { onPlayTrack(index) },
+                    onRemove = { onRemoveEntry(index) },
+                    onMove = { delta -> onMoveEntry(index, delta) },
+                )
+            }
         }
     }
 }
@@ -158,11 +187,10 @@ internal fun PlaylistScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             BasicText("PLAYLISTS", style = RelayType.Title)
-            BasicTextField(
+            RelayTextField(
                 value = name,
                 onValueChange = { name = it },
                 textStyle = RelayType.Track.copy(color = RelayColors.Paper),
-                singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 16.dp)
@@ -283,11 +311,10 @@ internal fun BoxScope.PlaylistPickerOverlay(
             }
         }
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BasicTextField(
+            RelayTextField(
                 value = newName,
                 onValueChange = { newName = it },
                 textStyle = RelayType.Track.copy(color = RelayColors.Paper),
-                singleLine = true,
                 modifier = Modifier
                     .weight(1f)
                     .border(1.dp, RelayColors.Line)
@@ -302,5 +329,17 @@ internal fun BoxScope.PlaylistPickerOverlay(
             )
         }
         TransportAction("CLOSE", "Close playlist picker", true, onDismiss, Modifier.fillMaxWidth().padding(top = 8.dp))
+    }
+}
+
+
+/** Case-insensitive playlist search that keeps each track's original index for edits. */
+internal fun filteredPlaylistEntries(tracks: List<Track>, query: String): List<IndexedValue<Track>> {
+    val needle = query.trim()
+    return tracks.withIndex().filter { (_, track) ->
+        needle.isEmpty() ||
+            track.title.contains(needle, ignoreCase = true) ||
+            track.artist.contains(needle, ignoreCase = true) ||
+            track.album?.contains(needle, ignoreCase = true) == true
     }
 }

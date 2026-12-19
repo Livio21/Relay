@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- P2P source extensions stream their own transfers from a loopback HTTP server only. -->
+<!-- Extension-managed audio (peer transfers, decryption, remuxing) is served from loopback only. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="true">

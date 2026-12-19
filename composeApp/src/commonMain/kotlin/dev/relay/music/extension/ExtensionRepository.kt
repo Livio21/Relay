@@ -103,7 +103,18 @@ fun ExtensionCatalogEntry.validate(): String? = when {
 }
 
 val ExtensionCatalogEntry.isCompatible: Boolean
-    get() = api.accepts(EXTENSION_API_VERSION)
+    get() = when (kind) {
+        ExtensionKind.SOURCE -> api.overlaps(SOURCE_API_MIN_VERSION, SOURCE_API_ACCOUNT_VERSION)
+        ExtensionKind.THEME_PACK -> api.accepts(EXTENSION_API_VERSION)
+    }
+
+/** Human label for the API versions this host accepts for this kind of extension. */
+val ExtensionCatalogEntry.hostApiSupportLabel: String
+    get() = if (kind == ExtensionKind.SOURCE) {
+        "$SOURCE_API_MIN_VERSION–$SOURCE_API_ACCOUNT_VERSION"
+    } else {
+        EXTENSION_API_VERSION.toString()
+    }
 
 /** iOS may import bounded data packs, but never a downloaded executable source. */
 val ExtensionCatalogEntry.isSupportedOnIos: Boolean

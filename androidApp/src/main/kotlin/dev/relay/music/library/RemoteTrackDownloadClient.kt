@@ -128,7 +128,7 @@ class RemoteTrackDownloadClient(private val context: Context) {
 internal fun forwardedExtensionHeaders(headers: Map<String, String>, from: URL, to: URL): Map<String, String> =
     if (from.sameOriginAs(to)) headers else emptyMap()
 
-/** P2P source extensions stream from their own loopback HTTP server; nothing else may be cleartext. */
+/** Extension-managed audio streams from its own loopback HTTP server; nothing else may be cleartext. */
 internal fun String.isLoopbackHttpUrl(): Boolean =
     startsWith("http://") && removePrefix("http://").substringBefore('/').substringBefore(':').isLoopbackHost()
 

@@ -240,7 +240,7 @@ Vertical split: 61.8 / 38.2. Type growth: 40 / 25 / 16 / 13 / 9. Spacing:
 | Navigation | `App.kt` | Section order, menu actions, back closes the menu, default Now Playing — done |
 | Theme packs | `extension/ThemePack.kt` | New defaults load; v2 packs still load; new anatomy overrides pending |
 | Type | `ui/RelayTheme.kt`, `App.kt` | Bundled Inter variable font, weights 100–900 — done |
-| Tests | `commonTest`, `desktopTest`, `androidTest` | 127 shared tests, 62 Android unit tests, and offscreen screenshots for Now Playing, Library, Insights, Sources, the sections menu and Settings; full device matrix pending |
+| Tests | `commonTest`, `desktopTest`, `androidTest` | 129 shared tests, 62 Android unit tests, and offscreen screenshots for Now Playing, Library, Insights, Sources, the sections menu and Settings; full device matrix pending |
 
 Compose's `HorizontalPager` already shows one full page, which is what this
 design needs. The next-title sliver is an overlay inside the hub, clipped by

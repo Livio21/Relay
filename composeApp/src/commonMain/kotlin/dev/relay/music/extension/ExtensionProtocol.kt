@@ -3,6 +3,9 @@ package dev.relay.music.extension
 import dev.relay.music.model.Track
 
 const val EXTENSION_API_VERSION = 2
+/** Source extensions may use the original source API or the optional account API level. */
+const val SOURCE_API_MIN_VERSION = 2
+const val SOURCE_API_ACCOUNT_VERSION = 3
 
 enum class ExtensionKind { SOURCE, THEME_PACK }
 
@@ -12,6 +15,7 @@ enum class AuthenticationMethod { NONE, SYSTEM_BROWSER_OAUTH, DEVICE_CODE, API_K
 
 data class ApiRange(val minimum: Int, val maximum: Int) {
     fun accepts(version: Int) = minimum <= version && version <= maximum
+    fun overlaps(minimum: Int, maximum: Int) = this.minimum <= maximum && this.maximum >= minimum
 }
 
 data class ExtensionHandshake(

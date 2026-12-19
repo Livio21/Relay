@@ -66,6 +66,7 @@ internal fun TrackList(
     onCreateAndAddToPlaylist: (String, Track) -> Unit,
     onPlayNext: (Track) -> Unit = {},
     onEnqueue: (Track) -> Unit = {},
+    emptyMessage: String = "No tracks match this search.",
     modifier: Modifier = Modifier,
 ) {
     var menuTrack by remember { mutableStateOf<Track?>(null) }
@@ -73,9 +74,9 @@ internal fun TrackList(
     Box(modifier = modifier.fillMaxSize()) {
         if (tracks.isEmpty()) {
             BasicText(
-                text = "No tracks match this search.",
+                text = emptyMessage,
                 style = RelayType.Metadata,
-                modifier = Modifier.padding(16.dp).semantics { contentDescription = "No tracks match this search" },
+                modifier = Modifier.padding(16.dp).semantics { contentDescription = emptyMessage },
             )
         }
         when (RelayPresentation.libraryLayout) {

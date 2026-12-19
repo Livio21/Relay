@@ -24,6 +24,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -34,6 +36,7 @@ import dev.relay.music.model.Track
 import dev.relay.music.model.MetadataCandidate
 import dev.relay.music.model.MetadataOverride
 import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
 
 @Composable
@@ -223,17 +226,23 @@ internal fun MetadataCandidateRow(candidate: MetadataCandidate, onApply: (Metada
 
 @Composable
 internal fun MetadataField(label: String, value: String, onValueChange: (String) -> Unit) {
-    Column(modifier = Modifier.padding(top = 8.dp)) {
-        BasicText(label, style = RelayType.Utility)
-        BasicTextField(
+    Column(modifier = Modifier.padding(top = 12.dp)) {
+        BasicText(label.lowercase(), style = RelayType.Kicker)
+        RelayTextField(
             value = value,
             onValueChange = onValueChange,
             textStyle = RelayType.Track,
-            singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(width = 1.dp, color = RelayColors.Line)
-                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .drawBehind {
+                    drawLine(
+                        color = RelayColors.Line,
+                        start = Offset(0f, size.height),
+                        end = Offset(size.width, size.height),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+                .padding(vertical = 10.dp)
                 .semantics { contentDescription = label.lowercase() },
         )
     }

@@ -93,6 +93,7 @@ internal fun RelayAppContent(
     val artistKey = destination.artistKey
     val settingsSubmenu = destination.settingsSubmenu
     val extensionsSubmenu = destination.extensionsSubmenu
+    val browsedRepositoryId = destination.browsedRepositoryId
     val extensionsTab = destination.extensionsTab
     val selectedCatalogExtension = destination.selectedCatalogExtension
     val browsedExtensionId = destination.browsedExtensionId
@@ -112,6 +113,9 @@ internal fun RelayAppContent(
     }
     val listedTracks = remember(state.tracks, state.trackFlags, libraryQuery, librarySort) {
         libraryView(state.tracks, state.trackFlags, libraryQuery, librarySort)
+    }
+    val likedTracks = remember(listedTracks, state.favoriteTrackKeys) {
+        likedTracks(listedTracks, state.favoriteTrackKeys)
     }
     val allAlbums = remember(visibleTracks) { albumGroups(visibleTracks) }
     val allArtists = remember(visibleTracks) { artistGroups(visibleTracks) }
@@ -377,11 +381,12 @@ internal fun RelayAppContent(
                                             LibraryBrowseMode.TRACKS -> listedTracks.size
                                             LibraryBrowseMode.ALBUMS -> listedAlbums.size
                                             LibraryBrowseMode.ARTISTS -> listedArtists.size
+                                            LibraryBrowseMode.LIKED -> likedTracks.size
                                         },
                                         onQueryChange = { libraryQuery = it },
                                         onSortChange = { librarySort = it },
                                         resultLabel = libraryBrowse.label,
-                                        showSort = libraryBrowse == LibraryBrowseMode.TRACKS,
+                                        showSort = libraryBrowse == LibraryBrowseMode.TRACKS || libraryBrowse == LibraryBrowseMode.LIKED,
                                     )
                                     Rule()
                                     when (libraryBrowse) {
@@ -422,6 +427,27 @@ internal fun RelayAppContent(
                                                 navigateTo(destination.copy(view = LIBRARY_VIEW, artistKey = artist.key, albumKey = null))
                                             },
                                             onPlayTrack = { artist, index -> playTracks(artist.tracks, index) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        LibraryBrowseMode.LIKED -> TrackList(
+                                            tracks = likedTracks,
+                                            playbackState = state.playback,
+                                            favoriteTrackKeys = state.favoriteTrackKeys,
+                                            trackFlags = state.trackFlags,
+                                            onTrackSelected = actions.onTrackSelected,
+                                            onFavoriteToggle = actions.onFavoriteToggle,
+                                            onTrackFlagsChange = actions.onTrackFlagsChange,
+                                            onMetadataReview = { navigateTo(destination.copy(view = LIBRARY_VIEW, reviewTrack = it)) },
+                                            playlists = state.playlists,
+                                            onAddToPlaylist = actions.onAddToPlaylist,
+                                            onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
+                                            onPlayNext = actions.onPlayNext,
+                                            onEnqueue = actions.onEnqueue,
+                                            emptyMessage = if (libraryQuery.isBlank()) {
+                                                "No liked tracks yet."
+                                            } else {
+                                                "No liked tracks match this search."
+                                            },
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
@@ -554,10 +580,23 @@ internal fun RelayAppContent(
                         submenu = extensionsSubmenu,
                         selectedTab = extensionsTab,
                         selectedExtension = selectedCatalogExtension,
+                        browsedRepositoryId = browsedRepositoryId,
+                        localTrackCount = state.tracks.size,
+                        localAlbumCount = state.tracks.mapNotNull { it.album }.distinct().size,
+                        onOpenLibrary = { navigateTo(destination.forView(LIBRARY_VIEW)) },
+                        onOpenRepository = { repository ->
+                            navigateTo(destination.copy(
+                                view = EXTENSIONS_VIEW,
+                                extensionsSubmenu = ExtensionsSubmenu.BROWSE_REPOSITORY,
+                                browsedRepositoryId = repository.id,
+                                selectedCatalogExtension = null,
+                            ))
+                        },
                         onSubmenuChange = { submenu ->
                             navigateTo(destination.copy(
                                 view = EXTENSIONS_VIEW,
                                 extensionsSubmenu = submenu,
+                                browsedRepositoryId = null,
                                 selectedCatalogExtension = null,
                                 browsedExtensionId = if (submenu == ExtensionsSubmenu.SOURCE_SEARCH) null else browsedExtensionId,
                             ))
@@ -575,8 +614,10 @@ internal fun RelayAppContent(
                         extensionSourceResults = state.extensionSourceResults,
                         extensionSourceMessage = state.extensionSourceMessage,
                         sourceSettingSchemas = state.sourceSettingSchemas,
+                        sourceAccounts = state.sourceAccounts,
                         onLoadSourceSettings = actions.onLoadSourceSettings,
                         onSourceSettingsChange = actions.onSourceSettingsChange,
+                        onSourceAccountAction = actions.onSourceAccountAction,
                         onSearchExtensionSources = actions.onSearchExtensionSources,
                         onTrackSelected = actions.onTrackSelected,
                         extensionDownload = state.extensionDownload,
@@ -737,6 +778,7 @@ internal data class RelayDestination(
     val settingsSubmenu: SettingsSubmenu? = null,
     val extensionsSubmenu: ExtensionsSubmenu? = null,
     val extensionsTab: ExtensionsTab = ExtensionsTab.SOURCES,
+    val browsedRepositoryId: String? = null,
     val selectedCatalogExtension: CatalogExtension? = null,
     val browsedExtensionId: String? = null,
     val queueOpen: Boolean = false,
@@ -761,6 +803,7 @@ internal data class RelayDestination(
         settingsSubmenu = null,
         extensionsSubmenu = null,
         extensionsTab = ExtensionsTab.SOURCES,
+        browsedRepositoryId = null,
         selectedCatalogExtension = null,
         browsedExtensionId = null,
         queueOpen = false,

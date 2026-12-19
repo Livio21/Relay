@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Relay — Blend</title>
+<style>
+  :root {
+    --ink: #050505;
+    --panel: #0E0E0E;
+    --line: #414141;
+    --paper: #FBFBF5;
+    --muted: #C4C4BA;
+    --signal: #FF4F00;
+    --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--ink); }
+  body {
+    width: 1402px;
+    padding: 56px 60px 44px;
+    font-family: var(--sans);
+    color: var(--paper);
+    -webkit-font-smoothing: antialiased;
+  }
+  .kicker {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 1.6px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .head h1 {
+    margin: 10px 0 0;
+    font-size: 34px;
+    line-height: 38px;
+    font-weight: 300;
+    letter-spacing: -0.8px;
+  }
+  .head p {
+    margin: 10px 0 0;
+    max-width: 640px;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--muted);
+  }
+  .frames { display: flex; gap: 56px; margin-top: 40px; align-items: flex-start; }
+  .frame { width: 390px; }
+  .phone {
+    width: 390px;
+    height: 844px;
+    background: var(--ink);
+    border: 1px solid #262626;
+    overflow: hidden;
+    padding: 16px;
+  }
+  .caption {
+    margin-top: 14px;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* ---------- collection header ---------- */
+  .header { display: flex; }
+  .art { width: 150px; height: 150px; background: #0D2C29; position: relative; overflow: hidden; flex: 0 0 150px; }
+  .art .bar { position: absolute; left: 16px; top: 42px; width: 118px; height: 26px; background: #E8E6C9; }
+  .art .disc { position: absolute; left: 84px; top: 66px; width: 92px; height: 92px; border-radius: 50%; background: var(--signal); }
+  .headcol { flex: 1; padding-left: 16px; min-width: 0; }
+  .headcol .title {
+    margin-top: 4px;
+    font-size: 34px;
+    line-height: 32px;
+    font-weight: 300;
+    letter-spacing: -0.6px;
+    white-space: nowrap;
+  }
+  .headcol .meta { margin-top: 8px; }
+  .playrow { margin-top: 12px; display: flex; align-items: center; }
+  .play {
+    width: 56px; height: 56px; border-radius: 50%;
+    background: var(--signal);
+    color: var(--ink);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px;
+    padding-left: 3px;
+  }
+  .rule { height: 1px; background: var(--line); margin: 16px 0 12px; }
+
+  /* ---------- action row ---------- */
+  .actions { display: flex; gap: 8px; }
+  .action {
+    flex: 1;
+    height: 48px;
+    border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--paper);
+    white-space: nowrap;
+  }
+  .action.on { border-color: var(--signal); color: var(--signal); }
+
+  .search {
+    margin-top: 12px;
+    border: 1px solid var(--line);
+    padding: 9px 12px 11px;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* ---------- track rows ---------- */
+  .rows { margin-top: 12px; }
+  .row {
+    display: flex; align-items: center;
+    height: 58px;
+    border: 1px solid var(--line);
+    background: var(--ink);
+  }
+  .row + .row { margin-top: -1px; }
+  .row .idx {
+    width: 38px; flex: 0 0 38px;
+    padding-left: 12px;
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+  }
+  .row .tcol { flex: 1; min-width: 0; padding: 8px 0; }
+  .row .tt { font-size: 15px; line-height: 17px; letter-spacing: 0.1px; }
+  .row .ts { margin-top: 3px; font-size: 11px; line-height: 13px; color: var(--muted); }
+  .row .dur {
+    padding: 0 12px;
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+  }
+  .row.active .idx { color: var(--signal); }
+  .row.active .tt { color: var(--signal); }
+
+  /* ---------- transition strip ---------- */
+  .transition {
+    height: 38px;
+    background: var(--panel);
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    display: flex; align-items: center;
+    padding: 0 12px 0 50px;
+    gap: 10px;
+  }
+  .curve { width: 26px; height: 14px; flex: 0 0 26px; display: block; }
+  .curve .fall, .curve .rise { fill: none; stroke-width: 1.2; }
+  .curve .fall { stroke: var(--muted); }
+  .curve .rise { stroke: var(--muted); }
+  .transition.next .curve .fall, .transition.next .curve .rise { stroke: var(--signal); }
+  .transition .label {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 1.1px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .transition.next .label { color: var(--signal); }
+  .transition .chev { margin-left: auto; color: var(--muted); font-size: 15px; line-height: 1; }
+
+  /* ---------- editor ---------- */
+  .edtitle {
+    margin-top: 6px;
+    font-size: 26px;
+    line-height: 28px;
+    font-weight: 300;
+    letter-spacing: -0.4px;
+  }
+  .edmeta { margin-top: 6px; }
+  .chips { display: flex; gap: 6px; margin-top: 16px; }
+  .chip {
+    flex: 1;
+    height: 38px;
+    border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 1px;
+    color: var(--muted);
+  }
+  .chip.sel { border-color: var(--signal); color: var(--signal); background: rgba(255, 79, 0, 0.08); }
+
+  .strip { display: flex; height: 44px; border: 1px solid var(--line); margin-top: 14px; }
+  .strip .seg { display: flex; align-items: center; font-family: var(--mono); font-size: 9px; letter-spacing: 1px; }
+  .strip .out { flex: 0 0 54%; padding-left: 12px; color: var(--muted); border-right: 1px solid var(--line); }
+  .strip .over {
+    flex: 0 0 16%;
+    background: rgba(255, 79, 0, 0.14);
+    border-right: 1px solid var(--signal);
+    color: var(--signal);
+    justify-content: center;
+  }
+  .strip .in { flex: 1; padding-left: 12px; color: var(--muted); }
+  .stripnote {
+    margin-top: 7px;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .fields { margin-top: 14px; }
+  .field {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 46px;
+    border-bottom: 1px solid var(--line);
+  }
+  .field .fl { font-family: var(--mono); font-size: 9px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+  .field .fv { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 9px; letter-spacing: 1px; text-transform: uppercase; color: var(--paper); }
+  .field .chev { color: var(--muted); font-size: 15px; line-height: 1; }
+
+  .edactions { display: flex; gap: 8px; margin-top: 18px; }
+  .btn {
+    flex: 1; height: 46px;
+    border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--paper);
+  }
+  .btn.pri { border-color: var(--signal); color: var(--signal); }
+  .edactions2 { display: flex; gap: 8px; margin-top: 8px; }
+  .btn.quiet { border: 0; height: 40px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div class="head">
+  <div class="kicker">Relay / Blend</div>
+  <h1>Transitions as data, edited between songs</h1>
+  <p>Each junction in a playlist carries one transition, stored with the playlist. The row between two tracks
+    opens it, and editing there applies before that junction is heard.</p>
+</div>
+
+<div class="frames">
+
+  <!-- ============ 1 · blend off ============ -->
+  <div class="frame">
+    <div class="phone">
+      <div class="header">
+        <div class="art"><div class="bar"></div><div class="disc"></div></div>
+        <div class="headcol">
+          <div class="kicker">PlaYLIST</div>
+          <div class="title">Night drive</div>
+          <div class="meta kicker">12 TRACKS</div>
+          <div class="playrow"><div class="play">▶</div></div>
+        </div>
+      </div>
+      <div class="rule"></div>
+      <div class="actions">
+        <div class="action">ADD TRACKS</div>
+        <div class="action">BLEND</div>
+        <div class="action">EDIT</div>
+      </div>
+      <div class="search">Search playlist</div>
+      <div class="rows">
+        <div class="row"><div class="idx">01</div><div class="tcol"><div class="tt">Salt Air</div><div class="ts">Harbor Lights — Low Tide</div></div><div class="dur">3:42</div></div>
+        <div class="row"><div class="idx">02</div><div class="tcol"><div class="tt">Slow Return</div><div class="ts">Harbor Lights — Low Tide</div></div><div class="dur">4:18</div></div>
+        <div class="row"><div class="idx">03</div><div class="tcol"><div class="tt">Tape Hiss</div><div class="ts">North Signal — Field Notes</div></div><div class="dur">2:57</div></div>
+        <div class="row"><div class="idx">04</div><div class="tcol"><div class="tt">Low Tide</div><div class="ts">Harbor Lights — Low Tide</div></div><div class="dur">5:06</div></div>
+      </div>
+    </div>
+    <div class="caption">Blend off</div>
+  </div>
+
+  <!-- ============ 2 · blend on ============ -->
+  <div class="frame">
+    <div class="phone">
+      <div class="header">
+        <div class="art"><div class="bar"></div><div class="disc"></div></div>
+        <div class="headcol">
+          <div class="kicker">PLAYLIST</div>
+          <div class="title">Night drive</div>
+          <div class="meta kicker">12 TRACKS · BLENDED</div>
+          <div class="playrow"><div class="play">▶</div></div>
+        </div>
+      </div>
+      <div class="rule"></div>
+      <div class="actions">
+        <div class="action">ADD TRACKS</div>
+        <div class="action on">BLEND ON</div>
+        <div class="action">EDIT</div>
+      </div>
+      <div class="search">Search playlist</div>
+      <div class="rows">
+        <div class="row"><div class="idx">01</div><div class="tcol"><div class="tt">Salt Air</div><div class="ts">Harbor Lights — Low Tide</div></div><div class="dur">3:42</div></div>
+        <div class="transition">
+          <svg class="curve" viewBox="0 0 26 14" aria-hidden="true"><path class="fall" d="M1 2 L 24 12"/><path class="rise" d="M1 12 L 24 2"/></svg>
+          <div class="label">Fade · 4 s</div><div class="chev">›</div>
+        </div>
+        <div class="row"><div class="idx">02</div><div class="tcol"><div class="tt">Slow Return</div><div class="ts">Harbor Lights — Low Tide</div></div><div class="dur">4:18</div></div>
+        <div class="transition">
+          <svg class="curve" viewBox="0 0 26 14" aria-hidden="true"><path class="fall" d="M1 2 L 24 12"/><path class="rise" d="M1 12 L 24 2"/></svg>
+          <div class="label">Blend · 6 s</div><div class="chev">›</div>
+        </div>
+        <div class="row active"><div class="idx">03</div><div class="tcol"><div class="tt">Tape Hiss</div><div class="ts">North Signal — Field Notes</div></div><div class="dur">2:57</div></div>
+        <div class="transition next">
+          <svg class="curve" viewBox="0 0 26 14" aria-hidden="true"><path class="fall" d="M1 2 L 24 12"/><path class="rise" d="M1 12 L 24 2"/></svg>
+          <div class="label">Blend · 6 s</div><div class="chev">›</div>
+        </div>
+        <div class="row"><div class="idx">04</div><div class="tcol"><div class="tt">Low Tide</div><div class="ts">Harbor Lights — Low Tide</div></div><div class="dur">5:06</div></div>
+      </div>
+    </div>
+    <div class="caption">Blend on</div>
+  </div>
+
+  <!-- ============ 3 · editor ============ -->
+  <div class="frame">
+    <div class="phone">
+      <div class="kicker">Night drive · Track 3 → 4</div>
+      <div class="edtitle">Tape Hiss → Low Tide</div>
+      <div class="edmeta kicker">2:57 → 5:06</div>
+      <div class="rule"></div>
+
+      <div class="chips">
+        <div class="chip">CUT</div>
+        <div class="chip">FADE</div>
+        <div class="chip">RISE</div>
+        <div class="chip sel">BLEND ✓</div>
+        <div class="chip">DIP</div>
+      </div>
+
+      <div class="strip">
+        <div class="seg out">OUT 2:57</div>
+        <div class="seg over">6 S</div>
+        <div class="seg in">IN 5:06</div>
+      </div>
+      <div class="stripnote">Starts 0:34 before end</div>
+
+      <div class="fields">
+        <div class="field"><div class="fl">Length</div><div class="fv">6 s <span class="chev">›</span></div></div>
+        <div class="field"><div class="fl">Curve</div><div class="fv">Equal power <span class="chev">›</span></div></div>
+        <div class="field"><div class="fl">Outgoing</div><div class="fv">0 dB <span class="chev">›</span></div></div>
+        <div class="field"><div class="fl">Incoming</div><div class="fv">0 dB <span class="chev">›</span></div></div>
+        <div class="field"><div class="fl">EQ</div><div class="fv">None <span class="chev">›</span></div></div>
+        <div class="field"><div class="fl">Effect</div><div class="fv">None <span class="chev">›</span></div></div>
+      </div>
+
+      <div class="edactions">
+        <div class="btn">Preview</div>
+        <div class="btn pri">Save</div>
+      </div>
+      <div class="edactions2">
+        <div class="btn quiet">Apply to later</div>
+        <div class="btn quiet">Remove</div>
+      </div>
+    </div>
+    <div class="caption">Transition editor</div>
+  </div>
+
+</div>
+
+</body>
+</html>

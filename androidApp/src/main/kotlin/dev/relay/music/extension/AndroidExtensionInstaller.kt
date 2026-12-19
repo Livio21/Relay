@@ -22,7 +22,7 @@ class AndroidExtensionInstaller(private val context: Context) {
         }
         if (!entry.isCompatible) {
             return ExtensionInstallRequest.Refused(
-                "Requires extension API ${entry.api.minimum}-${entry.api.maximum}; Relay supports $EXTENSION_API_VERSION.",
+                "Requires extension API ${entry.api.minimum}-${entry.api.maximum}; Relay supports ${entry.hostApiSupportLabel}.",
             )
         }
         artifactValidationError(entry, artifact)?.let { return ExtensionInstallRequest.Refused(it) }

@@ -136,7 +136,7 @@ verification.
 
 | Feature | Relay | Fits | Effort | Notes |
 |---|---|---|---|---|
-| Liked Songs collection | partial | A | S | Favourites flag exists per track; no dedicated collection surface |
+| Liked Songs collection | yes | — | — | Library **liked** mode filters the visible library by favourites with search/sort. |
 | Album pages | yes | — | — | Library ALBUMS mode and album detail; remote sources still need entity support for remote albums |
 | Artist pages | yes | — | — | Library ARTISTS mode and artist detail; also a natural seed for artist radio |
 | Playlists: create/rename/reorder/delete | yes | — | — | Cross-source entries |
@@ -145,7 +145,7 @@ verification.
 | Library search | partial | A | S | Searches tracks; no album/artist result groups |
 | Sort and filter | partial | A | S | Sort cycles exist; no filter chips |
 | Recently played | no | A | S | History data exists in insights; no UI |
-| Search within playlist, search history | no | A | S | Two small features |
+| Search within playlist, search history | partial | A | S | Playlist search is implemented; search history remains. |
 | Download a playlist, bulk select | no | A | M | Per-track downloads exist |
 | Playlist cover art | no | A | S | The playlist model has no artwork field |
 

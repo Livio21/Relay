@@ -1,6 +1,7 @@
 package dev.relay.music.extension
 
 import dev.relay.music.model.Track
+import dev.relay.music.source.api.RelaySourceAccountSpec
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -8,9 +9,10 @@ import kotlinx.coroutines.CancellationException
  * time for playback or download. Owns the track → source mapping; persistence and UI state stay
  * with the host activity, which reports source failures through [onSourceFailure].
  */
-class ExtensionSourceCoordinator(
+internal class ExtensionSourceCoordinator(
     private val loader: AndroidExtensionLoader,
     private val storedSettings: (extensionId: String) -> Map<String, String>,
+    private val accounts: ExtensionAccountManager,
     private val onSourceFailure: suspend (InstalledExtension, Throwable) -> Unit,
 ) {
     private val origins = mutableMapOf<String, LoadedRelaySource>()
@@ -30,6 +32,7 @@ class ExtensionSourceCoordinator(
             }.onEach { source ->
                 runCatching { loader.applySettings(source, storedSettings(entry.id)) }
             }
+            if (!prepareAccount(entry, sources)) return@forEach
             var failure: Throwable? = null
             for (source in sources) {
                 try {
@@ -40,7 +43,7 @@ class ExtensionSourceCoordinator(
                         loader.search(source, sourceQuery, request.page)
                     }
                     val listings = if (request.page == 1) loader.listings(source) else emptyList()
-                    result.tracks.forEach { track -> origins[track.key] = source }
+                    result.tracks.forEach { track -> if (source.account == null) origins[track.key] = source }
                     if (result.tracks.isNotEmpty() || listings.isNotEmpty()) {
                         results += result.copy(listings = listings)
                     }
@@ -57,10 +60,43 @@ class ExtensionSourceCoordinator(
 
     fun isExtensionTrack(track: Track): Boolean = track.sourceId.startsWith("extension:")
 
-    /** Loads the extension and returns the combined preference schema of its sources. */
-    suspend fun settingDefinitions(entry: ExtensionCatalogEntry): Result<List<SourceSettingDefinition>> = runCatching {
-        loader.load(entry).getOrThrow().flatMap { source -> loader.settingDefinitions(source) }.distinctBy { it.id }
+    /** Loads the extension, its combined preference schema, and its optional browser-account spec. */
+    suspend fun sourceSetup(entry: ExtensionCatalogEntry): Result<SourceSetup> = runCatching {
+        val sources = loader.load(entry).getOrThrow().onEach { loaded ->
+            runCatching { loader.applySettings(loaded, storedSettings(entry.id)) }
+        }
+        SourceSetup(
+            settings = sources.flatMap { loader.settingDefinitions(it) }.distinctBy { it.id },
+            accountSpec = accountSourceOf(sources)?.let { loader.accountSpec(it) },
+        )
     }
+
+    fun clearOrigins() = origins.clear()
+
+    /**
+     * Applies a valid token before source work. An account source without a token is skipped;
+     * an extension with no account, or one whose account spec returns null, is left to the source.
+     */
+    private suspend fun prepareAccount(entry: ExtensionCatalogEntry, sources: List<LoadedRelaySource>): Boolean {
+        val account = accountSourceOf(sources)?.account ?: return true
+        val source = sources.firstOrNull { it.account === account } ?: return true
+        val spec = runCatching { loader.accountSpec(source) }.getOrNull()
+        if (spec == null) {
+            runCatching { loader.applyAccessToken(account, null, 0L) }
+            return true
+        }
+        val token = runCatching { accounts.accessToken(entry.id, spec) }.getOrNull()
+        if (token == null) {
+            runCatching { loader.applyAccessToken(account, null, 0L) }
+            return false
+        }
+        return runCatching {
+            loader.applyAccessToken(account, token.accessToken, token.expiresAtEpochMs)
+        }.isSuccess
+    }
+
+    private fun accountSourceOf(sources: List<LoadedRelaySource>): LoadedRelaySource? =
+        sources.firstOrNull { it.account != null }
 
     /**
      * The loaded source that produced this track. Falls back to reloading the owning extension
@@ -71,15 +107,26 @@ class ExtensionSourceCoordinator(
         track: Track,
         entries: List<Pair<InstalledExtension, ExtensionCatalogEntry>>,
     ): LoadedRelaySource {
-        origins[track.key]?.let { return it }
+        origins[track.key]?.takeIf { it.account == null }?.let { return it }
         val parts = track.sourceId.split(':', limit = 3)
         require(parts.size == 3 && parts[0] == "extension") { "This track's source is not an extension." }
         val (_, extensionId, inSourceId) = parts
         val entry = entries.firstOrNull { it.second.id == extensionId }?.second
             ?: error("Install and enable the $extensionId extension to play this track.")
-        val source = loader.load(entry).getOrThrow()
+        val loadedSources = loader.load(entry).getOrThrow()
             .onEach { loaded -> runCatching { loader.applySettings(loaded, storedSettings(entry.id)) } }
-            .firstOrNull { it.source.getId() == inSourceId }
+        val accountSource = accountSourceOf(loadedSources)
+        accountSource?.account?.let { account ->
+            val spec = runCatching { loader.accountSpec(accountSource) }.getOrNull()
+            if (spec != null) {
+                val token = accounts.accessToken(entry.id, spec)
+                    ?: error("Sign in to ${spec.providerName} to use this source again.")
+                loader.applyAccessToken(account, token.accessToken, token.expiresAtEpochMs)
+            } else {
+                runCatching { loader.applyAccessToken(account, null, 0L) }
+            }
+        }
+        val source = loadedSources.firstOrNull { it.source.getId() == inSourceId }
             ?: error("The $extensionId extension no longer offers this source.")
         origins[track.key] = source
         return source
@@ -133,3 +180,8 @@ class ExtensionSourceCoordinator(
     private fun Track.sourceTrackId(source: LoadedRelaySource): String =
         id.removePrefix("${source.source.getId()}:")
 }
+
+internal data class SourceSetup(
+    val settings: List<SourceSettingDefinition>,
+    val accountSpec: RelaySourceAccountSpec?,
+)

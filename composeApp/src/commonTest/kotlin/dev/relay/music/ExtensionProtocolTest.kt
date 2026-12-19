@@ -3,6 +3,7 @@ package dev.relay.music
 import dev.relay.music.extension.ApiRange
 import dev.relay.music.extension.AuthenticationMethod
 import dev.relay.music.extension.EXTENSION_API_VERSION
+import dev.relay.music.extension.SOURCE_API_ACCOUNT_VERSION
 import dev.relay.music.extension.ExtensionHandshake
 import dev.relay.music.extension.ExtensionKind
 import dev.relay.music.extension.ExtensionNegotiation
@@ -27,6 +28,7 @@ import dev.relay.music.extension.SourceSettingDefinition
 import dev.relay.music.extension.SourceSettingType
 import dev.relay.music.extension.sanitizeSourceSettingValues
 import dev.relay.music.extension.isCompatible
+import dev.relay.music.extension.hostApiSupportLabel
 import dev.relay.music.extension.isSupportedOnIos
 import dev.relay.music.extension.repositoryTrustError
 import dev.relay.music.extension.toSourceQuery
@@ -109,10 +111,14 @@ class ExtensionProtocolTest {
         assertEquals("Extension support link is invalid.", entry.copy(supportUrl = "http://example.invalid/support").validate())
         // An entry for a different Relay API is a valid catalog row that reads as incompatible;
         // it must never invalidate the whole repository catalog.
-        val incompatible = entry.copy(api = ApiRange(EXTENSION_API_VERSION + 1, EXTENSION_API_VERSION + 1))
+        val incompatible = entry.copy(api = ApiRange(SOURCE_API_ACCOUNT_VERSION + 1, SOURCE_API_ACCOUNT_VERSION + 1))
         assertNull(RepositoryCatalog(descriptor.id, listOf(incompatible)).validate(descriptor))
         assertEquals(false, incompatible.isCompatible)
         assertEquals(true, entry.isCompatible)
+        val accountSource = entry.copy(api = ApiRange(SOURCE_API_ACCOUNT_VERSION, SOURCE_API_ACCOUNT_VERSION))
+        assertEquals(true, accountSource.isCompatible)
+        assertEquals("2–3", accountSource.hostApiSupportLabel)
+        assertEquals(false, accountSource.copy(kind = ExtensionKind.THEME_PACK).isCompatible)
         assertNull(entry.asInstalled(descriptor.id).validate())
         val installed = entry.asInstalled(descriptor.id)
         assertEquals(entry, installed.resolvedCatalogEntry())

@@ -42,6 +42,7 @@ import dev.relay.music.model.LocalProfile
 import dev.relay.music.model.albumChartEntries
 import dev.relay.music.model.insightsFor
 import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
 
 @Composable
@@ -181,11 +182,10 @@ private fun LocalProfilePanel(
     ) {
         BasicText("LOCAL PROFILE", style = RelayType.Utility.copy(color = RelayColors.Muted))
         if (editing) {
-            BasicTextField(
+            RelayTextField(
                 value = draft,
                 onValueChange = { draft = it.take(64) },
                 textStyle = RelayType.Track.copy(color = RelayColors.Paper),
-                singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, RelayColors.Line).padding(12.dp),
             )
             Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

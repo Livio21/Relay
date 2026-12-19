@@ -4,8 +4,12 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import dalvik.system.DexClassLoader
+import dev.relay.music.extension.SOURCE_API_ACCOUNT_VERSION
+import dev.relay.music.extension.SOURCE_API_MIN_VERSION
 import dev.relay.music.model.Track
 import dev.relay.music.source.api.RelaySourceApi
+import dev.relay.music.source.api.RelaySourceAccount
+import dev.relay.music.source.api.RelaySourceAccountSpec
 import dev.relay.music.source.api.RelaySource
 import dev.relay.music.source.api.RelaySourceFactory
 import dev.relay.music.source.api.RelaySourcePage
@@ -38,12 +42,18 @@ class AndroidExtensionLoader(
     private fun loadBlocking(entry: ExtensionCatalogEntry): List<LoadedRelaySource> {
         require(entry.kind == ExtensionKind.SOURCE) { "Extension is not a source." }
         require(entry.validate() == null) { entry.validate() ?: "Extension catalog entry is invalid." }
-        require(entry.isCompatible) { "Requires extension API ${entry.api.minimum}-${entry.api.maximum}; Relay supports $EXTENSION_API_VERSION." }
+        require(entry.isCompatible) {
+            "Requires extension API ${entry.api.minimum}-${entry.api.maximum}; Relay supports $SOURCE_API_MIN_VERSION-$SOURCE_API_ACCOUNT_VERSION."
+        }
         verifier.verify(entry)?.let(::error)
         val applicationInfo = applicationInfo(entry.androidPackageName ?: error("Extension is not an Android APK."))
         val metadata = requireNotNull(applicationInfo.metaData) { "Extension source metadata is missing." }
-        require(metadata.getInt(RelaySourceApi.METADATA_API_VERSION, 0) == RelaySourceApi.VERSION) {
+        val manifestApiVersion = metadata.getInt(RelaySourceApi.METADATA_API_VERSION, 0)
+        require(manifestApiVersion in RelaySourceApi.VERSION..RelaySourceApi.ACCOUNT_VERSION) {
             "Extension source API is incompatible."
+        }
+        require(entry.api.accepts(manifestApiVersion)) {
+            "Extension source API does not match its catalog entry."
         }
         metadata.getString(RelaySourceApi.METADATA_EXTENSION_ID)?.trim()?.takeIf(String::isNotEmpty)?.let { manifestId ->
             require(manifestId == entry.id) { "Extension manifest ID does not match its catalog entry." }
@@ -59,27 +69,45 @@ class AndroidExtensionLoader(
 
         val optimizedDirectory = File(context.codeCacheDir, "relay-extensions").apply { mkdirs() }
         val classLoader = RelayExtensionClassLoader(applicationInfo.sourceDir, optimizedDirectory.path, context.classLoader)
-        val sources = entryClasses.flatMap { className ->
+        val loadedEntries = entryClasses.flatMap { className ->
             val resolvedName = if (className.startsWith('.')) "${entry.androidPackageName}$className" else className
-            when (val instance = Class.forName(resolvedName, false, classLoader).getDeclaredConstructor().newInstance()) {
+            val instance = Class.forName(resolvedName, false, classLoader).getDeclaredConstructor().newInstance()
+            val account = instance as? RelaySourceAccount
+            val entrySources = when (instance) {
                 is RelaySource -> listOf(instance)
                 is RelaySourceFactory -> {
-                    require(instance.getApiVersion() == RelaySourceApi.VERSION) { "Extension source factory API is incompatible." }
+                    require(instance.getApiVersion() == manifestApiVersion) {
+                        "Extension source factory API does not match its manifest."
+                    }
                     instance.createSources()
                 }
                 else -> error("Extension entry does not implement RelaySource or RelaySourceFactory.")
             }
+            entrySources.map { source -> source to account }
         }
-        require(sources.isNotEmpty() && sources.size <= MAX_SOURCES) { "Extension returned an invalid number of sources." }
+        val accounts = loadedEntries.mapNotNull { it.second }.fold(mutableListOf<RelaySourceAccount>()) { found, account ->
+            if (found.none { it === account }) found.add(account)
+            found
+        }
+        require(accounts.size <= 1) { "Extension declares more than one source account." }
+        if (accounts.isNotEmpty()) {
+            require(manifestApiVersion >= RelaySourceApi.ACCOUNT_VERSION) {
+                "Source account support requires source API ${RelaySourceApi.ACCOUNT_VERSION}."
+            }
+        }
+        val account = accounts.singleOrNull()
+        require(loadedEntries.isNotEmpty() && loadedEntries.size <= MAX_SOURCES) {
+            "Extension returned an invalid number of sources."
+        }
         val sourceIds = mutableSetOf<String>()
-        return sources.map { source ->
+        return loadedEntries.map { (source, _) ->
             val sourceId = source.getId().orEmpty()
             val sourceName = source.getName().orEmpty().trim()
             require(sourceId.isValidSourceId() && sourceName.isNotEmpty() && sourceName.length <= 128) {
                 "Extension source identity is invalid."
             }
             require(sourceIds.add(sourceId)) { "Extension source IDs are duplicated." }
-            LoadedRelaySource(entry, source, sourceId, sourceName)
+            LoadedRelaySource(entry, source, sourceId, sourceName, account)
         }
     }
 
@@ -185,6 +213,25 @@ class AndroidExtensionLoader(
             context.packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA)
         }
 
+    /** Reads and validates the browser-account configuration declared by a loaded source. */
+    suspend fun accountSpec(source: LoadedRelaySource): RelaySourceAccountSpec? {
+        val account = source.account ?: return null
+        val spec = withTimeout(LISTINGS_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) { runInterruptible { account.getAccountSpec() } }
+        } ?: return null
+        spec.validationError()?.let(::error)
+        return spec
+    }
+
+    /** Hands the host-managed user token to the extension object that declared the account. */
+    suspend fun applyAccessToken(account: RelaySourceAccount, accessToken: String?, expiresAtEpochMs: Long) {
+        withTimeout(LISTINGS_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                runInterruptible { account.applyAccessToken(accessToken, expiresAtEpochMs) }
+            }
+        }
+    }
+
     private companion object {
         const val MAX_ENTRY_CLASSES = 8
         const val MAX_SOURCES = 32
@@ -206,6 +253,8 @@ data class LoadedRelaySource(
     val source: RelaySource,
     val sourceId: String,
     val sourceName: String,
+    /** Extension-level browser account, shared by every source returned by this entry. */
+    val account: RelaySourceAccount? = null,
 )
 
 internal fun RelaySourcePage.toResults(
@@ -280,7 +329,7 @@ private fun String.isValidListingId() = matches(Regex("[a-z0-9][a-z0-9._-]{0,63}
 private fun String?.isValidTrackId() = !isNullOrBlank() && length <= 512
 
 /**
- * Media URLs must be HTTPS; the one exception is a P2P source's own loopback stream server
+ * Media URLs must be HTTPS; the one exception is an extension's own loopback stream server
  * (`http://127.0.0.1[:port]/...`), which Relay's network security config also treats specially.
  */
 internal fun String.isValidMediaUrl(): Boolean =
