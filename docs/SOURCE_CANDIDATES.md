@@ -70,7 +70,7 @@ Effort: S ≈ a day, M ≈ two to four days, L ≈ a week or more.
 | **NTS / WFMU** | live + archives | none | show/playlist-shaped | ice; archives fragile | L | Skip |
 | **YouTube Music** | largest catalog | InnerTube | track-shaped | PO token + signature decipher | L | No (today) |
 | **NetEase** | CN catalog | cookie | track-shaped | endpoints return null | — | No |
-| **Tidal** | Major catalog, lossless | user's own Tidal account (OAuth PKCE) | track-shaped | legacy `playbackinfo` BTS return; unencrypted only, no DRM path yet | L | **Built; live-test pending** |
+| **Tidal** | Major catalog, lossless | user's own Tidal account (OAuth PKCE) | track-shaped | legacy `playbackinfo` BTS return; unencrypted only, no DRM path yet | L | **Published 0.3.20; live-test pending** |
 | **Spotify / Apple / Qobuz / Amazon** | major | user's account + provider DRM | — | encrypted; extension-side handling | — | **Maybe (personal)** |
 | **WebDAV** | user's files | Basic | no tag search | direct GET | L | No |
 | **TuneIn / iHeart** | radio | partner | station | streams | — | No |
@@ -88,7 +88,7 @@ now an API-3 extension. It searches via the legacy v1 `/search/tracks` endpoint,
 search list the account's favorites, and resolves playback through v1 `/tracks/{id}/playbackinfo`
 (LOSSLESS, then HIGH), accepting only an unencrypted BTS manifest. It reports previews, encrypted
 manifests, and unsupported manifests as errors; there is no DRM decryption or player-SDK path yet.
-This has only been unit-tested — no live Tidal token has been used against the API.
+It is published in the extension catalog as Tidal 0.3.20; it has only been unit-tested — no live Tidal token has been used against the API.
 
 ## Build-first: the recipes that actually work
 
