@@ -4,6 +4,21 @@ All notable changes to Relay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [SemVer](https://semver.org/).
 
+## [1.1.0] - 2026-12-19
+
+Pre-release build with browser accounts for source extensions.
+
+### Added
+
+- Host-managed browser sign-in for source extensions (source API level 3): OAuth 2.0 authorization code + PKCE in the system browser, Keystore-encrypted token storage, refresh and sign-out. Source details show sign-in, browse and sign-out states; account sources stay out of global search until connected.
+- Repository-first Sources flow: repository browsing, source detail with install review and inline settings, update checks, and account actions.
+- Liked Songs library view, playlist search, and a shared text-input field that preserves selection and shows a visible cursor.
+- The Tidal extension, published separately in the extension catalog at 0.3.20 (search, favorites, unencrypted BTS playback; preview and encrypted manifests show an error).
+
+### Changed
+
+- Source catalog compatibility is kind-specific: sources accept API levels 2–3, theme packs remain level 2.
+
 ## [1.0.0] - Unreleased
 
 First public Android release. The verification record is filled in
