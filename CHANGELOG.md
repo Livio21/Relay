@@ -4,6 +4,23 @@ All notable changes to Relay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [SemVer](https://semver.org/).
 
+## [1.1.1] - 2026-12-19
+
+Source search and Sources-hierarchy fixes.
+
+### Fixed
+
+- Source search no longer cancels the whole query when one source times out, and a timeout, network failure or signed-out account no longer disables the extension — only a host-contract violation does. Failures are shown per source, and a signed-out account source says which provider to sign in to.
+- Installed sources stay openable when an update is available, so settings, sign-in and browse remain reachable. A finished update no longer leaves details on the version just replaced.
+- Source details show BROWSE for an enabled installed source regardless of a pending update, keep DISABLE available, no longer repeat ENABLE, and no longer stick on LOADING SOURCE.
+- A missing trusted entry no longer leaves source settings loading forever.
+
+### Changed
+
+- Sources root rows are one tap target again: name, status, chevron. Secondary actions moved to details.
+- Source details now lead with the primary action, then settings and account, then the update offer, then disable/uninstall; repository and signature metadata fold under `repository & signature details`.
+- Repository browse drops its duplicate back row. Counts are singular when one, and the section menu and next-section sliver use “Sources” consistently.
+
 ## [1.1.0] - 2026-12-19
 
 Pre-release build with browser accounts for source extensions.
