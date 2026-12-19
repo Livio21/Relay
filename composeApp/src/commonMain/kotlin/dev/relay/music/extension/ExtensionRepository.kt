@@ -104,14 +104,14 @@ fun ExtensionCatalogEntry.validate(): String? = when {
 
 val ExtensionCatalogEntry.isCompatible: Boolean
     get() = when (kind) {
-        ExtensionKind.SOURCE -> api.overlaps(SOURCE_API_MIN_VERSION, SOURCE_API_ACCOUNT_VERSION)
+        ExtensionKind.SOURCE -> api.overlaps(SOURCE_API_MIN_VERSION, SOURCE_API_MAX_VERSION)
         ExtensionKind.THEME_PACK -> api.accepts(EXTENSION_API_VERSION)
     }
 
 /** Human label for the API versions this host accepts for this kind of extension. */
 val ExtensionCatalogEntry.hostApiSupportLabel: String
     get() = if (kind == ExtensionKind.SOURCE) {
-        "$SOURCE_API_MIN_VERSION–$SOURCE_API_ACCOUNT_VERSION"
+        "$SOURCE_API_MIN_VERSION–$SOURCE_API_MAX_VERSION"
     } else {
         EXTENSION_API_VERSION.toString()
     }

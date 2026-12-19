@@ -1,6 +1,7 @@
 package dev.relay.music.extension
 
 import dev.relay.music.extension.SOURCE_API_ACCOUNT_VERSION
+import dev.relay.music.extension.SOURCE_API_DEVICE_ACCOUNT_VERSION
 import dev.relay.music.extension.SOURCE_API_MIN_VERSION
 import dev.relay.music.source.api.RelaySourceAccountSpec
 import dev.relay.music.source.api.RelaySourceApi
@@ -26,6 +27,7 @@ class ExtensionAccountOAuthTest {
     fun hostSourceApiLevelsMatchTheSharedJar() {
         assertEquals(SOURCE_API_MIN_VERSION, RelaySourceApi.VERSION)
         assertEquals(SOURCE_API_ACCOUNT_VERSION, RelaySourceApi.ACCOUNT_VERSION)
+        assertEquals(SOURCE_API_DEVICE_ACCOUNT_VERSION, RelaySourceApi.DEVICE_ACCOUNT_VERSION)
         assertEquals("relay://oauth/callback", RelaySourceApi.OAUTH_REDIRECT_URI)
     }
 
@@ -96,6 +98,99 @@ class ExtensionAccountOAuthTest {
         assertEquals("Account provider name is invalid.", spec.copyProvider("Tidal\nx").validationError())
         assertEquals("Account client ID is invalid.", spec.copyClient("client id").validationError())
         assertEquals("Account scopes are invalid.", spec.copyScopes("user.read\nplaylists.read").validationError())
+    }
+
+    @Test
+    fun parsesTidalDeviceAuthorizationAndRejectsUnsafeVerificationUrls() {
+        val parsed = parseDeviceAuthorization(
+            """{"deviceCode":"device-code","userCode":"ABCD-EFGH","verificationUri":"https://link.tidal.com","verificationUriComplete":"https://link.tidal.com/ABCD-EFGH","expiresIn":300,"interval":2}""",
+        )
+        assertNotNull(parsed)
+        assertEquals("device-code", parsed?.deviceCode)
+        assertEquals("ABCD-EFGH", parsed?.userCode)
+        assertEquals("https://link.tidal.com/ABCD-EFGH", parsed?.verificationUrl)
+        assertEquals(2, parsed?.intervalSeconds)
+        assertEquals(300, parsed?.expiresInSeconds)
+        val bare = parseDeviceAuthorization(
+            """{"deviceCode":"d","userCode":"u","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/u","expiresIn":300,"interval":2}""",
+        )
+        assertNotNull(bare)
+        assertEquals("https://link.tidal.com/u", bare?.verificationUrl)
+        assertNull(parseDeviceAuthorization("""{"device_code":"d","user_code":"u","verification_uri":"http://link.tidal.com","expires_in":300,"interval":2}"""))
+        assertNull(parseDeviceAuthorization("""{"deviceCode":"","userCode":"u","verificationUri":"https://link.tidal.com","expiresIn":300,"interval":2}"""))
+    }
+
+    @Test
+    fun deviceAccountSpecValidatesOptionalConfidentialClientFields() {
+        val device = RelaySourceAccountSpec.deviceCode(
+            "Tidal",
+            "https://auth.tidal.com/v1/oauth2/device_authorization",
+            "https://auth.tidal.com/v1/oauth2/token",
+            "client-id",
+            "client-secret",
+            "r_usr w_usr w_sub",
+        )
+        assertNull(device.validationError())
+        assertTrue(device.isDeviceCode)
+        assertEquals("client-secret", device.clientSecret)
+        assertEquals("client-id", device.refreshClientId)
+        assertEquals("client-secret", device.refreshClientSecret)
+        val splitRefresh = RelaySourceAccountSpec.deviceCode(
+            "Tidal",
+            "https://auth.tidal.com/v1/oauth2/device_authorization",
+            "https://auth.tidal.com/v1/oauth2/token",
+            "client-id",
+            "client-secret",
+            "r_usr w_usr w_sub",
+            "refresh-id",
+            "refresh-secret",
+        )
+        assertNull(splitRefresh.validationError())
+        assertEquals("refresh-id", splitRefresh.refreshClientId)
+        assertEquals("refresh-secret", splitRefresh.refreshClientSecret)
+        assertEquals(
+            "Account client secret is invalid.",
+            RelaySourceAccountSpec.deviceCode(
+                "Tidal",
+                "https://auth.tidal.com/v1/oauth2/device_authorization",
+                "https://auth.tidal.com/v1/oauth2/token",
+                "client-id",
+                "bad secret",
+                "r_usr w_usr w_sub",
+            ).validationError(),
+        )
+    }
+
+    @Test
+    fun encryptedStoreCodecRoundTripsPendingDeviceSignIn() {
+        val device = RelaySourceAccountSpec.deviceCode(
+            "Tidal",
+            "https://auth.tidal.com/v1/oauth2/device_authorization",
+            "https://auth.tidal.com/v1/oauth2/token",
+            "client-id",
+            "client-secret",
+            "r_usr w_usr w_sub",
+        )
+        val pending = PendingDeviceSignIn(
+            extensionId = "org.relay.extensions.tidal",
+            spec = device,
+            deviceCode = "device-code",
+            userCode = "ABCD-EFGH",
+            verificationUrl = "https://link.tidal.com/ABCD-EFGH",
+            intervalSeconds = 2,
+            createdAtEpochMs = 1_000_000L,
+            expiresAtEpochMs = 1_300_000L,
+        )
+        val decoded = ExtensionAccountJson.decodeDevicePending(ExtensionAccountJson.encodeDevicePending(pending))
+        assertNotNull(decoded)
+        assertEquals(pending.deviceCode, decoded?.deviceCode)
+        assertEquals(pending.userCode, decoded?.userCode)
+        assertEquals(pending.verificationUrl, decoded?.verificationUrl)
+        assertEquals(pending.intervalSeconds, decoded?.intervalSeconds)
+        assertEquals("client-secret", decoded?.spec?.clientSecret)
+        assertEquals("r_usr w_usr w_sub", decoded?.spec?.scopes)
+        assertTrue(pending.isExpired(1_300_000L))
+        assertFalse(pending.isExpired(1_200_000L))
     }
 
     @Test

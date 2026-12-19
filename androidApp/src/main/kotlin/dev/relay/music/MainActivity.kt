@@ -130,6 +130,7 @@ import dev.relay.music.extension.resolvedCatalogEntry
 import dev.relay.music.extension.validate
 import dev.relay.music.extension.repositoryTrustError
 import dev.relay.music.extension.AccountSignInOutcome
+import dev.relay.music.extension.DeviceSignInPrompt
 import dev.relay.music.extension.ExtensionAccountManager
 import dev.relay.music.extension.SourceAccountStatus
 import dev.relay.music.extension.SourceAccountUi
@@ -256,6 +257,7 @@ class MainActivity : ComponentActivity() {
     private var sourceSettingSchemas by mutableStateOf<Map<String, List<SourceSettingDefinition>>>(emptyMap())
     private var sourceAccounts by mutableStateOf<Map<String, SourceAccountUi>>(emptyMap())
     private var sourceAccountSpecs = emptyMap<String, RelaySourceAccountSpec>()
+    private val deviceSignInJobs = mutableMapOf<String, Job>()
     private var remoteTrackDownload by mutableStateOf<RemoteTrackDownloadProgress?>(null)
     private var downloadedRemoteTrackKeys by mutableStateOf(emptySet<String>())
     private var offlineDownloadUris = emptyMap<String, String>()
@@ -853,6 +855,7 @@ class MainActivity : ComponentActivity() {
                     onLoadSourceSettings = ::loadSourceSettingSchema,
                     onSourceSettingsChange = ::saveSourceSettings,
                     onSourceAccountAction = ::handleSourceAccountAction,
+                    onSourceAccountCancel = ::handleSourceAccountCancel,
                     onRefreshExtensions = { refreshAllRepositories(announceUpdates = false) },
                     onDownloadRemoteTrack = ::downloadRemoteTrack,
                     onDeleteDownload = downloadsController::delete,
@@ -1052,6 +1055,7 @@ class MainActivity : ComponentActivity() {
                 relaySettings = settings
                 if (extensionsChanged) ExtensionStreamResolver.clearCache()
                 if (removedSourceIds.isNotEmpty()) {
+                    removedSourceIds.forEach { deviceSignInJobs.remove(it)?.cancel() }
                     activityScope.launch {
                         removedSourceIds.forEach { extensionAccounts.clearForExtension(it) }
                     }
@@ -1587,6 +1591,7 @@ class MainActivity : ComponentActivity() {
             sourceSettingSchemas = sourceSettingSchemas + (extensionId to emptyList())
             sourceAccountSpecs = sourceAccountSpecs - extensionId
             sourceAccounts = sourceAccounts - extensionId
+            deviceSignInJobs.remove(extensionId)?.cancel()
             return
         }
         activityScope.launch {
@@ -1596,20 +1601,32 @@ class MainActivity : ComponentActivity() {
                 if (spec == null) {
                     sourceAccountSpecs = sourceAccountSpecs - extensionId
                     sourceAccounts = sourceAccounts - extensionId
+                    deviceSignInJobs.remove(extensionId)?.cancel()
+                    extensionAccounts.cancelDeviceSignIn(extensionId)
                 } else {
                     sourceAccountSpecs = sourceAccountSpecs + (extensionId to spec)
                     val connected = extensionAccounts.hasTokens(extensionId, spec)
+                    val pendingPrompt = if (!connected && spec.isDeviceCode) {
+                        extensionAccounts.deviceSignInPrompt(extensionId)
+                    } else null
                     val current = sourceAccounts[extensionId]
                     val status = when {
                         connected -> SourceAccountStatus.CONNECTED
+                        pendingPrompt != null -> SourceAccountStatus.PENDING
                         current?.status == SourceAccountStatus.ERROR -> SourceAccountStatus.ERROR
                         else -> SourceAccountStatus.SIGNED_OUT
+                    }
+                    val message = when {
+                        pendingPrompt != null -> deviceWaitingMessage(pendingPrompt)
+                        status == SourceAccountStatus.ERROR -> current?.message
+                        else -> null
                     }
                     sourceAccounts = sourceAccounts + (extensionId to SourceAccountUi(
                         providerName = spec.providerName,
                         status = status,
-                        message = current?.message.takeIf { status == SourceAccountStatus.ERROR },
+                        message = message,
                     ))
+                    if (pendingPrompt != null) resumeDeviceSignIn(extensionId)
                 }
             }.onFailure {
                 sourceSettingSchemas = sourceSettingSchemas + (extensionId to emptyList())
@@ -1620,6 +1637,7 @@ class MainActivity : ComponentActivity() {
     private fun handleSourceAccountAction(extensionId: String) {
         val current = sourceAccounts[extensionId] ?: return
         if (current.status == SourceAccountStatus.CONNECTED) {
+            deviceSignInJobs.remove(extensionId)?.cancel()
             activityScope.launch {
                 extensionAccounts.signOut(extensionId)
                 sourceAccounts = sourceAccounts + (extensionId to current.copy(
@@ -1632,10 +1650,37 @@ class MainActivity : ComponentActivity() {
             return
         }
         val spec = sourceAccountSpecs[extensionId] ?: return
+        if (current.status == SourceAccountStatus.PENDING) {
+            activityScope.launch {
+                val prompt = extensionAccounts.deviceSignInPrompt(extensionId)
+                if (prompt == null) {
+                    sourceAccounts = sourceAccounts + (extensionId to SourceAccountUi(
+                        providerName = spec.providerName,
+                        status = SourceAccountStatus.ERROR,
+                        message = "${spec.providerName} sign-in expired. Try again.",
+                    ))
+                    return@launch
+                }
+                val opened = openSignInInBrowser(prompt.verificationUrl)
+                sourceAccounts = sourceAccounts + (extensionId to current.copy(
+                    message = if (opened) {
+                        deviceWaitingMessage(prompt)
+                    } else {
+                        "Could not open the browser. Tap OPEN ${spec.providerName.uppercase()} AGAIN to retry."
+                    },
+                ))
+                resumeDeviceSignIn(extensionId)
+            }
+            return
+        }
         sourceAccounts = sourceAccounts + (extensionId to current.copy(
             status = SourceAccountStatus.SIGNED_OUT,
             message = null,
         ))
+        if (spec.isDeviceCode) {
+            launchDeviceSignIn(extensionId, spec)
+            return
+        }
         activityScope.launch {
             extensionAccounts.beginSignIn(extensionId, spec).fold(
                 onSuccess = { url ->
@@ -1659,6 +1704,105 @@ class MainActivity : ComponentActivity() {
                     ))
                 },
             )
+        }
+    }
+
+    private fun launchDeviceSignIn(extensionId: String, spec: RelaySourceAccountSpec) {
+        if (deviceSignInJobs[extensionId]?.isActive == true) return
+        deviceSignInJobs[extensionId] = activityScope.launch {
+            val started = extensionAccounts.beginDeviceSignIn(extensionId, spec)
+            val prompt = started.getOrNull()
+            if (prompt == null) {
+                sourceAccounts = sourceAccounts + (extensionId to SourceAccountUi(
+                    providerName = spec.providerName,
+                    status = SourceAccountStatus.ERROR,
+                    message = started.exceptionOrNull()?.message ?: "Could not start ${spec.providerName} sign-in.",
+                ))
+                return@launch
+            }
+            val opened = openSignInInBrowser(prompt.verificationUrl)
+            sourceAccounts = sourceAccounts + (extensionId to SourceAccountUi(
+                providerName = prompt.providerName,
+                status = SourceAccountStatus.PENDING,
+                message = if (opened) {
+                    deviceWaitingMessage(prompt)
+                } else {
+                    "Could not open the browser. Tap OPEN ${spec.providerName.uppercase()} AGAIN to retry."
+                },
+            ))
+            finishDeviceSignIn(extensionId)
+        }
+    }
+
+    private fun resumeDeviceSignIn(extensionId: String) {
+        if (deviceSignInJobs[extensionId]?.isActive == true) return
+        deviceSignInJobs[extensionId] = activityScope.launch { finishDeviceSignIn(extensionId) }
+    }
+
+    private suspend fun finishDeviceSignIn(extensionId: String) {
+        val outcome = try {
+            extensionAccounts.awaitDeviceSignIn(extensionId)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            runCatching { extensionAccounts.cancelDeviceSignIn(extensionId) }
+            val provider = sourceAccounts[extensionId]?.providerName
+                ?: sourceAccountSpecs[extensionId]?.providerName
+            if (provider != null) {
+                sourceAccounts = sourceAccounts + (extensionId to SourceAccountUi(
+                    providerName = provider,
+                    status = SourceAccountStatus.ERROR,
+                    message = error.message ?: "Sign-in failed.",
+                ))
+            }
+            return
+        }
+        when (outcome) {
+            is AccountSignInOutcome.Success -> {
+                sourceAccounts = sourceAccounts + (outcome.extensionId to SourceAccountUi(
+                    providerName = outcome.providerName,
+                    status = SourceAccountStatus.CONNECTED,
+                ))
+                extensionSources.clearOrigins()
+                ExtensionStreamResolver.clearCache()
+                messenger.info("Signed in to ${outcome.providerName}.", longLength = true)
+            }
+            is AccountSignInOutcome.Failure -> {
+                val provider = outcome.providerName ?: sourceAccounts[extensionId]?.providerName
+                    ?: sourceAccountSpecs[extensionId]?.providerName
+                if (provider != null) {
+                    sourceAccounts = sourceAccounts + (extensionId to SourceAccountUi(
+                        providerName = provider,
+                        status = SourceAccountStatus.ERROR,
+                        message = outcome.message,
+                    ))
+                }
+                messenger.info(outcome.message, longLength = true)
+            }
+        }
+    }
+
+    private fun deviceWaitingMessage(prompt: DeviceSignInPrompt): String {
+        val urlHasCode = prompt.verificationUrl.contains(prompt.userCode, ignoreCase = true)
+        return if (urlHasCode) {
+            "Waiting for approval in your browser. This screen updates when you're done."
+        } else {
+            "Enter code ${prompt.userCode} in your browser. This screen updates when you're done."
+        }
+    }
+
+    private fun openSignInInBrowser(url: String): Boolean =
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }.isSuccess
+
+    private fun handleSourceAccountCancel(extensionId: String) {
+        val current = sourceAccounts[extensionId] ?: return
+        deviceSignInJobs.remove(extensionId)?.cancel()
+        activityScope.launch {
+            extensionAccounts.cancelDeviceSignIn(extensionId)
+            sourceAccounts = sourceAccounts + (extensionId to current.copy(
+                status = SourceAccountStatus.SIGNED_OUT,
+                message = null,
+            ))
         }
     }
 

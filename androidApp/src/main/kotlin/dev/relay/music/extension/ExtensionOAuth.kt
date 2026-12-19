@@ -78,7 +78,7 @@ internal object ExtensionOAuth {
         )
     }
 
-    /** Short, display-safe OAuth error code, with no arbitrary provider text. */
+/** Short, display-safe OAuth error code, with no arbitrary provider text. */
     fun errorCode(raw: String): String? = runCatching {
         JSONObject(raw).optString("error").takeIf { it.matches(Regex("[A-Za-z0-9_.-]{1,64}")) }
     }.getOrNull()
@@ -114,4 +114,49 @@ internal object ExtensionOAuth {
     }
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
+}
+
+/** Validated response from a provider's device-authorization endpoint. */
+internal data class DeviceAuthorization(
+    val deviceCode: String,
+    val userCode: String,
+    val verificationUrl: String,
+    val intervalSeconds: Int,
+    val expiresInSeconds: Int,
+)
+
+/**
+ * Parses a Tidal-compatible device authorization response. Tidal returns camelCase member names
+ * (the Tidal Auth SDK models them that way); RFC 8628 snake_case is accepted as well. The
+ * verification URL is only accepted when it is a bounded HTTPS URL.
+ */
+internal fun parseDeviceAuthorization(raw: String): DeviceAuthorization? {
+    if (raw.length > 64 * 1024) return null
+    val json = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+    fun text(vararg names: String): String? = names.firstNotNullOfOrNull { name ->
+        json.optString(name).takeIf { it.isNotBlank() }
+    }
+    val deviceCode = text("deviceCode", "device_code")?.takeIf { it.length <= 4_096 } ?: return null
+    val userCode = text("userCode", "user_code")?.takeIf { it.length <= 128 } ?: return null
+    val complete = text("verificationUriComplete", "verification_uri_complete")
+    val plain = text("verificationUri", "verification_uri")
+    val verificationUrl = listOfNotNull(complete, plain)
+        .mapNotNull(::normalizeDeviceVerificationUrl)
+        .firstOrNull() ?: return null
+    val interval = (json.optInt("interval", 5)).takeIf { it in 1..120 } ?: return null
+    val expiresIn = (json.optInt("expiresIn", json.optInt("expires_in", 0))).takeIf { it in 1..3_600 } ?: return null
+    return DeviceAuthorization(
+        deviceCode = deviceCode,
+        userCode = userCode,
+        verificationUrl = verificationUrl,
+        intervalSeconds = interval,
+        expiresInSeconds = expiresIn,
+    )
+}
+
+private fun normalizeDeviceVerificationUrl(raw: String): String? {
+    val trimmed = raw.trim()
+    val candidate = if (trimmed.contains("://")) trimmed else "https://$trimmed"
+    if (!candidate.startsWith("https://")) return null
+    return candidate.takeIf { it.isSecureExternalUrl() }
 }

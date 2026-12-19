@@ -626,6 +626,7 @@ internal fun RelayAppContent(
                         onLoadSourceSettings = actions.onLoadSourceSettings,
                         onSourceSettingsChange = actions.onSourceSettingsChange,
                         onSourceAccountAction = actions.onSourceAccountAction,
+                        onSourceAccountCancel = actions.onSourceAccountCancel,
                         onSearchExtensionSources = actions.onSearchExtensionSources,
                         onTrackSelected = actions.onTrackSelected,
                         extensionDownload = state.extensionDownload,

@@ -4,6 +4,21 @@ All notable changes to Relay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [SemVer](https://semver.org/).
 
+## [1.2.0] - 2026-12-20
+
+Source accounts can use OAuth 2.0 device authorization (API level 4).
+
+### Added
+
+- Source API level 4: `RelaySourceAccountSpec.deviceCode(...)`. Relay opens the provider's code-prefilled verification page, polls the token endpoint, and stores tokens in the existing encrypted no-backup account store. Source details show a waiting state with **OPEN <PROVIDER> AGAIN** and **CANCEL SIGN-IN**, and return to sign-in with an error on expiry or denial.
+- Device-code accounts can use a confidential OAuth client. A client secret is kept in memory and the encrypted pending-sign-in record; it never enters settings, logs, databases or backups. The host accepts source API levels 2–4 and reports the widened range in compatibility errors.
+- The Tidal source now uses Tidal's limited-input device-code flow instead of the browser PKCE flow. Its community device-client credentials are injected from CI secrets at build time; the APK is personal-use only.
+
+### Changed
+
+- Source catalog compatibility is kind-specific: sources accept API levels 2–4, theme packs remain level 2.
+- The old Tidal client-ID source setting was removed.
+
 ## [1.1.1] - 2026-12-19
 
 Source search and Sources-hierarchy fixes.

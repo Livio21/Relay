@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import dalvik.system.DexClassLoader
-import dev.relay.music.extension.SOURCE_API_ACCOUNT_VERSION
+import dev.relay.music.extension.SOURCE_API_MAX_VERSION
 import dev.relay.music.extension.SOURCE_API_MIN_VERSION
 import dev.relay.music.model.Track
 import dev.relay.music.source.api.RelaySourceApi
@@ -65,13 +65,13 @@ class AndroidExtensionLoader(
         contract(entry.kind == ExtensionKind.SOURCE) { "Extension is not a source." }
         contract(entry.validate() == null) { entry.validate() ?: "Extension catalog entry is invalid." }
         contract(entry.isCompatible) {
-            "Requires extension API ${entry.api.minimum}-${entry.api.maximum}; Relay supports $SOURCE_API_MIN_VERSION-$SOURCE_API_ACCOUNT_VERSION."
+            "Requires extension API ${entry.api.minimum}-${entry.api.maximum}; Relay supports $SOURCE_API_MIN_VERSION-$SOURCE_API_MAX_VERSION."
         }
         verifier.verify(entry)?.let { throw ExtensionContractViolation(it) }
         val applicationInfo = applicationInfo(entry.androidPackageName ?: throw ExtensionContractViolation("Extension is not an Android APK."))
         val metadata = contractNotNull(applicationInfo.metaData) { "Extension source metadata is missing." }
         val manifestApiVersion = metadata.getInt(RelaySourceApi.METADATA_API_VERSION, 0)
-        contract(manifestApiVersion in RelaySourceApi.VERSION..RelaySourceApi.ACCOUNT_VERSION) {
+        contract(manifestApiVersion in RelaySourceApi.VERSION..RelaySourceApi.DEVICE_ACCOUNT_VERSION) {
             "Extension source API is incompatible."
         }
         contract(entry.api.accepts(manifestApiVersion)) {
@@ -127,7 +127,7 @@ class AndroidExtensionLoader(
                 "Extension source identity is invalid."
             }
             contract(sourceIds.add(sourceId)) { "Extension source IDs are duplicated." }
-            LoadedRelaySource(entry, source, sourceId, sourceName, account)
+            LoadedRelaySource(entry, source, sourceId, sourceName, manifestApiVersion, account)
         }
     }
 
@@ -254,13 +254,18 @@ class AndroidExtensionLoader(
             context.packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA)
         }
 
-    /** Reads and validates the browser-account configuration declared by a loaded source. */
+    /** Reads and validates the account configuration declared by a loaded source. */
     suspend fun accountSpec(source: LoadedRelaySource): RelaySourceAccountSpec? {
         val account = source.account ?: return null
         val spec = sourceCall(LISTINGS_TIMEOUT_MS, "The source took too long to describe its account.") {
             withContext(Dispatchers.IO) { runInterruptible { account.getAccountSpec() } }
         } ?: return null
         spec.validationError()?.let { throw ExtensionContractViolation(it) }
+        if (spec.isDeviceCode) {
+            contract(source.apiVersion >= RelaySourceApi.DEVICE_ACCOUNT_VERSION) {
+                "Device-code account support requires source API ${RelaySourceApi.DEVICE_ACCOUNT_VERSION}."
+            }
+        }
         return spec
     }
 
@@ -294,7 +299,9 @@ data class LoadedRelaySource(
     val source: RelaySource,
     val sourceId: String,
     val sourceName: String,
-    /** Extension-level browser account, shared by every source returned by this entry. */
+    /** The source API level declared by this extension's manifest. */
+    val apiVersion: Int,
+    /** Extension-level account, shared by every source returned by this entry. */
     val account: RelaySourceAccount? = null,
 )
 

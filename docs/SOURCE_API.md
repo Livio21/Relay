@@ -2,14 +2,14 @@
 
 How to build an Android source extension for Relay. Start from `relay-android-extension-template`; the FMA source in the `relay-extensions` repository is the real-world reference.
 
-The base source API is level 2. API level 3 adds optional host-managed browser sign-in; existing level-2 sources keep loading.
+The base source API is level 2. API level 3 adds optional host-managed browser sign-in; API level 4 adds host-managed device-code sign-in. Existing level-2 sources keep loading.
 
 ## Contract
 
 An extension APK declares in its manifest:
 
 ```xml
-<meta-data android:name="relay.source.api" android:value="2" /><!-- use 3 for RelaySourceAccount -->
+<meta-data android:name="relay.source.api" android:value="2" /><!-- use 3 for browser sign-in or 4 for device-code sign-in -->
 <meta-data android:name="relay.source.id" android:value="your.extension.id" />
 <meta-data android:name="relay.source.class" android:value=".YourSourceFactory" />
 ```
@@ -58,6 +58,28 @@ class TidalSource : BaseRelaySource(), RelaySourceAccount {
 - An extension with an account spec is skipped by global source search until connected. The source details screen makes **SIGN IN WITH <provider>** the primary action and only shows **BROWSE MUSIC** after the token exchange succeeds. Signing out clears the stored tokens and any pending flow.
 - The account is extension-wide: implement the interface on the factory for multi-source extensions. An extension may declare at most one account.
 
+## Device-code accounts (API level 4)
+
+For providers that use OAuth 2.0 device authorization instead of a browser redirect, return a device-code spec. Declare source API level 4 in the manifest and factory, and publish catalog range `4–4`.
+
+```kotlin
+override fun getAccountSpec() = RelaySourceAccountSpec.deviceCode(
+    "Tidal",
+    "https://auth.tidal.com/v1/oauth2/device_authorization",
+    "https://auth.tidal.com/v1/oauth2/token",
+    deviceClientId,
+    deviceClientSecret,
+    "r_usr w_usr w_sub",
+    refreshClientId,          // optional; defaults to deviceClientId
+    refreshClientSecret,      // optional; defaults to deviceClientSecret
+)
+```
+
+- Relay POSTs `client_id` and `scope` to the device-authorization endpoint, opens `verificationUriComplete` in the browser (or `verificationUri`, with the code shown in the source details message; Tidal's bare `link.tidal.com/CODE` form is normalized to HTTPS), polls the token endpoint at the provider's interval, and stores the tokens in the same encrypted no-backup store. While waiting, source details show `OPEN <PROVIDER> AGAIN` and `CANCEL SIGN-IN`; polling resumes when the detail screen is reopened after a process death.
+- The client secret and optional separate refresh-client secret are held only in memory and the encrypted pending-sign-in record. Never put them in source settings, logs, databases or backups. Device accounts require source API 4; a device spec on an API-3 source is refused.
+- The same HTTPS and field-size validation as browser accounts applies. Provider names are ≤64 chars, client IDs ≤512, secrets ≤1024, and scopes ≤1024; secrets and IDs must not contain whitespace or control characters.
+- Device-code accounts do not use a redirect URI or PKCE and may use a confidential client. If a provider requires one, inject its credentials at build time and use only credentials you are entitled to use.
+
 ## Host-enforced bounds
 
 Relay validates every response and disables a source that violates them:
@@ -79,11 +101,12 @@ A response that breaks these bounds disables the source. A timeout, network fail
 
 ## Versioning
 
-`RelaySourceApi.VERSION` is the base API level (2); `RelaySourceApi.ACCOUNT_VERSION` is 3. A host supports source levels 2 through 3. The manifest value, the factory's `getApiVersion()`, and the repository catalog entry's `api` range must agree on the declared level or Relay refuses to load the source (installed but disabled, with the reason shown).
+`RelaySourceApi.VERSION` is the base API level (2); `RelaySourceApi.ACCOUNT_VERSION` is 3 for browser sign-in and `RelaySourceApi.DEVICE_ACCOUNT_VERSION` is 4 for device-code sign-in. A host supports source levels 2 through 4. The manifest value, the factory's `getApiVersion()`, and the repository catalog entry's `api` range must agree on the declared level or Relay refuses to load the source (installed but disabled, with the reason shown).
 
 - Existing sources remain level 2 and load unchanged.
-- Account sources declare level 3 and use catalog range `3–3`.
-- Only account sources need the new level; a level-2 source must not implement `RelaySourceAccount`.
+- Browser-account sources declare level 3 and use catalog range `3–3`.
+- Device-code-account sources declare level 4 and use catalog range `4–4`; they are refused on an API-3 host.
+- Only account sources need an account level; a level-2 source must not implement `RelaySourceAccount`.
 - v1 extensions (single-argument `search`) are not loaded by this host — rebuild against the current jar.
 
 ## Release checklist (repository owners)

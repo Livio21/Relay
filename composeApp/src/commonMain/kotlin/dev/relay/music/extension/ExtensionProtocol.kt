@@ -6,6 +6,8 @@ const val EXTENSION_API_VERSION = 2
 /** Source extensions may use the original source API or the optional account API level. */
 const val SOURCE_API_MIN_VERSION = 2
 const val SOURCE_API_ACCOUNT_VERSION = 3
+const val SOURCE_API_DEVICE_ACCOUNT_VERSION = 4
+const val SOURCE_API_MAX_VERSION = SOURCE_API_DEVICE_ACCOUNT_VERSION
 
 enum class ExtensionKind { SOURCE, THEME_PACK }
 

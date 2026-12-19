@@ -4,6 +4,8 @@ import dev.relay.music.extension.ApiRange
 import dev.relay.music.extension.AuthenticationMethod
 import dev.relay.music.extension.EXTENSION_API_VERSION
 import dev.relay.music.extension.SOURCE_API_ACCOUNT_VERSION
+import dev.relay.music.extension.SOURCE_API_DEVICE_ACCOUNT_VERSION
+import dev.relay.music.extension.SOURCE_API_MAX_VERSION
 import dev.relay.music.extension.ExtensionHandshake
 import dev.relay.music.extension.ExtensionKind
 import dev.relay.music.extension.ExtensionNegotiation
@@ -112,14 +114,17 @@ class ExtensionProtocolTest {
         assertEquals("Extension support link is invalid.", entry.copy(supportUrl = "http://example.invalid/support").validate())
         // An entry for a different Relay API is a valid catalog row that reads as incompatible;
         // it must never invalidate the whole repository catalog.
-        val incompatible = entry.copy(api = ApiRange(SOURCE_API_ACCOUNT_VERSION + 1, SOURCE_API_ACCOUNT_VERSION + 1))
+        val incompatible = entry.copy(api = ApiRange(SOURCE_API_MAX_VERSION + 1, SOURCE_API_MAX_VERSION + 1))
         assertNull(RepositoryCatalog(descriptor.id, listOf(incompatible)).validate(descriptor))
         assertEquals(false, incompatible.isCompatible)
         assertEquals(true, entry.isCompatible)
         val accountSource = entry.copy(api = ApiRange(SOURCE_API_ACCOUNT_VERSION, SOURCE_API_ACCOUNT_VERSION))
         assertEquals(true, accountSource.isCompatible)
-        assertEquals("2–3", accountSource.hostApiSupportLabel)
-        assertEquals(false, accountSource.copy(kind = ExtensionKind.THEME_PACK).isCompatible)
+        assertEquals("2–4", accountSource.hostApiSupportLabel)
+        val deviceAccountSource = entry.copy(api = ApiRange(SOURCE_API_DEVICE_ACCOUNT_VERSION, SOURCE_API_DEVICE_ACCOUNT_VERSION))
+        assertEquals(true, deviceAccountSource.isCompatible)
+        assertEquals("2–4", deviceAccountSource.hostApiSupportLabel)
+        assertEquals(false, deviceAccountSource.copy(kind = ExtensionKind.THEME_PACK).isCompatible)
         assertNull(entry.asInstalled(descriptor.id).validate())
         val installed = entry.asInstalled(descriptor.id)
         assertEquals(entry, installed.resolvedCatalogEntry())

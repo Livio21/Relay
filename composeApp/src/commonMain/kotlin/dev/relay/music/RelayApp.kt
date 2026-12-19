@@ -200,6 +200,7 @@ data class RelayAppActions(
     val onLoadSourceSettings: (String) -> Unit = {},
     val onSourceSettingsChange: (String, Map<String, String>) -> Unit = { _, _ -> },
     val onSourceAccountAction: (String) -> Unit = {},
+    val onSourceAccountCancel: (String) -> Unit = {},
     val onRefreshExtensions: () -> Unit = {},
     val onDownloadRemoteTrack: (Track) -> Unit = {},
     val onDeleteDownload: (String, String) -> Unit = { _, _ -> },

@@ -31,8 +31,24 @@ internal data class PendingAccountSignIn(
     val createdAtEpochMs: Long,
 )
 
+
+/** A device-code sign-in waiting for the user to approve it in their browser. */
+internal data class PendingDeviceSignIn(
+    val extensionId: String,
+    val spec: RelaySourceAccountSpec,
+    val deviceCode: String,
+    val userCode: String,
+    val verificationUrl: String,
+    val intervalSeconds: Int,
+    val createdAtEpochMs: Long,
+    val expiresAtEpochMs: Long,
+)
+
 internal fun PendingAccountSignIn.isExpired(nowEpochMs: Long): Boolean =
     nowEpochMs - createdAtEpochMs !in 0..PENDING_SIGN_IN_TTL_MS
+
+internal fun PendingDeviceSignIn.isExpired(nowEpochMs: Long): Boolean =
+    nowEpochMs < createdAtEpochMs || nowEpochMs >= expiresAtEpochMs
 
 internal const val PENDING_SIGN_IN_TTL_MS: Long = 10 * 60 * 1_000L
 
@@ -72,10 +88,32 @@ internal class ExtensionAccountStore(context: Context) {
         delete(pendingFile())
     }
 
+    fun devicePending(): PendingDeviceSignIn? = synchronized(LOCK) {
+        val raw = readEncrypted(devicePendingFile()) ?: return@synchronized null
+        ExtensionAccountJson.decodeDevicePending(raw) ?: run {
+            delete(devicePendingFile())
+            null
+        }
+    }
+
+    fun devicePendingFor(extensionId: String): PendingDeviceSignIn? = devicePending()?.takeIf {
+        it.extensionId == extensionId
+    }
+
+    fun saveDevicePending(pending: PendingDeviceSignIn) = synchronized(LOCK) {
+        writeEncrypted(devicePendingFile(), ExtensionAccountJson.encodeDevicePending(pending))
+    }
+
+    fun clearDevicePending() = synchronized(LOCK) {
+        delete(devicePendingFile())
+    }
+
     fun clearForExtension(extensionId: String) = synchronized(LOCK) {
         delete(tokensFile(extensionId))
         val pending = pending()
         if (pending?.extensionId == extensionId) delete(pendingFile())
+        val devicePending = devicePending()
+        if (devicePending?.extensionId == extensionId) delete(devicePendingFile())
     }
 
     private fun tokensFile(extensionId: String): File {
@@ -84,6 +122,7 @@ internal class ExtensionAccountStore(context: Context) {
     }
 
     private fun pendingFile() = File(root, "pending")
+    private fun devicePendingFile() = File(root, "pending-device")
 
     private fun readEncrypted(file: File): String? {
         if (!file.isFile) return null
@@ -217,5 +256,50 @@ internal object ExtensionAccountJson {
         )
         if (spec.validationError() != null) return@runCatching null
         PendingAccountSignIn(extensionId, state, verifier, spec, createdAt)
+    }.getOrNull()
+
+    fun encodeDevicePending(pending: PendingDeviceSignIn): String = JSONObject().apply {
+        put("extensionId", pending.extensionId)
+        put("deviceCode", pending.deviceCode)
+        put("userCode", pending.userCode)
+        put("verificationUrl", pending.verificationUrl)
+        put("intervalSeconds", pending.intervalSeconds)
+        put("createdAtEpochMs", pending.createdAtEpochMs)
+        put("expiresAtEpochMs", pending.expiresAtEpochMs)
+        put("providerName", pending.spec.providerName)
+        put("authorizationUrl", pending.spec.authorizationUrl)
+        put("tokenUrl", pending.spec.tokenUrl)
+        put("clientId", pending.spec.clientId)
+        put("clientSecret", pending.spec.clientSecret)
+        put("refreshClientId", pending.spec.refreshClientId)
+        put("refreshClientSecret", pending.spec.refreshClientSecret)
+        put("scopes", pending.spec.scopes)
+    }.toString()
+
+    fun decodeDevicePending(raw: String): PendingDeviceSignIn? = runCatching {
+        val json = JSONObject(raw)
+        val extensionId = json.optString("extensionId")
+        val now = json.optLong("createdAtEpochMs")
+        val expires = json.optLong("expiresAtEpochMs")
+        val interval = json.optInt("intervalSeconds")
+        val deviceCode = json.optString("deviceCode")
+        val userCode = json.optString("userCode")
+        val verificationUrl = json.optString("verificationUrl")
+        if (!extensionId.matches(Regex("[a-z0-9][a-z0-9._-]{0,127}"))) return@runCatching null
+        if (deviceCode.isEmpty() || deviceCode.length > 4_096) return@runCatching null
+        if (userCode.length > 128 || !verificationUrl.isSecureExternalUrl()) return@runCatching null
+        if (interval !in 1..120 || now <= 0L || expires <= now || expires - now > 3_600_000L) return@runCatching null
+        val spec = RelaySourceAccountSpec.deviceCode(
+            json.optString("providerName"),
+            json.optString("authorizationUrl"),
+            json.optString("tokenUrl"),
+            json.optString("clientId"),
+            json.optString("clientSecret"),
+            json.optString("scopes"),
+            json.optString("refreshClientId"),
+            json.optString("refreshClientSecret"),
+        )
+        if (spec.validationError() != null) return@runCatching null
+        PendingDeviceSignIn(extensionId, spec, deviceCode, userCode, verificationUrl, interval, now, expires)
     }.getOrNull()
 }

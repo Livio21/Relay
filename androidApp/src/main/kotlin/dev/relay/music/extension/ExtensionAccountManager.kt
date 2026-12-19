@@ -5,7 +5,16 @@ import android.net.Uri
 import dev.relay.music.source.api.RelaySourceAccountSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+internal data class DeviceSignInPrompt(
+    val extensionId: String,
+    val providerName: String,
+    val verificationUrl: String,
+    val userCode: String,
+    val expiresAtEpochMs: Long,
+)
 
 internal sealed interface AccountSignInOutcome {
     data class Success(val extensionId: String, val providerName: String) : AccountSignInOutcome
@@ -86,6 +95,139 @@ internal class ExtensionAccountManager(
                 Result.failure(error)
             }
         }
+
+    /**
+     * Starts an OAuth 2.0 device authorization. The path is intentionally separate from the browser
+     * PKCE flow: no callback is expected, and the provider may require confidential client
+     * credentials. Only the encrypted pending record contains the device code and client secret.
+     */
+    suspend fun beginDeviceSignIn(
+        extensionId: String,
+        spec: RelaySourceAccountSpec,
+    ): Result<DeviceSignInPrompt> = withContext(Dispatchers.IO) {
+        try {
+            spec.validationError()?.let { return@withContext Result.failure(IllegalArgumentException(it)) }
+            if (!spec.isDeviceCode) {
+                return@withContext Result.failure(IllegalArgumentException("This account does not use device sign-in."))
+            }
+            when (val started = oauth.startDeviceAuthorization(spec)) {
+                is DeviceAuthorizationStart.Failure -> Result.failure(IllegalStateException(started.message))
+                is DeviceAuthorizationStart.Success -> {
+                    val authorization = started.authorization
+                    val createdAt = nowEpochMs()
+                    val pending = PendingDeviceSignIn(
+                        extensionId = extensionId,
+                        spec = spec,
+                        deviceCode = authorization.deviceCode,
+                        userCode = authorization.userCode,
+                        verificationUrl = authorization.verificationUrl,
+                        intervalSeconds = authorization.intervalSeconds,
+                        createdAtEpochMs = createdAt,
+                        expiresAtEpochMs = createdAt + authorization.expiresInSeconds * 1_000L,
+                    )
+                    store.saveDevicePending(pending)
+                    Result.success(
+                        DeviceSignInPrompt(
+                            extensionId = extensionId,
+                            providerName = spec.providerName,
+                            verificationUrl = pending.verificationUrl,
+                            userCode = pending.userCode,
+                            expiresAtEpochMs = pending.expiresAtEpochMs,
+                        ),
+                    )
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            Result.failure(error)
+        }
+    }
+
+    /** Returns the live device sign-in, if one is waiting for approval. */
+    suspend fun deviceSignInPrompt(extensionId: String): DeviceSignInPrompt? = withContext(Dispatchers.IO) {
+        val pending = store.devicePendingFor(extensionId) ?: return@withContext null
+        if (pending.isExpired(nowEpochMs())) {
+            store.clearDevicePending()
+            return@withContext null
+        }
+        DeviceSignInPrompt(
+            extensionId = extensionId,
+            providerName = pending.spec.providerName,
+            verificationUrl = pending.verificationUrl,
+            userCode = pending.userCode,
+            expiresAtEpochMs = pending.expiresAtEpochMs,
+        )
+    }
+
+    /**
+     * Polls the provider until the pending device authorization is approved, denied or expires.
+     * Cancellation (for example, leaving the Activity) deliberately leaves the encrypted pending
+     * record in place so a later visit can resume polling.
+     */
+    suspend fun awaitDeviceSignIn(extensionId: String): AccountSignInOutcome = withContext(Dispatchers.IO) {
+        val pending = store.devicePendingFor(extensionId)
+            ?: return@withContext AccountSignInOutcome.Failure("That sign-in is no longer valid. Try again.")
+        val provider = pending.spec.providerName
+        if (pending.isExpired(nowEpochMs())) {
+            store.clearDevicePending()
+            return@withContext AccountSignInOutcome.Failure(
+                "$provider sign-in expired. Try again.",
+                extensionId,
+                provider,
+            )
+        }
+        var intervalSeconds = pending.intervalSeconds
+        var transientFailures = 0
+        while (nowEpochMs() < pending.expiresAtEpochMs) {
+            delay(intervalSeconds * 1_000L)
+            if (nowEpochMs() >= pending.expiresAtEpochMs) break
+            when (val poll = oauth.pollDeviceAuthorization(pending.spec, pending.deviceCode)) {
+                is DeviceTokenPoll.Success -> {
+                    val tokens = StoredAccountTokens(
+                        accessToken = poll.tokens.accessToken,
+                        refreshToken = poll.tokens.refreshToken,
+                        expiresAtEpochMs = poll.tokens.expiresAtEpochMs,
+                        clientId = pending.spec.clientId,
+                        scope = poll.tokens.scope,
+                    )
+                    store.clearDevicePending()
+                    return@withContext runCatching { store.saveTokens(extensionId, tokens) }.fold(
+                        onSuccess = { AccountSignInOutcome.Success(extensionId, provider) },
+                        onFailure = {
+                            AccountSignInOutcome.Failure(
+                                "$provider sign-in could not be stored on this device.",
+                                extensionId,
+                                provider,
+                            )
+                        },
+                    )
+                }
+                DeviceTokenPoll.Pending -> transientFailures = 0
+                DeviceTokenPoll.SlowDown -> {
+                    transientFailures = 0
+                    intervalSeconds = (intervalSeconds + 5).coerceAtMost(120)
+                }
+                is DeviceTokenPoll.Failure -> {
+                    if (!poll.retryable) {
+                        store.clearDevicePending()
+                        return@withContext AccountSignInOutcome.Failure(poll.message, extensionId, provider)
+                    }
+                    transientFailures += 1
+                    if (transientFailures >= 3) {
+                        store.clearDevicePending()
+                        return@withContext AccountSignInOutcome.Failure(poll.message, extensionId, provider)
+                    }
+                }
+            }
+        }
+        store.clearDevicePending()
+        AccountSignInOutcome.Failure("$provider sign-in expired. Try again.", extensionId, provider)
+    }
+
+    suspend fun cancelDeviceSignIn(extensionId: String) = withContext(Dispatchers.IO) {
+        if (store.devicePending()?.extensionId == extensionId) store.clearDevicePending()
+    }
 
     suspend fun cancelSignIn(extensionId: String) = withContext(Dispatchers.IO) {
         if (store.pending()?.extensionId == extensionId) store.clearPending()

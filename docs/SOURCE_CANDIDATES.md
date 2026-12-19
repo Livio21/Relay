@@ -70,7 +70,7 @@ Effort: S ≈ a day, M ≈ two to four days, L ≈ a week or more.
 | **NTS / WFMU** | live + archives | none | show/playlist-shaped | ice; archives fragile | L | Skip |
 | **YouTube Music** | largest catalog | InnerTube | track-shaped | PO token + signature decipher | L | No (today) |
 | **NetEase** | CN catalog | cookie | track-shaped | endpoints return null | — | No |
-| **Tidal** | Major catalog, lossless | user's own Tidal account (OAuth PKCE) | track-shaped | legacy `playbackinfo` BTS return; unencrypted only, no DRM path yet | L | **Published 0.3.20; live-test pending** |
+| **Tidal** | Major catalog, lossless | user's own Tidal account (limited-input device code) | track-shaped | legacy `playbackinfo` BTS return; unencrypted only, no DRM path yet | L | **Device-code build; live-test pending** |
 | **Spotify / Apple / Qobuz / Amazon** | major | user's account + provider DRM | — | encrypted; extension-side handling | — | **Maybe (personal)** |
 | **WebDAV** | user's files | Basic | no tag search | direct GET | L | No |
 | **TuneIn / iHeart** | radio | partner | station | streams | — | No |
@@ -82,13 +82,20 @@ authenticate as the user, obtain the provider's licence/stream through its DRM o
 path, and decrypt/remux or proxy it to a loopback URL Relay can play. That is a client and a
 maintenance burden, not a policy problem. Tidal is the current request. Its developer app exposes
 `playback`, `user.read`, `collection.read`, `playlists.read` and related scopes; the docs say full
-playback is SDK/DRM-only. The host now has optional browser accounts at source API level 3 (OAuth
-PKCE, Keystore-encrypted token storage, refresh, sign-out), and `relay-extensions/tidal-source` is
-now an API-3 extension. It searches via the legacy v1 `/search/tracks` endpoint, makes an empty
-search list the account's favorites, and resolves playback through v1 `/tracks/{id}/playbackinfo`
-(LOSSLESS, then HIGH), accepting only an unencrypted BTS manifest. It reports previews, encrypted
-manifests, and unsupported manifests as errors; there is no DRM decryption or player-SDK path yet.
-It is published in the extension catalog as Tidal 0.3.20; it has only been unit-tested — no live Tidal token has been used against the API.
+playback is SDK/DRM-only. Tidal's `playback` scope was not usable: every documented
+Authorization Code endpoint that names it also requires legacy `r_usr`, which the Third Party
+developer dashboard does not allow. The source therefore uses Tidal's limited-input device-code
+client (the same family of community credentials used by open-source Tidal clients) with legacy
+`r_usr w_usr w_sub` scopes. The host now supports device-code accounts at source API level 4:
+it opens the provider's verification page, polls, encrypts pending state, and exposes a waiting /
+reopen / cancel source-detail state. `relay-extensions/tidal-source` is now an API-4 extension. It
+searches via the legacy v1 `/search/tracks` endpoint, makes an empty search list the account's
+favorites, and resolves playback through v1 `/tracks/{id}/playbackinfo` (LOSSLESS, then HIGH),
+accepting only an unencrypted BTS manifest. It reports previews, encrypted, and unsupported
+manifests as errors; there is no DRM decryption or player-SDK path yet. The device-client
+credentials are injected from the extension repository's GitHub Actions secrets at build time
+(not stored in the app source), and the built APK is personal-use only. Device-code sign-in has
+not yet been tested live.
 
 ## Build-first: the recipes that actually work
 

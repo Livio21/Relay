@@ -151,6 +151,7 @@ internal fun ExtensionsScreen(
     onLoadSourceSettings: (String) -> Unit,
     onSourceSettingsChange: (String, Map<String, String>) -> Unit,
     onSourceAccountAction: (String) -> Unit,
+    onSourceAccountCancel: (String) -> Unit,
     onSearchExtensionSources: (SourceBrowseRequest) -> Unit,
     onTrackSelected: (Track) -> Unit,
     extensionDownload: ExtensionDownloadProgress?,
@@ -213,6 +214,7 @@ internal fun ExtensionsScreen(
                 onLoadSourceSettings = onLoadSourceSettings,
                 onSourceSettingsChange = onSourceSettingsChange,
                 onSourceAccountAction = { onSourceAccountAction(extension.entry.id) },
+                onSourceAccountCancel = { onSourceAccountCancel(extension.entry.id) },
             )
         }
         ExtensionsSubmenu.BROWSE_REPOSITORY -> {
@@ -643,6 +645,7 @@ private fun ExtensionDetailsScreen(
     onLoadSourceSettings: (String) -> Unit,
     onSourceSettingsChange: (String, Map<String, String>) -> Unit,
     onSourceAccountAction: () -> Unit,
+    onSourceAccountCancel: () -> Unit,
 ) {
     val entry = extension.entry
     val isThemePack = entry.kind == ExtensionKind.THEME_PACK
@@ -711,6 +714,13 @@ private fun ExtensionDetailsScreen(
                     onClick = {},
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
                 )
+                sourceReady && account != null && account.status == SourceAccountStatus.PENDING -> TransportAction(
+                    label = "OPEN ${account.providerName.uppercase()} AGAIN",
+                    description = "Open ${account.providerName} sign-in in the browser again",
+                    enabled = true,
+                    onClick = onSourceAccountAction,
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                )
                 sourceReady && account != null && account.status != SourceAccountStatus.CONNECTED -> TransportAction(
                     label = "SIGN IN WITH ${account.providerName.uppercase()}",
                     description = "Sign in with ${account.providerName}",
@@ -757,7 +767,22 @@ private fun ExtensionDetailsScreen(
             ExtensionDownloadBar(download)
         }
 
-        if (sourceReady && account != null && account.status == SourceAccountStatus.ERROR) {
+        if (sourceReady && account != null && account.status == SourceAccountStatus.PENDING) {
+            account.message?.let { message ->
+                BasicText(
+                    message,
+                    style = RelayType.Metadata,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
+            TransportAction(
+                label = "CANCEL SIGN-IN",
+                description = "Cancel ${account.providerName} sign-in",
+                enabled = download == null,
+                onClick = onSourceAccountCancel,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+        } else if (sourceReady && account != null && account.status == SourceAccountStatus.ERROR) {
             account.message?.let { message ->
                 BasicText(
                     message,
