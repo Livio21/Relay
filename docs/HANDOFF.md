@@ -24,8 +24,20 @@ One host setting, three values: **High / Medium / Low**, shared by streaming and
   not applied to local files, and there is no host transcoding.
 - Checks: `:composeApp:desktopTest` 140 / 0, `:androidApp:testDebugUnitTest` 79 / 0, and
   `:androidApp:assembleDebug` pass. All extension modules' `testDebugUnitTest` pass (Tidal 13,
-  Jamendo 10, Soulseek 16, Audius 7, Octave 4, FMA 1, ccMixter 1). **Not published** — extension
-  APKs and the catalog were not rebuilt/released, and no device verification was run.
+  Jamendo 10, Soulseek 16, Audius 7, Octave 4, FMA 1, ccMixter 1). Published in Relay 1.3.0 and
+  extensions 0.3.25 (see the release record below). No device verification was run.
+
+**Relay 1.3.0 and extensions 0.3.25 (2026-12-20):** Host 1.3.0 published as a pre-release at
+https://github.com/Livio21/Relay/releases/tag/v1.3.0 (android-release run 50637747021 for
+`67b6678`; tag `v1.3.0`). Downloaded `Relay-1.3.0.apk`: versionName **1.3.0**, versionCode
+**103000**, SHA-256 `891e26d6afac65161d4a0354ad4dc1b49fc12db9a09308aef1ffe6f40b20c95d` matching
+its `.sha256`; size 14,842,283 bytes. `android-ci` run 50637481410 passed on `67b6678`.
+Extension CI run 50637447911 passed and published **0.3.25** at tag `relay-25`; the signed
+catalog (commit `5696e01`) lists all seven sources at 0.3.25, Tidal API 4–4, others 2–2.
+1.3.0 carries the pivot interaction system (`9ed1193`), the shared audio quality preference
+(`67b6678`) and the Tidal 0.3.24 rate-limit record. Still pending: device verification (no
+adb device attached) of the interaction system, audio quality tiers, Tidal sign-in and
+playback.
 
 ## Interaction system (2026-12-20)
 
