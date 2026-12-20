@@ -70,7 +70,7 @@ Effort: S ≈ a day, M ≈ two to four days, L ≈ a week or more.
 | **NTS / WFMU** | live + archives | none | show/playlist-shaped | ice; archives fragile | L | Skip |
 | **YouTube Music** | largest catalog | InnerTube | track-shaped | PO token + signature decipher | L | No (today) |
 | **NetEase** | CN catalog | cookie | track-shaped | endpoints return null | — | No |
-| **Tidal** | Major catalog, lossless | user's own Tidal account (limited-input device code) | track-shaped | legacy `playbackinfo` BTS return; unencrypted only, no DRM path yet | L | **Device-code build; live-test pending** |
+| **Tidal** | Major catalog, lossless | user's own Tidal account (limited-input device code) | track-shaped | legacy `playbackinfo` BTS return; unencrypted only, no DRM path yet | L | **Published 0.3.23; live-test pending** |
 | **Spotify / Apple / Qobuz / Amazon** | major | user's account + provider DRM | — | encrypted; extension-side handling | — | **Maybe (personal)** |
 | **WebDAV** | user's files | Basic | no tag search | direct GET | L | No |
 | **TuneIn / iHeart** | radio | partner | station | streams | — | No |
