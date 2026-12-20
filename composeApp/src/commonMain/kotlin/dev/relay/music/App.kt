@@ -695,6 +695,7 @@ internal fun RelayAppContent(
                         state.repositoryImportVersion,
                         actions.onRefreshRepository,
                         actions.onAudioSettingsChange,
+                        supportsAudioQuality = state.supportsAudioQuality,
                         onWallpaperSettingsChange = actions.onWallpaperSettingsChange,
                         offlineDownloads = state.offlineDownloads,
                         onDeleteDownload = actions.onDeleteDownload,

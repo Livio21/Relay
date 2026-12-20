@@ -256,6 +256,7 @@ object RelayBackupArchive {
                 .put("fadeIn", it.fadeInMs).put("fadeOut", it.fadeOutMs).put("crossfade", it.crossfadeMs)
                 .put("eq", it.equalizerEnabled).put("eqPreset", it.equalizerPreset).put("eqBands", it.equalizerBandsJson)
                 .put("bass", it.bassBoostStrength).put("loud", it.loudnessNormalization).put("b", it.backupSchedule)
+                .put("audioQuality", it.audioQuality)
                 .put("retention", it.backupRetention).put("e", it.autoBackupExpiryDays)
                 .put("dlLimitGb", it.downloadStorageLimitGb).put("dlAutoClean", it.downloadAutoCleanup)
                 .put("haptics", it.hapticIntensity)
@@ -343,6 +344,7 @@ object RelayBackupArchive {
                     equalizerBandsJson = it.optString("eqBands", "[0,0,0,0,0]"),
                     bassBoostStrength = it.optInt("bass", 0),
                     loudnessNormalization = it.optBoolean("loud", false),
+                    audioQuality = it.optString("audioQuality", "HIGH"),
                     shuffleGrouping = it.optString("shGroup", "NONE"),
                     shuffleSeed = if (it.isNull("shSeed")) null else it.optLong("shSeed"),
                     shuffleSeedLabel = it.nullable("shLabel"),
@@ -421,6 +423,7 @@ private fun RelaySettingsEntity.forSections(sections: Set<RelayBackupSection>): 
         equalizerBandsJson = equalizerBandsJson.takeIf { includeSettings } ?: defaults.equalizerBandsJson,
         bassBoostStrength = bassBoostStrength.takeIf { includeSettings } ?: defaults.bassBoostStrength,
         loudnessNormalization = loudnessNormalization.takeIf { includeSettings } ?: defaults.loudnessNormalization,
+        audioQuality = audioQuality.takeIf { includeSettings } ?: defaults.audioQuality,
         shuffleGrouping = shuffleGrouping.takeIf { includeSettings } ?: defaults.shuffleGrouping,
         shuffleSeed = shuffleSeed.takeIf { includeSettings },
         shuffleSeedLabel = shuffleSeedLabel.takeIf { includeSettings },

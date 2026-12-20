@@ -103,6 +103,7 @@ import dev.relay.music.settings.activeShuffleProfile
 import dev.relay.music.settings.withActiveShuffleProfile
 import dev.relay.music.settings.withActiveShuffleProfileId
 import dev.relay.music.settings.BackupSchedule
+import dev.relay.music.settings.AudioQuality
 import dev.relay.music.settings.EqualizerPreset
 import dev.relay.music.settings.equalizerPresetLevels
 import dev.relay.music.settings.normalizedEqualizerBands
@@ -178,6 +179,7 @@ internal fun SettingsScreen(
     submenu: SettingsSubmenu?,
     onSubmenuChange: (SettingsSubmenu?) -> Unit,
     onOpenAlbumWallpaperPicker: (() -> Unit)? = null,
+    supportsAudioQuality: Boolean = false,
 ) {
     fun toggle(item: SettingsSubmenu) = onSubmenuChange(if (submenu == item) null else item)
     Column(
@@ -191,7 +193,7 @@ internal fun SettingsScreen(
         }
         onAudioSettingsChange?.let {
             SettingsAccordion("AUDIO", submenu == SettingsSubmenu.AUDIO, { toggle(SettingsSubmenu.AUDIO) }) {
-                AudioSettings(settings, onAudioSettingsChange)
+                AudioSettings(settings, onAudioSettingsChange, supportsAudioQuality)
             }
         }
         SettingsAccordion("TRACKING", submenu == SettingsSubmenu.TRACKING, { toggle(SettingsSubmenu.TRACKING) }) {
@@ -506,7 +508,11 @@ internal fun PlaybackSettings(
 }
 
 @Composable
-internal fun AudioSettings(settings: RelaySettings, onAudioSettingsChange: ((RelaySettings) -> Unit)?) {
+internal fun AudioSettings(
+    settings: RelaySettings,
+    onAudioSettingsChange: ((RelaySettings) -> Unit)?,
+    supportsAudioQuality: Boolean = false,
+) {
     var picker by remember { mutableStateOf<AudioPicker?>(null) }
     var draftBands by remember(settings.equalizerBandLevels) {
         mutableStateOf(normalizedEqualizerBands(settings.equalizerBandLevels))
@@ -514,6 +520,15 @@ internal fun AudioSettings(settings: RelaySettings, onAudioSettingsChange: ((Rel
     Column {
         BasicText("Relay applies these effects to its own playback session.", style = RelayType.Metadata)
         onAudioSettingsChange?.let { onChange ->
+            if (supportsAudioQuality) {
+                SettingsChoice(
+                    "QUALITY",
+                    settings.audioQuality.name,
+                    "Choose streaming and download quality",
+                ) {
+                    picker = AudioPicker.QUALITY
+                }
+            }
             SettingsChoice(
                 "HAPTICS",
                 settings.hapticIntensity.name,
@@ -568,6 +583,16 @@ internal fun AudioSettings(settings: RelaySettings, onAudioSettingsChange: ((Rel
             ) { picker = AudioPicker.BASS_BOOST }
         }
         when (picker) {
+            AudioPicker.QUALITY -> ValuePickerDialog(
+                title = "QUALITY",
+                choices = AUDIO_QUALITY_CHOICES,
+                selectedIndex = AUDIO_QUALITY_CHOICES.indexOf(settings.audioQuality.name),
+                onSelect = { index ->
+                    onAudioSettingsChange?.invoke(settings.copy(audioQuality = AudioQuality.entries[index]))
+                    picker = null
+                },
+                onDismiss = { picker = null },
+            )
             AudioPicker.PRESET -> ValuePickerDialog(
                 title = "EQUALIZER PRESET",
                 choices = EQUALIZER_PRESETS.map { it.name },
@@ -1336,7 +1361,9 @@ private fun SyncSettings(
 }
 
 private enum class PlaybackPicker { SPEED, FADE_IN, FADE_OUT, CROSSFADE, SHUFFLE_PROFILE }
-private enum class AudioPicker { PRESET, BASS_BOOST }
+private enum class AudioPicker { QUALITY, PRESET, BASS_BOOST }
+
+private val AUDIO_QUALITY_CHOICES = AudioQuality.entries.map { it.name }
 
 private val PLAYBACK_SPEEDS = listOf(0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 2f)
 private val FADE_DURATIONS = listOf(0, 250, 500, 1_000, 2_000, 4_000)

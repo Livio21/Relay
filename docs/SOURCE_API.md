@@ -28,6 +28,7 @@ and **extends `BaseRelaySource`** (or uses `RelaySourceFactory` for several sour
 | `getMediaRequestHeaders()` | no | Headers Relay attaches to your stream/artwork/download requests. |
 | `getSettings()` | no | User-editable preferences (max 16): `TEXT`, `TOGGLE`, or `CHOICE`. Relay renders them under the extension's details screen and stores values per extension. This is where users enter their own free service API key when the source needs one. |
 | `applySettings(values)` | with settings | Called right after load and on every user edit. Ignore unknown keys. Never embed a default key or secret in the APK — keys come from the user, never from you. |
+| `applyQuality(quality)` | no | Receives Relay's audio quality preference (`high`, `medium`, or `low`) before search/browse and before stream/download resolution. Map it to your own tiers; see below. |
 
 ## Browser accounts (API level 3)
 
@@ -98,6 +99,20 @@ A response that breaks these bounds disables the source. A timeout, network fail
 
 - **API-backed source, stream URL free in the search response:** set `streamUrl` on each track; skip `resolveStreamUrl`.
 - **Scraped source, or short-lived/signed URLs:** return `streamUrl = null` and implement `resolveStreamUrl`. Relay calls it once, just before playback or download, and attaches your media headers to the fetch.
+
+## Audio quality preference
+
+Relay has one **Audio quality** setting with three values: `high`, `medium`, and `low`. It is shared by streaming and downloads. Before search/browse and before each stream or download resolution, Relay calls `applyQuality(quality)` on the source.
+
+`BaseRelaySource` implements this no-op method, so a source with one fixed stream needs no changes. A source with distinct tiers overrides it and maps the preference to its own provider ladder:
+
+- `high` — best available, including lossless.
+- `medium` — the provider's middle tier.
+- `low` — its smallest, lowest-bandwidth tier.
+
+It is a preference, not a guarantee. Fall back to the nearest tier the source can deliver instead of failing the lookup, and keep the existing default (best available) when you do not override the method. A quality-aware lazy source should keep returning `streamUrl = null` from search so Relay resolves the URL after applying the current preference; URLs returned eagerly in search results are used as returned.
+
+The capability is additive at the base source API — no new manifest API level is required. Sources built against an older API jar still load and keep their existing behaviour.
 
 ## Versioning
 

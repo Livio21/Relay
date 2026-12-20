@@ -128,7 +128,7 @@ verification.
 | Equaliser, presets, bass boost | yes | — | — | 5 bands |
 | Sleep timer and playback speed | yes | — | — | Both in playback settings |
 | Queue and shuffle/repeat | yes | — | — | Shuffle profiles exceed Spotify's single shuffle |
-| Audio quality selector and lossless | partial | B | M | Local FLAC already plays; there is no per-network or per-download quality preference, and extension streams are source-defined |
+| Audio quality selector and lossless | partial | B | M | One High/Medium/Low quality setting applies to streaming and downloads; each source extension maps it to its own tiers (Tidal, Jamendo, Soulseek do). No per-network or separate download level and no host transcoding. Local FLAC already plays |
 | Smart Shuffle | no | A | M | Local similarity + co-play history; needs the discovery engine below |
 | Automix / beat-matched transitions | no | D | — | Requires beat/energy analysis; low user value for the effort |
 

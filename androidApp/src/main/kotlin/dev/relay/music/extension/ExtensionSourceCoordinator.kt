@@ -1,6 +1,7 @@
 package dev.relay.music.extension
 
 import dev.relay.music.model.Track
+import dev.relay.music.settings.AudioQuality
 import dev.relay.music.source.api.RelaySourceAccountSpec
 import kotlinx.coroutines.CancellationException
 
@@ -13,6 +14,7 @@ internal class ExtensionSourceCoordinator(
     private val loader: AndroidExtensionLoader,
     private val storedSettings: (extensionId: String) -> Map<String, String>,
     private val accounts: ExtensionAccountManager,
+    private val audioQuality: () -> AudioQuality,
 ) {
     private val origins = mutableMapOf<String, LoadedRelaySource>()
 
@@ -31,6 +33,7 @@ internal class ExtensionSourceCoordinator(
                 emptyList()
             }.onEach { source ->
                 runCatching { loader.applySettings(source, storedSettings(entry.id)) }
+                runCatching { loader.applyQuality(source, audioQuality()) }
             }
             if (sources.isEmpty()) return@forEach
             when (val gate = prepareAccount(entry, sources)) {
@@ -194,6 +197,7 @@ internal class ExtensionSourceCoordinator(
     ): Result<Track> = runCatching {
         if (track.playbackUri.isNotBlank() && origins[track.key] == null) return@runCatching track
         val source = sourceFor(track, entries)
+        loader.applyQuality(source, audioQuality())
         val streamUrl = track.playbackUri.ifBlank {
             loader.resolveStreamUrl(source, track.sourceTrackId(source))
                 ?: error("The source could not resolve a stream for this track.")
@@ -211,6 +215,7 @@ internal class ExtensionSourceCoordinator(
         entries: List<Pair<InstalledExtension, ExtensionCatalogEntry>> = emptyList(),
     ): Result<ResolvedDownload> = runCatching {
         val source = sourceFor(track, entries)
+        loader.applyQuality(source, audioQuality())
         val trackId = track.sourceTrackId(source)
         val url = runCatching { loader.resolveDownloadUrl(source, trackId) }.getOrNull()
             ?: loader.resolveStreamUrl(source, trackId)

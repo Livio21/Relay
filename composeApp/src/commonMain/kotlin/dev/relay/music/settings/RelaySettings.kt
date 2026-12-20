@@ -11,6 +11,13 @@ import kotlinx.coroutines.flow.StateFlow
 
 enum class BackupSchedule { OFF, WEEKLY, DAILY }
 
+/** Host-wide preference passed to source extensions. Extensions map it to their own tiers. */
+enum class AudioQuality(val sourceValue: String) {
+    HIGH("high"),
+    MEDIUM("medium"),
+    LOW("low"),
+}
+
 enum class EqualizerPreset {
     FLAT,
     BASS,
@@ -22,7 +29,7 @@ enum class EqualizerPreset {
 const val EQUALIZER_BAND_COUNT = 5
 const val EQUALIZER_MIN_LEVEL_MB = -1_200
 const val EQUALIZER_MAX_LEVEL_MB = 1_200
-const val RELAY_SETTINGS_SCHEMA_VERSION = 13
+const val RELAY_SETTINGS_SCHEMA_VERSION = 14
 
 fun equalizerPresetLevels(preset: EqualizerPreset): List<Int> = when (preset) {
     EqualizerPreset.FLAT, EqualizerPreset.CUSTOM -> List(EQUALIZER_BAND_COUNT) { 0 }
@@ -47,6 +54,8 @@ data class RelaySettings(
     val equalizerBandLevels: List<Int> = List(EQUALIZER_BAND_COUNT) { 0 },
     val bassBoostStrength: Int = 0,
     val loudnessNormalization: Boolean = false,
+    /** Shared by streaming and downloads; source extensions choose the nearest tier they have. */
+    val audioQuality: AudioQuality = AudioQuality.HIGH,
     val shuffleProfiles: List<ShuffleProfile> = listOf(ShuffleProfile()),
     val activeShuffleProfileId: String = "default",
     val storageRootUri: String? = null,

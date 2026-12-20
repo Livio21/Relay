@@ -42,6 +42,7 @@ object ExtensionStreamResolver {
         val loadedSources = loader.load(entry).getOrThrow()
             .onEach { loaded ->
                 runCatching { loader.applySettings(loaded, settings.sourceSettings[entry.id].orEmpty()) }
+                runCatching { loader.applyQuality(loaded, settings.audioQuality) }
             }
         val accountSource = loadedSources.firstOrNull { it.account != null }
         accountSource?.account?.let { account ->

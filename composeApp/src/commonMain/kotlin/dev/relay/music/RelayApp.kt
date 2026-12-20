@@ -40,6 +40,8 @@ data class RelayAppState(
     val favoriteTrackKeys: Set<String>,
     val trackFlags: Map<String, TrackFlags>,
     val settings: RelaySettings,
+    /** True on hosts with source extensions, where the quality preference can be applied. */
+    val supportsAudioQuality: Boolean = false,
     val playlists: List<Playlist>,
     /** Resolved tracks per playlist, loaded when a playlist is opened. */
     val playlistTracks: Map<Long, List<Track>> = emptyMap(),

@@ -227,6 +227,7 @@ class MainActivity : ComponentActivity() {
             extensionLoader,
             { relaySettings.sourceSettings[it].orEmpty() },
             extensionAccounts,
+            { relaySettings.audioQuality },
         )
     }
     private val remoteTrackDownloadClient by lazy { RemoteTrackDownloadClient(applicationContext) }
@@ -740,6 +741,7 @@ class MainActivity : ComponentActivity() {
                     favoriteTrackKeys = favoriteTrackKeys,
                     trackFlags = trackFlags,
                     settings = relaySettings,
+                    supportsAudioQuality = true,
                     playlists = playlists,
                     playlistTracks = playlistTracks,
                     metadataCandidates = metadataCandidates,
@@ -1043,6 +1045,7 @@ class MainActivity : ComponentActivity() {
             settingsStore.settings.collect { settings ->
                 val extensionsChanged = settings.installedExtensions != relaySettings.installedExtensions ||
                     settings.sourceSettings != relaySettings.sourceSettings
+                val audioQualityChanged = settings.audioQuality != relaySettings.audioQuality
                 val removedSourceIds = relaySettings.installedExtensions
                     .asSequence()
                     .filter { it.kind == ExtensionKind.SOURCE }
@@ -1053,7 +1056,7 @@ class MainActivity : ComponentActivity() {
                     .map { it.extensionId }
                     .toSet()
                 relaySettings = settings
-                if (extensionsChanged) ExtensionStreamResolver.clearCache()
+                if (extensionsChanged || audioQualityChanged) ExtensionStreamResolver.clearCache()
                 if (removedSourceIds.isNotEmpty()) {
                     removedSourceIds.forEach { deviceSignInJobs.remove(it)?.cancel() }
                     activityScope.launch {

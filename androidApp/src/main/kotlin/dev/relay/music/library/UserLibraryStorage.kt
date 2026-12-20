@@ -29,6 +29,7 @@ import dev.relay.music.playback.ShuffleProfile
 import dev.relay.music.playback.MAX_CROSSFADE_MS
 import dev.relay.music.settings.RelaySettings
 import dev.relay.music.settings.RELAY_SETTINGS_SCHEMA_VERSION
+import dev.relay.music.settings.AudioQuality
 import dev.relay.music.settings.EqualizerPreset
 import dev.relay.music.settings.EQUALIZER_BAND_COUNT
 import dev.relay.music.settings.EQUALIZER_MAX_LEVEL_MB
@@ -269,6 +270,7 @@ data class RelaySettingsEntity(
     val equalizerBandsJson: String = "[0,0,0,0,0]",
     val bassBoostStrength: Int = 0,
     val loudnessNormalization: Boolean = false,
+    val audioQuality: String = AudioQuality.HIGH.name,
     /** Legacy single-rule settings retained so existing installs migrate into a profile. */
     val shuffleGrouping: String = "NONE",
     val shuffleSeed: Long? = null,
@@ -312,6 +314,7 @@ data class RelaySettingsEntity(
         equalizerBandLevels = equalizerBands(),
         bassBoostStrength = bassBoostStrength.coerceIn(0, 1_000),
         loudnessNormalization = loudnessNormalization,
+        audioQuality = AudioQuality.entries.firstOrNull { it.name == audioQuality } ?: AudioQuality.HIGH,
         shuffleProfiles = shuffleProfiles().ifEmpty {
             listOf(
                 ShuffleProfile(
@@ -1185,6 +1188,7 @@ private fun RelaySettingsEntity.validateForRestore() {
     }
     require(downloadStorageLimitGb in 0..100) { "Backup download storage limit is invalid." }
     require(hapticIntensity in HapticIntensity.entries.map(HapticIntensity::name)) { "Backup haptic intensity is invalid." }
+    require(audioQuality in AudioQuality.entries.map(AudioQuality::name)) { "Backup audio quality is invalid." }
     require(shuffleGrouping == "NONE" || shuffleGrouping in ShuffleGrouping.entries.map(ShuffleGrouping::name)) { "Backup shuffle setting is invalid." }
     require(activeShuffleProfileId.isNotBlank() && activeShuffleProfileId.length <= 64 && shuffleProfilesJson.length <= MAX_SETTINGS_JSON_CHARS) {
         "Backup shuffle profiles are invalid."
@@ -1264,7 +1268,7 @@ private const val MAX_SETTINGS_JSON_CHARS = 256 * 1024
         OfflineDownloadEntity::class,
         SyncConflictEntity::class,
     ],
-                    version = 34,
+                    version = 35,
     exportSchema = false,
 )
 abstract class UserLibraryDatabase : RoomDatabase() {
@@ -1280,7 +1284,7 @@ object UserLibraryStore {
             context.applicationContext,
             UserLibraryDatabase::class.java,
             "user_library.db",
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34).build().also { database = it }
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35).build().also { database = it }
     }
 
     private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -1539,6 +1543,12 @@ object UserLibraryStore {
             connection.execSQL("ALTER TABLE relay_settings ADD COLUMN hapticIntensity TEXT NOT NULL DEFAULT 'MEDIUM'")
         }
     }
+
+    private val MIGRATION_34_35 = object : Migration(34, 35) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("ALTER TABLE relay_settings ADD COLUMN audioQuality TEXT NOT NULL DEFAULT 'HIGH'")
+        }
+    }
 }
 
 class RoomSettingsStore(private val dao: UserLibraryDao) : SettingsStore {
@@ -1566,6 +1576,7 @@ class RoomSettingsStore(private val dao: UserLibraryDao) : SettingsStore {
                 equalizerBandsJson = org.json.JSONArray(normalizedEqualizerBands(settings.equalizerBandLevels)).toString(),
                 bassBoostStrength = settings.bassBoostStrength.coerceIn(0, 1_000),
                 loudnessNormalization = settings.loudnessNormalization,
+                audioQuality = settings.audioQuality.name,
                 shuffleProfilesJson = settings.shuffleProfiles.toShuffleProfilesJson(),
                 activeShuffleProfileId = settings.activeShuffleProfileId,
                 storageRootUri = settings.storageRootUri,

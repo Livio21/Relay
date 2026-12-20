@@ -2,6 +2,31 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Audio quality (2026-12-20)
+
+One host setting, three values: **High / Medium / Low**, shared by streaming and downloads.
+
+- `RelaySettings.audioQuality` defaults to `HIGH` and is shown only where source extensions
+  can honour it (`RelayAppState.supportsAudioQuality`, Android). `AudioSettings` uses the
+  existing picker sheet. Room v35 adds `relay_settings.audioQuality`; backups round-trip it and
+  reject unknown values.
+- Source API adds the optional `RelaySourceQuality.applyQuality(String)` hook, implemented as
+  a no-op by `BaseRelaySource`. It receives `high`/`medium`/`low` after settings and before
+  search/browse and before each lazy stream/download resolution. It is additive at the base
+  API — no manifest or catalog level bump. Quality-aware sources must keep `streamUrl = null`
+  in search results; eager URLs are used as returned.
+- Honouring sources (in `relay-extensions`): **Tidal** orders LOSSLESS/HIGH/LOW by the request;
+  **Jamendo** probes FLAC/mp32/mp31 in quality order; **Soulseek** prefers lossless or a matching
+  bitrate and no longer exposes its old Preferred format setting. Audius, FMA, ccMixter, and
+  Octave have one fixed stream and inherit the no-op. Jamendo's old Preferred quality setting was
+  removed too.
+- Cached `relay-extension://` resolutions are cleared when the setting changes. The setting is
+  not applied to local files, and there is no host transcoding.
+- Checks: `:composeApp:desktopTest` 140 / 0, `:androidApp:testDebugUnitTest` 79 / 0, and
+  `:androidApp:assembleDebug` pass. All extension modules' `testDebugUnitTest` pass (Tidal 13,
+  Jamendo 10, Soulseek 16, Audius 7, Octave 4, FMA 1, ccMixter 1). **Not published** — extension
+  APKs and the catalog were not rebuilt/released, and no device verification was run.
+
 ## Interaction system (2026-12-20)
 
 Owner approved two mockups (`docs/mockups/interaction-system.html` and

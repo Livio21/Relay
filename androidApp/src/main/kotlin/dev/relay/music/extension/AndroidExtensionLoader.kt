@@ -13,8 +13,10 @@ import dev.relay.music.source.api.RelaySourceAccountSpec
 import dev.relay.music.source.api.RelaySource
 import dev.relay.music.source.api.RelaySourceFactory
 import dev.relay.music.source.api.RelaySourcePage
+import dev.relay.music.source.api.RelaySourceQuality
 import dev.relay.music.source.api.RelaySourceSetting
 import dev.relay.music.source.api.RelaySourceTrack
+import dev.relay.music.settings.AudioQuality
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -243,6 +245,14 @@ class AndroidExtensionLoader(
         if (sanitized.isEmpty()) return
         sourceCall(LISTINGS_TIMEOUT_MS, "The source took too long to apply its settings.") {
             withContext(Dispatchers.IO) { runInterruptible { source.source.applySettings(sanitized) } }
+        }
+    }
+
+    /** Hands the host's quality preference to sources that know their own quality tiers. */
+    suspend fun applyQuality(source: LoadedRelaySource, quality: AudioQuality) {
+        val aware = source.source as? RelaySourceQuality ?: return
+        sourceCall(LISTINGS_TIMEOUT_MS, "The source took too long to apply the quality preference.") {
+            withContext(Dispatchers.IO) { runInterruptible { aware.applyQuality(quality.sourceValue) } }
         }
     }
 

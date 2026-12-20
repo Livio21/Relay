@@ -38,6 +38,18 @@ class RelayBackupArchiveTest {
     }
 
     @Test
+    fun archiveRoundTripKeepsAudioQualityAndRejectsUnknownValues() {
+        val backup = emptyBackup(settings = RelaySettingsEntity(audioQuality = "LOW"))
+
+        val contents = RelayBackupArchive.inspect(ByteArrayInputStream(write(backup)))
+
+        assertEquals("LOW", contents.backup.settings?.audioQuality)
+        assertFailsWith<IllegalArgumentException> {
+            emptyBackup(settings = RelaySettingsEntity(audioQuality = "ULTRA")).validate()
+        }
+    }
+
+    @Test
     fun changedPayloadFailsChecksumPreflight() {
         val archive = write(emptyBackup(favorites = listOf(FavoriteTrackEntity("local", "track-1"))))
         val changed = rewrite(archive) { name, bytes ->
