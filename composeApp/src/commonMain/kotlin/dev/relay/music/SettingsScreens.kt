@@ -6,16 +6,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 import dev.relay.music.model.OfflineDownload
 import dev.relay.music.model.Track
@@ -67,6 +74,7 @@ import dev.relay.music.playback.ShuffleGrouping
 import dev.relay.music.playback.MissingShuffleValue
 import dev.relay.music.playback.ShuffleProfile
 import dev.relay.music.ui.RelayIcon
+import dev.relay.music.ui.RelayIconButton
 import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayTextField
@@ -99,6 +107,7 @@ import dev.relay.music.settings.EqualizerPreset
 import dev.relay.music.settings.equalizerPresetLevels
 import dev.relay.music.settings.normalizedEqualizerBands
 import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.relayBorder
 import dev.relay.music.ui.asThemeColor
 import kotlinx.coroutines.launch
 
@@ -236,7 +245,7 @@ internal fun SettingsScreen(
     }
 }
 
-internal enum class SettingsSubmenu { PLAYBACK, AUDIO, TRACKING, METADATA, STORAGE, BACKUP, SYNC, REPOSITORIES, THEME_PACKS, WALLPAPER, ADVANCED }
+internal enum class SettingsSubmenu { PLAYBACK, AUDIO, TRACKING, METADATA, STORAGE, BACKUP, SYNC, THEME_PACKS, WALLPAPER, ADVANCED }
 
 @Composable
 private fun SettingsAccordion(label: String, expanded: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
@@ -246,14 +255,7 @@ private fun SettingsAccordion(label: String, expanded: Boolean, onClick: () -> U
             modifier = Modifier
                 .fillMaxWidth()
                 .background(RelayColors.Panel)
-                .drawBehind {
-                    drawLine(
-                        color = RelayColors.Line,
-                        start = androidx.compose.ui.geometry.Offset(0f, 0f),
-                        end = androidx.compose.ui.geometry.Offset(0f, size.height),
-                        strokeWidth = 2.dp.toPx(),
-                    )
-                }
+                .relayBorder()
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         ) {
             content()
@@ -662,6 +664,84 @@ internal fun EqualizerBandSlider(
     }
 }
 
+/**
+ * The one sheet shell: an ink scrim over the page, then a panel that slides up from the bottom.
+ * The title is printed once in the header next to its close control; back and a tap outside both
+ * dismiss. Pages own the top of the screen, so the hub stays the hub.
+ */
+@Composable
+private fun RelaySheet(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(RelayColors.Ink.copy(alpha = 0.62f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = slideInVertically { height -> height } + fadeIn(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(RelayColors.Panel)
+                        // Swallow taps on the panel: only the scrim outside dismisses.
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .navigationBarsPadding(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(start = 16.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BasicText(title.lowercase(), style = RelayType.Kicker.copy(color = RelayColors.Signal))
+                        Spacer(Modifier.weight(1f))
+                        RelayIconButton(
+                            icon = RelayIcons.Close,
+                            description = "Close ${title.lowercase()} sheet",
+                            onClick = onDismiss,
+                            tint = RelayColors.Paper,
+                            modifier = Modifier.background(
+                                RelayColors.Line.copy(alpha = 0.55f),
+                                androidx.compose.foundation.shape.CircleShape,
+                            ),
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 16.dp),
+                        content = content,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ValuePickerDialog(
     title: String,
@@ -670,22 +750,34 @@ private fun ValuePickerDialog(
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(RelayColors.Panel)
-                .padding(16.dp),
-        ) {
-            BasicText(
-                title.lowercase(),
-                style = RelayType.SectionTitle.copy(fontSize = 28.sp, lineHeight = 30.sp),
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            choices.forEachIndexed { index, choice ->
-                SettingsChoice(choice.lowercase(), if (index == selectedIndex) "selected" else "", "Select $choice") { onSelect(index) }
+    RelaySheet(title = title, onDismiss = onDismiss) {
+        choices.forEachIndexed { index, choice ->
+            val selected = index == selectedIndex
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .semantics {
+                        contentDescription = if (selected) "$choice, selected" else "Select $choice"
+                    }
+                    .clickable(role = Role.RadioButton) { onSelect(index) }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    text = choice.lowercase(),
+                    style = RelayType.HeroArtist.copy(
+                        fontSize = 20.sp,
+                        lineHeight = 24.sp,
+                        color = if (selected) RelayColors.Signal else RelayColors.Paper,
+                    ),
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                if (selected) {
+                    RelayIcon(RelayIcons.Check, description = null, tint = RelayColors.Signal, size = 20.dp)
+                }
             }
-            TransportAction("CANCEL", "Close $title selector", true, onDismiss, Modifier.fillMaxWidth().padding(top = 8.dp))
         }
     }
 }
@@ -701,16 +793,12 @@ private fun ShuffleProfileEditorDialog(
 ) {
     var draft by remember(profile) { mutableStateOf(profile) }
     var confirmDelete by remember(profile) { mutableStateOf(false) }
-    Dialog(onDismissRequest = onDismiss) {
+    RelaySheet(title = "SHUFFLE PROFILE", onDismiss = onDismiss) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 620.dp)
-                .verticalScroll(rememberScrollState())
-                .background(RelayColors.Panel)
-                .padding(16.dp),
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState()),
         ) {
-            SettingsHeading("SHUFFLE PROFILE")
             MetadataField("PROFILE NAME", draft.name) { draft = draft.copy(name = it.take(32)) }
             SettingsHeading("ORDERED RULES", top = 16.dp)
             if (draft.rules.isEmpty()) {
@@ -798,7 +886,6 @@ private fun ShuffleProfileEditorDialog(
                     Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             }
-            TransportAction("CANCEL", "Close shuffle profile editor", true, onDismiss, Modifier.fillMaxWidth().padding(top = 4.dp))
         }
     }
 }

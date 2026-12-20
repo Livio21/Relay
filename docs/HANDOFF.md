@@ -2,6 +2,65 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Interaction system (2026-12-20)
+
+Owner approved two mockups (`docs/mockups/interaction-system.html` and
+`interaction-system-2.png`) and the system is implemented. The rulebook is
+**`docs/INTERACTION_SYSTEM.md`**. Read it before adding a screen, tab, sheet or header.
+
+What changed:
+
+- **One depth ladder.** Section → tab → disclosure → page → sheet → dialog. Back peels one
+  layer. Pivot section switches are lateral and clear the page stack
+  (`RelayNavigationState.replace`); pages push (`pushPage`), tabs/disclosures/sheets change
+  in place (`update`). Settings categories stay inline **disclosures**, not pages; system
+  back closes the open one without changing the hub. `SettingsSubmenu.REPOSITORIES` is gone
+  and an external repository link now opens Sources → Repositories (the old path pointed at
+  a settings accordion that no longer exists).
+- **Now Playing state is no longer local.** `RelayDestination.playerSheet` (`PlayerSheet`
+  LYRICS / OPTIONS), `queueOpen` (now a page) and `lyricsEditorOpen` replace the local
+  `drawer` in `ExpandedPlayerSurface`, the dead `lyricsOpen`/`playerOptionsOpen` mixing and
+  the unreachable Queue function. Queue is reachable again from its icon and keeps
+  reorder/remove/clear. The lyrics sheet now actually loads lyrics (it never did before),
+  and EDIT LOCAL opens the editor. Opening a page from a sheet drops the sheet from the
+  back entry, so back lands on the plain Now Playing page.
+- **Frosted animated hub.** `MetroPageHeading` stays one persistent layer; the title,
+  sliver, chevron and back arrow animate in place (`AnimatedContent`: directional
+  slide+fade for sibling sections, crossfade for type changes). The blurred current cover
+  sits under an ink scrim, so the continued player sheet may slide beneath the hub (the
+  old clipping bug was intentional overlap with no frost). Page hubs say the **parent
+  section** (`library`, `sources`, `playing`), not `ALBUM`/`ARTIST`.
+- **Sheets use one shell.** `RelaySheet` (settings pickers and the shuffle-profile editor)
+  matches `MetroPlayerDrawer`: ink scrim, full-width bottom panel, title once as a signal
+  kicker, close X, ≥56dp rows, check on the selection, back/scrim/X dismiss. "PLAYER
+  OPTIONS" is no longer printed twice. Pickers are no longer centred dialogs.
+- **Library has one toolbar row.** `LibraryToolbar`: search, CLEAR, sort (tracks/liked) and
+  a single album-layout cycling button (was a separate three-button density row plus a
+  count row). Library tab underline now slides (`animateDpAsState`). Added `RelayIcons.Sort`
+  and `RelayIcons.Check` (Material paths, no new dependency).
+- **Parallax.** `ui/RelayMotion.kt`: pager offset drives the ambient artwork (0.14 of its
+  width), Now Playing artwork (0.05) and identity text (0.02) in a lazy `graphicsLayer`
+  read. Ambient is scaled 1.3× so the shift has no edge. Reduced motion (MotionDurationScale
+  scale factor 0) zeroes the offsets; pivot still swipes. No gyroscope.
+- **Settings accordion** lost its one-sided accent rail; the expanded body is a bordered
+  panel. Queue page header is now `queue` hero title + count kicker in the page grammar.
+- Tests: `RelayDestinationTest` rewritten for the lateral model (pivot replace, page push,
+  sheet back, transient update, bounded stack, no back at a section root). New offscreen
+  screenshots: `relay-player-sheet`, `relay-queue-page`, `relay-settings-disclosure`,
+  `relay-album-page`, `relay-pivot-mid-swipe`. `initialDestination` parameter on
+  `RelayAppContent` exists for this.
+
+Checks run 2026-12-20 (JDK 17, Corretto): `:composeApp:desktopTest` 139 tests / 0 failures
+(includes the new screenshots), `:androidApp:testDebugUnitTest` 78 / 0,
+`:androidApp:assembleDebug` passes. `RelayDestinationTest` is now 10 tests (includes
+`backOneLayer`: sheet → disclosure → page, and page-over-disclosure). **Not device-verified**
+(no adb device attached): pivot animation on a real phone, frosted hub over real artwork
+(screenshot scenes have no artwork), reduced motion, picker sheet and accordion back on the
+CPH2649.
+
+Open polish: page push/slide transition (the hub animates; the page still swaps), and
+animating the Insights range underline if it should match the library tabs.
+
 ## State as of 2026-09-04
 
 Audited 2026-11-16: the v1.0 feature scope is code-complete; the release gate in

@@ -42,7 +42,7 @@ internal fun QueueScreen(
             .fillMaxSize()
             .padding(16.dp),
     ) {
-        BasicText("QUEUE", style = RelayType.Title)
+        BasicText("queue", style = RelayType.HeroTitle)
         BasicText(
             text = when {
                 queue.isEmpty() -> "NOTHING QUEUED"
@@ -50,8 +50,8 @@ internal fun QueueScreen(
                     "${queue.size} TRACKS · PLAYING ${playbackState.currentIndex + 1}"
                 else -> "${queue.size} TRACKS"
             },
-            style = RelayType.Utility.copy(color = RelayColors.Muted),
-            modifier = Modifier.padding(top = 4.dp),
+            style = RelayType.Kicker.copy(color = RelayColors.Muted),
+            modifier = Modifier.padding(top = 6.dp),
         )
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),

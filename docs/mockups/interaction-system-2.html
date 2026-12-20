@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Relay — interaction system (mockup)</title>
+<style>
+  :root {
+    --ink: #0b0b0b;
+    --panel: #151515;
+    --line: #454545;
+    --paper: #f4f4f4;
+    --muted: #a8a8a8;
+    --signal: #ff4f00;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --s: 1;
+  }
+  * { box-sizing: border-box; }
+  html { background: #161616; }
+  body {
+    margin: 0; background: #161616; color: var(--paper);
+    font-family: var(--sans); -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 900px; margin: 0 auto; padding: 28px 28px 44px; }
+  .eyebrow { margin: 0 0 8px; font: 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--signal); }
+  h1 { margin: 0; font-size: 30px; line-height: 1.04; font-weight: 700; letter-spacing: -.02em; }
+  .dek { margin: 8px 0 0; max-width: 720px; font-size: 13px; line-height: 1.55; color: var(--muted); }
+  .frames { display: grid; grid-template-columns: 390px 390px; gap: 30px 34px; justify-content: center; margin-top: 28px; }
+  figure { margin: 0; width: 390px; }
+  figcaption { margin: 10px 0 0; font: 10px/1.5 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  figcaption b { color: var(--signal); font-weight: 400; }
+
+  .phone {
+    position: relative; width: 390px; height: 844px; overflow: hidden;
+    background: var(--ink); border: 1px solid #303030;
+    display: flex; flex-direction: column;
+  }
+  .phone i { display: block; }
+  .rule { height: 1px; background: var(--line); flex: none; }
+  .icon { width: 24px; height: 24px; fill: currentColor; display: block; flex: none; }
+  .icon.sm { width: 20px; height: 20px; }
+  .icon.xs { width: 16px; height: 16px; }
+
+  /* section hub */
+  .hub { height: 70px; flex: none; padding: 0 12px 5px; display: flex; align-items: flex-end; justify-content: space-between; background: var(--ink); position: relative; z-index: 3; }
+  .hub.back { gap: 2px; padding-left: 4px; align-items: center; justify-content: flex-start; }
+  .hub-title { display: flex; align-items: baseline; gap: 4px; min-width: 0; color: var(--paper); }
+  .hub-title h2 { margin: 0; font-size: 48px; line-height: 1.05; font-weight: 200; letter-spacing: -1.4px; white-space: nowrap; }
+  .hub-title .chev { color: var(--signal); align-self: flex-end; margin-bottom: 6px; }
+  .peek { flex: 0 0 64px; margin-right: -12px; align-self: flex-end; font-size: 48px; line-height: 1.05; font-weight: 200; letter-spacing: -1.4px; color: var(--muted); opacity: .8; white-space: nowrap; overflow: hidden; padding-left: 10px; }
+  .backbtn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--paper); flex: none; }
+
+  /* library */
+  .tabs { display: flex; flex: none; padding: 0 16px; }
+  .tab { flex: 1; padding-top: 12px; font-size: 18px; line-height: 20px; font-weight: 300; color: var(--muted); }
+  .tab.active { color: var(--signal); }
+  .tab .bar { height: 2px; margin-top: 12px; background: transparent; }
+  .tab.active .bar { background: var(--signal); }
+  .toolbar { display: flex; align-items: center; gap: 6px; flex: none; padding: 4px 12px 10px 16px; }
+  .search { flex: 1; align-self: stretch; display: flex; align-items: flex-end; padding-bottom: 7px; border-bottom: 1px solid var(--line); font: 10px/1 var(--mono); letter-spacing: .12em; color: var(--muted); }
+  .tb { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
+  .tb.on { color: var(--signal); }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); flex: none; }
+  .tile { background: var(--ink); }
+  .cover { position: relative; overflow: hidden; aspect-ratio: 1; background: #222; }
+  .cover::before, .cover::after { content: ""; position: absolute; display: block; }
+  .cover .s { position: absolute; z-index: 1; }
+  .c-low { background: #274843; }
+  .c-low::before { left: 14%; top: 20%; width: 58%; height: 11%; background: #d8d4b0; }
+  .c-low::after { right: 16%; bottom: 17%; width: 36%; aspect-ratio: 1; border-radius: 50%; background: #e0a35a; }
+  .c-field { background: #8a7458; }
+  .c-field::before { left: 22%; top: 20%; width: 28%; aspect-ratio: 1; border-radius: 50%; background: #3a2d21; }
+  .c-field::after { left: 26%; top: 46%; width: 60%; height: 42%; border: 2px solid #3a2d21; }
+  .c-paper { background: #d8ccb8; }
+  .c-paper::before { left: 22%; top: 28%; width: 56%; height: 34%; background: #c4412f; }
+  .c-paper::after { left: 20%; bottom: 20%; width: 58%; height: 2px; background: #222; }
+  .c-quiet { background: #1d2a44; }
+  .c-quiet::before { left: 22%; top: 20%; width: 10%; height: 60%; background: #9aa4c4; }
+  .c-quiet::after { left: 48%; top: 20%; width: 10%; height: 60%; background: #9aa4c4; }
+  .c-salt { background: #a9cdd3; }
+  .c-salt::before { left: 50%; top: 50%; width: 66%; aspect-ratio: 1; transform: translate(-50%, -50%); border: 3px solid #153a52; border-radius: 50%; }
+  .c-salt::after { left: 50%; top: 50%; width: 30%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: #153a52; }
+  .c-night { background: #14231c; }
+  .c-night::before { left: 0; top: 56%; width: 100%; height: 12%; background: #e0a35a; }
+  .c-night::after { right: 20%; top: 15%; width: 26%; aspect-ratio: 1; border-radius: 50%; background: #e0a35a; }
+  .tile-title { padding: 6px 4px 7px; font-size: 13px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+  .tile.playing { outline: 2px solid var(--signal); outline-offset: -2px; }
+  .tile.playing .tile-title { color: var(--signal); }
+
+  .recent { display: flex; align-items: center; gap: 14px; padding: 8px 16px 10px; flex: none; }
+  .recent .rl { font: 9px/1 var(--mono); letter-spacing: .12em; color: var(--muted); }
+  .recent .ri { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .recent .ri .cover { width: 34px; height: 34px; aspect-ratio: auto; flex: none; }
+  .recent .ri .rt { font-size: 11px; font-weight: 600; white-space: nowrap; }
+
+  /* mini player */
+  .spacer { flex: 1; }
+  .mini { flex: none; position: relative; background: var(--panel); }
+  .mini .dur { height: 3px; background: #3d3d3d; }
+  .mini .dur i { display: block; height: 3px; width: 31%; background: var(--signal); }
+  .mini-row { height: 63px; display: flex; align-items: center; }
+  .mini .cover { width: 56px; height: 56px; aspect-ratio: auto; flex: none; margin-left: 8px; }
+  .mini-id { flex: 1; min-width: 0; padding: 0 12px 0 14px; }
+  .mini-id .t { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; }
+  .mini-id .a { margin-top: 2px; font-size: 12px; color: var(--muted); }
+
+  /* album page */
+  .album-hero { display: flex; gap: 16px; padding: 16px; flex: none; }
+  .art150 { width: 150px; height: 150px; flex: none; }
+  .art150 .cover { width: 100%; height: 100%; aspect-ratio: auto; }
+  .kicker { font: 9px/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .hero-title { margin: 5px 0 0; font-size: 36px; line-height: 34px; font-weight: 200; letter-spacing: -.6px; white-space: nowrap; overflow: hidden; }
+  .playdisc { width: 56px; height: 56px; border-radius: 50%; background: var(--signal); color: var(--ink); display: flex; align-items: center; justify-content: center; margin-top: 11px; }
+  .playdisc .icon { width: 28px; height: 28px; }
+  .tracklist { flex: 1; min-height: 0; overflow: hidden; }
+  .trow { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 54px; border-top: 1px solid var(--line); }
+  .trow .num { width: 22px; flex: none; font: 10px/1 var(--mono); color: var(--muted); }
+  .trow .tt { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; }
+  .trow .ta { flex: none; font-size: 12px; color: var(--muted); }
+  .trow .du { flex: none; width: 36px; text-align: right; font: 10px/1 var(--mono); color: var(--muted); }
+  .trow.here .num, .trow.here .tt { color: var(--signal); }
+  .trow .more { width: 32px; align-self: stretch; display: flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
+
+  /* now playing + sheet */
+  .pane { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+  .player-up { position: absolute; left: 0; right: 0; bottom: 0; background: var(--ink); }
+  .bigart { width: 100%; aspect-ratio: 1; }
+  .bigart .cover { width: 100%; height: 100%; aspect-ratio: auto; }
+  .np-id { padding: 4px 16px 0; }
+  .np-id .t { font-size: 40px; line-height: 38px; font-weight: 200; letter-spacing: -.6px; white-space: nowrap; overflow: hidden; color: var(--paper); }
+  .np-id .a { margin-top: 4px; font-size: 25px; line-height: 27px; font-weight: 300; color: var(--paper); }
+  .np-id .b { margin-top: 6px; }
+  .np-prog { margin: 8px 16px 0; }
+  .np-prog .bar { height: 3px; background: #3d3d3d; position: relative; }
+  .np-prog .bar i { position: absolute; inset: 0 auto 0 0; width: 32%; background: var(--signal); }
+  .np-prog .times { display: flex; justify-content: space-between; margin-top: 5px; font: 10px/1 var(--mono); color: var(--paper); }
+  .np-transport { display: flex; align-items: center; justify-content: space-between; padding: 8px 22px 0; }
+  .circ { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--paper); flex: none; }
+  .circ.play { width: 54px; height: 54px; background: var(--signal); border-color: var(--signal); color: var(--ink); }
+  .np-secondary { display: flex; justify-content: space-around; padding: 2px 40px 0; height: 44px; align-items: center; }
+  .np-secondary .ib { color: var(--muted); }
+  .np-secondary .ib.on { color: var(--signal); }
+  .sheet { flex: none; background: var(--panel); border-top: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
+  .sheet-head { height: 48px; flex: none; display: flex; align-items: center; padding: 0 4px 0 16px; gap: 8px; }
+  .sheet-head .lab { font: 10px/1 var(--mono); letter-spacing: .12em; color: var(--signal); }
+  .sheet-head .lab.muted { color: var(--muted); }
+  .sheet-head .grow { flex: 1; }
+  .close { width: 40px; height: 40px; border-radius: 50%; background: #303030; color: var(--paper); display: flex; align-items: center; justify-content: center; flex: none; margin: 4px; }
+  .orow { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-top: 1px solid #2a2a2a; }
+  .orow .ol { flex: 1; font-size: 14px; color: var(--paper); }
+  .orow .ov { font: 10px/1 var(--mono); letter-spacing: .08em; color: var(--muted); text-transform: uppercase; }
+  .orow .icon { color: var(--muted); }
+
+  /* settings category + picker */
+  .setting-hero { padding: 16px 16px 12px; flex: none; }
+  .setting-hero h3 { margin: 0; font-size: 40px; line-height: 38px; font-weight: 200; letter-spacing: -.6px; }
+  .srow { height: 58px; flex: none; display: flex; align-items: center; padding: 0 16px; gap: 10px; border-top: 1px solid var(--line); }
+  .srow .sl { flex: 1; font-size: 19px; font-weight: 300; color: var(--paper); }
+  .srow .sv { font: 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .srow .icon { color: var(--muted); }
+  .dim { position: absolute; inset: 0; background: rgba(0,0,0,.6); z-index: 4; }
+  .float-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; }
+  .pick { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-top: 1px solid #2a2a2a; font-size: 19px; font-weight: 300; }
+  .pick .grow { flex: 1; }
+  .pick .icon { color: var(--signal); }
+  .pick.sel { color: var(--signal); }
+
+
+  /* frosted hub: content may pass beneath it */
+  .hub.frost { position: absolute; top: 0; left: 0; right: 0; z-index: 3; background: rgba(11,11,11,.56);
+    -webkit-backdrop-filter: blur(22px) saturate(1.1); backdrop-filter: blur(22px) saturate(1.1); }
+  .hub.frost::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--line); }
+
+  /* settings categories stay inline disclosures */
+  .acc-head { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 63px; flex: none;
+    border-bottom: 1px solid var(--line); font-size: 26px; line-height: 28px; font-weight: 300;
+    letter-spacing: -.2px; color: var(--paper); }
+  .acc-head .grow { flex: 1; }
+  .acc-head svg { color: var(--muted); }
+  .acc-head.open { color: var(--signal); }
+  .acc-head.open svg { color: var(--signal); }
+  .acc-body { background: var(--panel); padding: 2px 16px 10px; border-bottom: 1px solid var(--line); }
+  .acc-body .srow { height: 48px; border-top: 1px solid #303030; }
+  .acc-body .srow:first-child { border-top: 0; }
+
+  .hubtypes { display: grid; grid-template-columns: 390px 390px; gap: 34px; justify-content: center; }
+  .ht { border: 1px solid var(--line); overflow: hidden; }
+  .ht .hub { height: 64px; }
+  .ht-cap { padding: 7px 12px 8px; font: 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase;
+    color: var(--muted); border-top: 1px solid var(--line); }
+
+  /* system map + parallax */
+  .spec { margin-top: 34px; }
+  .spec h4 { margin: 0 0 10px; font: 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--signal); font-weight: 400; }
+  .ladder { border: 1px solid var(--line); }
+  .rung { display: flex; align-items: baseline; gap: 14px; padding: 11px 14px; }
+  .rung + .rung { border-top: 1px solid var(--line); }
+  .lvl { flex: 0 0 76px; font: 11px/1 var(--mono); letter-spacing: .12em; color: var(--paper); }
+  .what { flex: 1; font-size: 13px; color: var(--muted); }
+  .back { flex: 0 0 160px; font: 10px/1.4 var(--mono); color: var(--muted); text-align: right; }
+  .legend { margin-top: 10px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+  .par { margin-top: 20px; border: 1px solid var(--line); padding: 14px; }
+  .prow { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .prow .pn { flex: 0 0 110px; font: 10px/1 var(--mono); letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
+  .ptrack { position: relative; flex: 1; height: 16px; background: #1e1e1e; border-left: 1px solid var(--line); }
+  .ptrack i { position: absolute; top: 3px; left: 0; height: 10px; background: var(--signal); opacity: .85; }
+  .prow .pf { flex: 0 0 84px; text-align: right; font: 10px/1 var(--mono); color: var(--muted); }
+  .note { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+</style>
+</head>
+<body>
+<!-- icon sprite: Material Icons (Apache-2.0) paths already used by Relay -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41Z"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41Z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5Zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14Z"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="M3 18h6v-2H3v2ZM3 6v2h18V6H3Zm0 7h12v-2H3v2Z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><path d="M3 3h8v8H3V3Zm10 0h8v8h-8V3ZM3 13h8v8H3v-8Zm10 0h8v8h-8v-8Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14Zm8-14v14h4V5h-4Z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 6h2v12H6V6Zm3.5 6 8.5 6V6l-8.5 6Z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m6 18 8.5-6L6 6v12ZM16 6v12h2V6h-2Z"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><path d="M15 6H3v2h12V6Zm0 4H3v2h12v-2ZM3 16h8v-2H3v2Zm14-10v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5Z"/></symbol>
+  <symbol id="i-lyrics" viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6Z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2Zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2Zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2Z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41Z"/></symbol>
+</svg>
+
+<div class="page">
+  <p class="eyebrow">RELAY / INTERACTION SYSTEM</p>
+  <h1>One pivot. One depth ladder.</h1>
+  <p class="dek">Sections are lateral, pages push, sheets rise, dialogs confirm. The hub always says where you are and how to go back; the same pieces appear at every depth.</p>
+
+  <div class="frames">
+    <figure>
+      <div class="phone">
+        <div class="hub">
+          <div class="hub-title"><h2>library</h2><svg class="icon sm chev"><use href="#i-chev-d"/></svg></div>
+          <div class="peek">playing</div>
+        </div>
+        <div class="rule"></div>
+        <div class="tabs">
+          <div class="tab">tracks<div class="bar"></div></div>
+          <div class="tab active">albums<div class="bar"></div></div>
+          <div class="tab">artists<div class="bar"></div></div>
+          <div class="tab">liked<div class="bar"></div></div>
+        </div>
+        <div class="toolbar">
+          <div class="search">SEARCH LIBRARY</div>
+          <div class="tb"><svg class="icon sm"><use href="#i-sort"/></svg></div>
+          <div class="tb on"><svg class="icon sm"><use href="#i-grid"/></svg></div>
+        </div>
+        <div class="grid3">
+          <div class="tile"><div class="cover c-field"></div><div class="tile-title">Field Notes</div></div>
+          <div class="tile playing"><div class="cover c-low"></div><div class="tile-title">Low Tide</div></div>
+          <div class="tile"><div class="cover c-paper"></div><div class="tile-title">Paper Radio</div></div>
+          <div class="tile"><div class="cover c-quiet"></div><div class="tile-title">The Quiet Hours</div></div>
+          <div class="tile"><div class="cover c-salt"></div><div class="tile-title">Salt Air</div></div>
+          <div class="tile"><div class="cover c-night"></div><div class="tile-title">Night Ferry</div></div>
+        </div>
+        <div class="spacer"></div>
+        <div class="recent">
+          <div class="rl">RECENT</div>
+          <div class="ri"><div class="cover c-salt"></div><div class="rt">Salt Air</div></div>
+          <div class="ri"><div class="cover c-paper"></div><div class="rt">Paper Radio</div></div>
+          <div class="ri"><div class="cover c-field"></div><div class="rt">Field Notes</div></div>
+        </div>
+        <div class="mini">
+          <div class="dur"><i></i></div>
+          <div class="mini-row">
+            <div class="cover c-low"></div>
+            <div class="mini-id"><div class="t">The Long Way Home</div><div class="a">Harbor Lights</div></div>
+            <div class="tb"><svg class="icon"><use href="#i-prev"/></svg></div>
+            <div class="tb"><svg class="icon"><use href="#i-pause"/></svg></div>
+            <div class="tb"><svg class="icon"><use href="#i-next"/></svg></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Section + tabs</b> — one toolbar row; density has moved into the view button.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="hub back">
+          <div class="backbtn"><svg class="icon"><use href="#i-back"/></svg></div>
+          <div class="hub-title"><h2>library</h2></div>
+        </div>
+        <div class="rule"></div>
+        <div class="album-hero">
+          <div class="art150"><div class="cover c-low"></div></div>
+          <div style="min-width:0;flex:1">
+            <div class="kicker">HARBOR LIGHTS</div>
+            <div class="hero-title">Low Tide</div>
+            <div class="kicker" style="margin-top:7px">10 TRACKS · 42 MIN</div>
+            <div class="playdisc"><svg class="icon"><use href="#i-play"/></svg></div>
+          </div>
+        </div>
+        <div class="rule"></div>
+        <div class="tracklist">
+          <div class="trow here"><div class="num">01</div><div class="tt">Low Tide</div><div class="du">03:58</div><div class="more"><svg class="icon sm"><use href="#i-more"/></svg></div></div>
+          <div class="trow"><div class="num">02</div><div class="tt">Slow Return</div><div class="du">04:18</div><div class="more"><svg class="icon sm"><use href="#i-more"/></svg></div></div>
+          <div class="trow"><div class="num">03</div><div class="tt">Field Notes</div><div class="du">03:21</div><div class="more"><svg class="icon sm"><use href="#i-more"/></svg></div></div>
+          <div class="trow"><div class="num">04</div><div class="tt">Paper Moon</div><div class="du">03:44</div><div class="more"><svg class="icon sm"><use href="#i-more"/></svg></div></div>
+          <div class="trow"><div class="num">05</div><div class="tt">Harbor Glass</div><div class="du">04:02</div><div class="more"><svg class="icon sm"><use href="#i-more"/></svg></div></div>
+          <div class="trow"><div class="num">06</div><div class="tt">Quiet Signal</div><div class="du">03:31</div><div class="more"><svg class="icon sm"><use href="#i-more"/></svg></div></div>
+          <div class="trow"><div class="num">07</div><div class="tt">Salt Air</div><div class="du">05:10</div><div class="more"><svg class="icon sm"><use href="#i-more"/></svg></div></div>
+          <div class="trow"><div class="num">08</div><div class="tt">Low Season</div><div class="du">03:55</div><div class="more"><svg class="icon sm"><use href="#i-more"/></svg></div></div>
+        </div>
+        <div class="mini">
+          <div class="dur"><i></i></div>
+          <div class="mini-row">
+            <div class="cover c-low"></div>
+            <div class="mini-id"><div class="t">The Long Way Home</div><div class="a">Harbor Lights</div></div>
+            <div class="tb"><svg class="icon"><use href="#i-prev"/></svg></div>
+            <div class="tb"><svg class="icon"><use href="#i-pause"/></svg></div>
+            <div class="tb"><svg class="icon"><use href="#i-next"/></svg></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Page</b> — the hub says the parent; the item name is the content's own hero. Back pops one page.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="pane" style="position:absolute;inset:0;z-index:0">
+            <div class="player-up" style="bottom:306px">
+              <div class="bigart"><div class="cover c-low"></div></div>
+              <div class="np-id">
+                <div class="t">The Long Way Home</div>
+                <div class="a">Harbor Lights</div>
+                <div class="b kicker">LOW TIDE</div>
+              </div>
+              <div class="np-prog">
+                <div class="bar"><i></i></div>
+                <div class="times"><span>01:12</span><span>03:42</span></div>
+              </div>
+              <div class="np-transport">
+                <div class="circ"><svg class="icon sm"><use href="#i-sort"/></svg></div>
+                <div class="circ"><svg class="icon sm"><use href="#i-prev"/></svg></div>
+                <div class="circ play"><svg class="icon"><use href="#i-pause"/></svg></div>
+                <div class="circ"><svg class="icon sm"><use href="#i-next"/></svg></div>
+                <div class="circ"><svg class="icon sm"><use href="#i-sort"/></svg></div>
+              </div>
+              <div class="np-secondary">
+                <div class="ib"><svg class="icon sm"><use href="#i-queue"/></svg></div>
+                <div class="ib"><svg class="icon sm"><use href="#i-lyrics"/></svg></div>
+                <div class="ib on"><svg class="icon sm"><use href="#i-more"/></svg></div>
+              </div>
+            </div>
+        </div>
+        <div class="hub frost">
+          <div class="hub-title"><h2>playing</h2><svg class="icon sm chev"><use href="#i-chev-d"/></svg></div>
+          <div class="peek">playlists</div>
+        </div>
+          <div class="sheet" style="position:absolute;left:0;right:0;bottom:0;z-index:2;height:306px">
+            <div class="sheet-head">
+              <span class="lab">PLAYER OPTIONS</span>
+              <span class="grow"></span>
+              <span class="close"><svg class="icon sm"><use href="#i-x"/></svg></span>
+            </div>
+            <div class="orow"><span class="ol">repeat</span><span class="ov">off</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="orow"><span class="ol">shuffle</span><span class="ov">off</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="orow"><span class="ol">shuffle mode</span><span class="ov">default</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="orow"><span class="ol">sleep timer</span><span class="ov">off</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="orow"><span class="ol">lyrics</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="orow"><span class="ol">lyrics file</span><span class="ov">import · export</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+          </div>
+      </div>
+      <figcaption><b>Sheet</b> — the player is a continued sheet: it passes under the frosted hub, which stays on top.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="hub">
+          <div class="hub-title"><h2>settings</h2><svg class="icon sm chev"><use href="#i-chev-d"/></svg></div>
+          <div class="peek">library</div>
+        </div>
+        <div class="rule"></div>
+        <div class="pane">
+          <div class="acc-head open"><span class="grow">playback</span><svg class="icon sm"><use href="#i-chev-d"/></svg></div>
+          <div class="acc-body">
+            <div class="srow"><span class="sl">resume queue</span><span class="sv">on</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="srow"><span class="sl">fade in</span><span class="sv">off</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="srow"><span class="sl">fade out</span><span class="sv">off</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="srow"><span class="sl">crossfade</span><span class="sv">off</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="srow"><span class="sl">gapless</span><span class="sv">on</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="srow"><span class="sl">shuffle profile</span><span class="sv">default</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+          </div>
+          <div class="acc-head"><span class="grow">audio</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+          <div class="acc-head"><span class="grow">tracking</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+          <div class="acc-head"><span class="grow">metadata</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+          <div class="acc-head"><span class="grow">storage</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+          <div class="dim"></div>
+        <div class="float-sheet">
+          <div class="sheet" style="height:284px">
+            <div class="sheet-head">
+              <span class="lab">FADE IN</span>
+              <span class="grow"></span>
+              <span class="close"><svg class="icon sm"><use href="#i-x"/></svg></span>
+            </div>
+            <div class="pick sel"><span class="grow">off</span><svg class="icon sm"><use href="#i-check"/></svg></div>
+            <div class="pick"><span class="grow">1 second</span></div>
+            <div class="pick"><span class="grow">2 seconds</span></div>
+            <div class="pick"><span class="grow">3 seconds</span></div>
+            <div class="pick"><span class="grow">5 seconds</span></div>
+          </div>
+        </div>
+        </div>
+      </div>
+      <figcaption><b>Section + sheet</b> — settings categories stay inline disclosures; pickers rise in the same sheet, under the hub.</figcaption>
+    </figure>
+  </div>
+
+  <section class="spec">
+    <h4>THE DEPTH LADDER</h4>
+    <div class="ladder">
+      <div class="rung"><span class="lvl">SECTION</span><span class="what">library · playing · playlists · insights · sources · settings — a pivot, not a stack</span><span class="back">lateral: swipe · title · sliver</span></div>
+      <div class="rung"><span class="lvl">TAB</span><span class="what">tracks / albums / artists / liked; insights ranges — state of the section, same header</span><span class="back">in place: underline slides</span></div>
+      <div class="rung"><span class="lvl">DISCLOSURE</span><span class="what">settings categories — opened inline under their own row, inside the section</span><span class="back">in place: back closes it</span></div>
+      <div class="rung"><span class="lvl">PAGE</span><span class="what">album · artist · playlist · queue · source · repository · editor</span><span class="back">back pops one page</span></div>
+      <div class="rung"><span class="lvl">SHEET</span><span class="what">lyrics · player options · value picker · profile editor</span><span class="back">back closes the sheet</span></div>
+      <div class="rung"><span class="lvl">DIALOG</span><span class="what">confirmation only — destructive or irreversible actions</span><span class="back">back cancels</span></div>
+    </div>
+    <p class="legend">Back peels one rung. Moving between sections is lateral, so it never piles up in the back stack. Every row opens its page; the page owns the primary action at the top. Settings categories remain inline disclosures — closing one never changes the hub.</p>
+  </section>
+
+
+  <section class="spec">
+    <h4>ONE HUB, TWO TYPES</h4>
+    <div class="hubtypes">
+      <div class="ht">
+        <div class="hub">
+          <div class="hub-title"><h2>library</h2><svg class="icon sm chev"><use href="#i-chev-d"/></svg></div>
+          <div class="peek">playing</div>
+        </div>
+        <div class="ht-cap">SECTION — title opens the section menu; the sliver goes to the next section</div>
+      </div>
+      <div class="ht">
+        <div class="hub back">
+          <div class="backbtn"><svg class="icon"><use href="#i-back"/></svg></div>
+          <div class="hub-title"><h2>library</h2></div>
+        </div>
+        <div class="ht-cap">PAGE — back arrow + parent section</div>
+      </div>
+    </div>
+    <p class="legend">The hub is one persistent layer above the pager. Its title, sliver, chevron and back arrow animate in place — a direction-aware slide and fade when the section changes, a crossfade when the hub changes type. It is frosted (ink scrim + blur) whenever content passes beneath it.</p>
+  </section>
+
+  <section class="par">
+    <h4>PARALLAX — DRIVEN BY THE PAGER OFFSET</h4>
+    <div class="prow"><span class="pn">ambient artwork</span><span class="ptrack"><i style="width:14%"></i></span><span class="pf">0.14 × width</span></div>
+    <div class="prow"><span class="pn">artwork</span><span class="ptrack"><i style="width:5%"></i></span><span class="pf">0.05 × width</span></div>
+    <div class="prow"><span class="pn">identity text</span><span class="ptrack"><i style="width:2%"></i></span><span class="pf">0.02 × width</span></div>
+    <p class="note">Each layer lags the swiping page by a fraction of its width. Only horizontal pager offset drives it: no gyroscope, no always-on animation. Reduced motion turns the offsets off; the pivot still swipes.</p>
+  </section>
+</div>
+</body>
+</html>

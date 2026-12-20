@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Paint
@@ -309,14 +310,18 @@ fun String.asThemeColor(fallback: Color): Color = runCatching {
 }.getOrDefault(fallback)
 
 @Composable
-fun RelayTheme(backgroundArtworkUri: String? = null, content: @Composable () -> Unit) {
+fun RelayTheme(
+    backgroundArtworkUri: String? = null,
+    backgroundParallax: () -> Float = { 0f },
+    content: @Composable () -> Unit,
+) {
     val effects = RelayPresentation.effects
     val colorFilter = remember(effects, RelayColors.Ink, RelayColors.Signal) {
         themeColorFilter(effects, RelayColors.Ink, RelayColors.Signal)
     }
     val blurStrength = effects.strength(ThemeEffectKind.BLUR)
     Box(modifier = Modifier.fillMaxSize().background(RelayColors.Ink)) {
-        ThemeBackgroundLayer(backgroundArtworkUri, Modifier.matchParentSize())
+        ThemeBackgroundLayer(backgroundArtworkUri, Modifier.matchParentSize(), backgroundParallax)
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -330,7 +335,13 @@ fun RelayTheme(backgroundArtworkUri: String? = null, content: @Composable () -> 
 }
 
 @Composable
-private fun ThemeBackgroundLayer(artworkUri: String?, modifier: Modifier) {
+private fun ThemeBackgroundLayer(artworkUri: String?, modifier: Modifier, parallax: () -> Float) {
+    // The ambient cover lags the swiping page. Scale gives the shifted layer an overflow margin.
+    val ambientLayer = Modifier.graphicsLayer {
+        translationX = parallax() * size.width * RelayParallax.AMBIENT
+        scaleX = 1.3f
+        scaleY = 1.3f
+    }
     when (RelayPresentation.background) {
         ThemeBackground.NONE -> Unit
         ThemeBackground.ARTWORK_BLEED -> localThemeImage(artworkUri)?.let { model ->
@@ -338,7 +349,7 @@ private fun ThemeBackgroundLayer(artworkUri: String?, modifier: Modifier) {
                 model = model,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = modifier.blur(36.dp).alpha(0.42f),
+                modifier = modifier.then(ambientLayer).blur(36.dp).alpha(0.42f),
             )
             Box(modifier.background(RelayColors.Ink.copy(alpha = 0.58f)))
         }
@@ -350,7 +361,7 @@ private fun ThemeBackgroundLayer(artworkUri: String?, modifier: Modifier) {
                     model = model,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = modifier,
+                    modifier = modifier.then(ambientLayer),
                 )
             } else {
                 Box(modifier.background(RelayColors.Panel))

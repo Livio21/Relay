@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +52,9 @@ import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.RelayTheme
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.RelayIcons
+import dev.relay.music.ui.LocalPlayerParallax
+import dev.relay.music.ui.pagerParallaxOffset
+import dev.relay.music.ui.rememberRelayReduceMotion
 import dev.relay.music.extension.ThemeBackground
 
 sealed interface LibraryUiState {
@@ -65,6 +69,7 @@ internal fun RelayAppContent(
     actions: RelayAppActions,
     modifier: Modifier = Modifier,
     initialView: Int = NOW_PLAYING_VIEW,
+    initialDestination: RelayDestination? = null,
 ) {
     val thin = Font(Res.font.inter_variable, FontWeight.Thin, variationSettings = FontVariation.Settings(FontVariation.weight(100)))
     val extraLight = Font(Res.font.inter_variable, FontWeight.ExtraLight, variationSettings = FontVariation.Settings(FontVariation.weight(200)))
@@ -82,7 +87,8 @@ internal fun RelayAppContent(
     var navigation by remember {
         mutableStateOf(
             RelayNavigationState(
-                destination = if (initialView == NOW_PLAYING_VIEW) ROOT_DESTINATION else RelayDestination(initialView),
+                destination = initialDestination
+                    ?: if (initialView == NOW_PLAYING_VIEW) ROOT_DESTINATION else RelayDestination(initialView),
             ),
         )
     }
@@ -106,10 +112,10 @@ internal fun RelayAppContent(
     }
     val browsedExtensionId = destination.browsedExtensionId
     val queueOpen = destination.queueOpen
-    val lyricsOpen = destination.lyricsOpen
-    val playerOptionsOpen = destination.playerOptionsOpen
     val wallpaperEditorOpen = destination.wallpaperEditorOpen
     val openPlaylist = state.playlists.firstOrNull { it.id == selectedPlaylistId }
+    val pageOpen = destination.pageOpen
+    val playerSheet = destination.playerSheet
     var libraryQuery by remember { mutableStateOf("") }
     var librarySort by remember { mutableStateOf(LibrarySort.TITLE) }
     var libraryBrowse by remember { mutableStateOf(LibraryBrowseMode.ALBUMS) }
@@ -143,7 +149,8 @@ internal fun RelayAppContent(
             it.metadataHealth() == MetadataHealth.NEEDS_REVIEW && trackKey(it) !in state.metadataIgnoredTrackKeys
         }
     }
-    val pagerStartPage = PAGER_START_PAGE + pagerPageDelta(NOW_PLAYING_VIEW, initialView)
+    val initialPage = initialDestination?.view ?: initialView
+    val pagerStartPage = PAGER_START_PAGE + pagerPageDelta(NOW_PLAYING_VIEW, initialPage)
     val pagerState = rememberPagerState(initialPage = pagerStartPage) { Int.MAX_VALUE }
     val navigationScope = rememberCoroutineScope()
     val currentView = pagerState.currentPage % PAGE_TITLES.size
@@ -163,21 +170,18 @@ internal fun RelayAppContent(
     }
     fun navigateTo(next: RelayDestination) {
         sectionMenuOpen = false
-        val updated = navigation.navigate(next)
-        if (updated === navigation) return
-        navigation = updated
+        if (next == navigation.destination) return
+        navigation = when {
+            // Pivot sections are lateral: switching section never piles up in back history.
+            next.view != navigation.destination.view -> navigation.replace(next)
+            // A page gets a back entry; tabs, disclosures and sheets change state in place.
+            next.pageIdentity() != navigation.destination.pageIdentity() -> navigation.pushPage(next)
+            else -> navigation.update(next)
+        }
         movePagerTo(next.view)
     }
     fun goBack() {
-        val current = navigation.destination
-        if (current.view == SETTINGS_VIEW && current.settingsSubmenu != null) {
-            // Settings submenus are tabs inside Settings, not a deep history: one back exits
-            // the submenu to the Settings root.
-            navigation = RelayNavigationState(destination = RelayDestination(SETTINGS_VIEW))
-            movePagerTo(SETTINGS_VIEW)
-            return
-        }
-        val updated = navigation.back() ?: return
+        val updated = navigation.backOneLayer() ?: return
         navigation = updated
         movePagerTo(updated.destination.view)
     }
@@ -187,7 +191,6 @@ internal fun RelayAppContent(
         val play = actions.onPlayTracks
         if (play != null) play(tracks, index) else tracks.getOrNull(index)?.let(actions.onTrackSelected)
     }
-    val isSubmenu = destination.hasSubState
     LaunchedEffect(pagerState.isScrollInProgress, currentView, pagerTarget) {
         if (pagerTarget == null && !pagerState.isScrollInProgress && currentView != destination.view) {
             navigateTo(destination.forView(currentView))
@@ -197,7 +200,12 @@ internal fun RelayAppContent(
     // the descriptor and its signing key still have to be reviewed and accepted by hand.
     LaunchedEffect(state.openRepositoryImportVersion) {
         if (state.openRepositoryImportVersion > 0L) {
-            navigateTo(destination.copy(view = SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.REPOSITORIES))
+            navigateTo(
+                RelayDestination(
+                    view = EXTENSIONS_VIEW,
+                    extensionsSubmenu = ExtensionsSubmenu.REPOSITORIES,
+                ),
+            )
         }
     }
     SideEffect {
@@ -210,7 +218,14 @@ internal fun RelayAppContent(
         )
     }
 
-    RelayTheme(backgroundArtworkUri = state.playback.currentTrack?.artworkUri) {
+    val reduceMotion = rememberRelayReduceMotion()
+    val ambientParallax = remember(pagerState, reduceMotion) {
+        { if (reduceMotion) 0f else pagerState.currentPageOffsetFraction }
+    }
+    RelayTheme(
+        backgroundArtworkUri = state.playback.currentTrack?.artworkUri,
+        backgroundParallax = ambientParallax,
+    ) {
         BoxWithConstraints(
             modifier = modifier.fillMaxSize().background(
                 if (RelayPresentation.background == ThemeBackground.NONE) RelayColors.Ink
@@ -253,25 +268,18 @@ internal fun RelayAppContent(
                 onRepeatModeChange = actions.onRepeatModeChange,
                 onReshuffle = actions.onShuffleQueue,
                 onOpenShuffleSettings = {
-                    navigateTo(destination.copy(view = SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK))
+                    navigateTo(RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK))
                 },
-                onOpenQueue = { navigateTo(destination.copy(view = NOW_PLAYING_VIEW, queueOpen = true)) },
-                lyricsOpen = lyricsOpen,
-                onToggleLyrics = {
-                    if (lyricsOpen) {
-                        goBack()
-                    } else {
-                        navigateTo(destination.copy(view = NOW_PLAYING_VIEW, lyricsOpen = true, playerOptionsOpen = true))
-                    }
+                onOpenQueue = { navigateTo(destination.copy(view = NOW_PLAYING_VIEW, queueOpen = true, playerSheet = null)) },
+                sheet = playerSheet,
+                onShowSheet = { sheet ->
+                    navigateTo(destination.copy(view = NOW_PLAYING_VIEW, playerSheet = sheet))
                 },
-                optionsOpen = playerOptionsOpen,
-                onToggleOptions = {
-                    if (playerOptionsOpen) {
-                        goBack()
-                    } else {
-                        navigateTo(destination.copy(view = NOW_PLAYING_VIEW, playerOptionsOpen = true))
-                    }
+                lyricsEditorOpen = destination.lyricsEditorOpen,
+                onOpenLyricsEditor = {
+                    navigateTo(destination.copy(view = NOW_PLAYING_VIEW, lyricsEditorOpen = true, playerSheet = null))
                 },
+                onCloseLyricsEditor = ::goBack,
                 sleepTimer = state.sleepTimer,
                 onSelectSleepTimer = actions.onSelectSleepTimer,
                 onImportLyricsFile = actions.onImportLyricsFile,
@@ -287,31 +295,36 @@ internal fun RelayAppContent(
                 .clipToBounds()
                 .then(if (sectionMenuOpen) Modifier.blur(18.dp) else Modifier),
         ) {
-            val immersiveCoverFlow = landscape && currentView == NOW_PLAYING_VIEW && !isSubmenu
-            val nowPlayingExpanded = currentView == NOW_PLAYING_VIEW && !queueOpen && !landscape && !isSubmenu
+            val immersiveCoverFlow = landscape && currentView == NOW_PLAYING_VIEW && !pageOpen && playerSheet == null
+            val nowPlayingExpanded = currentView == NOW_PLAYING_VIEW && !pageOpen && !landscape
             if (!immersiveCoverFlow) {
+            val sectionTitle = when (currentView) {
+                NOW_PLAYING_VIEW -> "PLAYING"
+                EXTENSIONS_VIEW -> "SOURCES"
+                else -> PAGE_TITLES[currentView]
+            }
             MetroPageHeading(
-                title = when {
-                    albumKey != null -> "ALBUM"
-                    artistKey != null -> "ARTIST"
-                    currentView == NOW_PLAYING_VIEW -> "PLAYING"
-                    currentView == EXTENSIONS_VIEW -> "SOURCES"
-                    else -> PAGE_TITLES[currentView]
-                },
+                title = sectionTitle,
                 nextTitle = PAGE_TITLES[(currentView + 1) % PAGE_TITLES.size],
                 onOpenSections = { sectionMenuOpen = true },
                 onNext = { navigateTo(destination.forView((currentView + 1) % PAGE_TITLES.size)) },
-                onBack = if (isSubmenu) ::goBack else null,
+                onBack = if (pageOpen) ::goBack else null,
+                backdropArtworkUri = state.playback.currentTrack?.artworkUri,
+                sectionIndex = currentView,
             )
-            if (!(currentView == NOW_PLAYING_VIEW && !isSubmenu)) Rule()
+            if (!(currentView == NOW_PLAYING_VIEW && !pageOpen)) Rule()
             }
             Box(modifier = Modifier.weight(1f)) {
                 HorizontalPager(
                     state = pagerState,
                     contentPadding = PaddingValues(bottom = if (immersiveCoverFlow || nowPlayingExpanded) 0.dp else 78.dp),
-                    userScrollEnabled = !isSubmenu,
+                    userScrollEnabled = !pageOpen && playerSheet == null,
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
+                val pageParallax = remember(page, pagerState) {
+                    { if (reduceMotion) 0f else pagerParallaxOffset(pagerState, page) }
+                }
+                CompositionLocalProvider(LocalPlayerParallax provides pageParallax) {
                 when (page % PAGE_TITLES.size) {
                     0 -> when (state.library) {
                     LibraryUiState.StorageRequired -> LibraryMessage(
@@ -375,26 +388,15 @@ internal fun RelayAppContent(
                                         onSelect = { libraryBrowse = it },
                                     )
                                     Rule()
-                                    if (libraryBrowse == LibraryBrowseMode.ALBUMS) {
-                                        LibraryDensityPicker(
-                                            selected = libraryDensity,
-                                            onSelect = { libraryDensity = it },
-                                        )
-                                        Rule()
-                                    }
-                                    LibraryControls(
+                                    LibraryToolbar(
                                         query = libraryQuery,
                                         sort = librarySort,
-                                        resultCount = when (libraryBrowse) {
-                                            LibraryBrowseMode.TRACKS -> listedTracks.size
-                                            LibraryBrowseMode.ALBUMS -> listedAlbums.size
-                                            LibraryBrowseMode.ARTISTS -> listedArtists.size
-                                            LibraryBrowseMode.LIKED -> likedTracks.size
-                                        },
+                                        density = libraryDensity,
                                         onQueryChange = { libraryQuery = it },
                                         onSortChange = { librarySort = it },
-                                        resultLabel = libraryBrowse.label,
+                                        onDensityChange = { libraryDensity = it },
                                         showSort = libraryBrowse == LibraryBrowseMode.TRACKS || libraryBrowse == LibraryBrowseMode.LIKED,
+                                        showDensity = libraryBrowse == LibraryBrowseMode.ALBUMS,
                                     )
                                     Rule()
                                     when (libraryBrowse) {
@@ -521,7 +523,7 @@ internal fun RelayAppContent(
                             onRepeatModeChange = actions.onRepeatModeChange,
                             onReshuffle = actions.onShuffleQueue,
                             onOpenShuffleSettings = {
-                                navigateTo(destination.copy(view = SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK))
+                                navigateTo(RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK))
                             },
                             onClear = actions.onClearQueue,
                         )
@@ -728,6 +730,7 @@ internal fun RelayAppContent(
                     )
                 }
                 }
+                }
                 if (!immersiveCoverFlow && !nowPlayingExpanded) {
                     renderPlayer(
                         PlayerLayout.COMPACT,
@@ -791,17 +794,24 @@ internal data class RelayDestination(
     val selectedCatalogExtension: CatalogExtension? = null,
     val browsedExtensionId: String? = null,
     val queueOpen: Boolean = false,
-    val lyricsOpen: Boolean = false,
-    val playerOptionsOpen: Boolean = false,
+    val playerSheet: PlayerSheet? = null,
+    val lyricsEditorOpen: Boolean = false,
     val wallpaperEditorOpen: Boolean = false,
 ) {
-    /** True when this destination is a sub-screen rather than a plain top-level page. */
-    val hasSubState: Boolean
+    /** A pushed page: the hub shows the back arrow and the pager stops swiping. */
+    val pageOpen: Boolean
         get() = reviewTrack != null ||
             (view == LIBRARY_VIEW && (albumKey != null || artistKey != null)) ||
-            settingsSubmenu != null || extensionsSubmenu != null || queueOpen || lyricsOpen ||
-            playerOptionsOpen || wallpaperEditorOpen ||
+            extensionsSubmenu != null || queueOpen || lyricsEditorOpen || wallpaperEditorOpen ||
             (view == PLAYLISTS_VIEW && selectedPlaylistId != null)
+
+    /** A layer that owns back while it is open, without changing the hub type. */
+    val hasTransientLayer: Boolean
+        get() = playerSheet != null || settingsSubmenu != null
+
+    /** True when this destination is anything other than a plain top-level page. */
+    val hasSubState: Boolean
+        get() = pageOpen || hasTransientLayer
 
     fun forView(view: Int) = copy(
         view = view,
@@ -816,11 +826,32 @@ internal data class RelayDestination(
         selectedCatalogExtension = null,
         browsedExtensionId = null,
         queueOpen = false,
-        lyricsOpen = false,
-        playerOptionsOpen = false,
+        playerSheet = null,
+        lyricsEditorOpen = false,
         wallpaperEditorOpen = false,
     )
 }
+
+internal enum class PlayerSheet { LYRICS, OPTIONS }
+
+/**
+ * Fields that make a destination a pushed page. Tabs, the settings disclosure and the
+ * Now Playing sheet change state in place and never create a back entry.
+ */
+private fun RelayDestination.pageIdentity(): List<Any?> = listOf(
+    view,
+    reviewTrack?.let(::trackKey),
+    selectedPlaylistId,
+    albumKey,
+    artistKey,
+    extensionsSubmenu,
+    browsedRepositoryId,
+    selectedCatalogExtension?.let { it.repository.id to it.entry.id },
+    browsedExtensionId,
+    queueOpen,
+    lyricsEditorOpen,
+    wallpaperEditorOpen,
+)
 
 private const val MAX_RELAY_BACK_STACK = 64
 private val ROOT_DESTINATION = RelayDestination(NOW_PLAYING_VIEW)
@@ -830,17 +861,42 @@ internal data class RelayNavigationState(
     val backStack: List<RelayDestination> = emptyList(),
 ) {
     val canGoBack: Boolean
-        get() = backStack.isNotEmpty() || destination != ROOT_DESTINATION
+        get() = backStack.isNotEmpty() || destination.hasTransientLayer
 
-    fun navigate(next: RelayDestination): RelayNavigationState = when (next) {
-        destination -> this
-        else -> RelayNavigationState(next, (backStack + destination).takeLast(MAX_RELAY_BACK_STACK))
-    }
+    /** Lateral pivot move: a new section starts with a clean page stack. */
+    fun replace(next: RelayDestination): RelayNavigationState =
+        if (next == destination) this else RelayNavigationState(next)
 
-    fun back(): RelayNavigationState? = when {
-        backStack.isNotEmpty() -> RelayNavigationState(backStack.last(), backStack.dropLast(1))
-        destination != ROOT_DESTINATION -> RelayNavigationState()
-        else -> null
+    /** In-place change: tab, disclosure or sheet. */
+    fun update(next: RelayDestination): RelayNavigationState =
+        if (next == destination) this else copy(destination = next)
+
+    /** Push a page. A sheet that opened the page is not part of the page's back entry. */
+    fun pushPage(next: RelayDestination): RelayNavigationState =
+        if (next == destination) this
+        else RelayNavigationState(
+            destination = next,
+            backStack = (backStack + destination.copy(playerSheet = null)).takeLast(MAX_RELAY_BACK_STACK),
+        )
+
+    fun back(): RelayNavigationState? =
+        if (backStack.isNotEmpty()) RelayNavigationState(backStack.last(), backStack.dropLast(1)) else null
+
+    /**
+     * One back press: close the topmost visible layer. On a section root that is the sheet,
+     * then the settings disclosure. On a pushed page it pops the page — a disclosure underneath
+     * that page waits until the page itself is gone.
+     */
+    fun backOneLayer(): RelayNavigationState? {
+        if (!destination.pageOpen) {
+            val closed = when {
+                destination.playerSheet != null -> destination.copy(playerSheet = null)
+                destination.settingsSubmenu != null -> destination.copy(settingsSubmenu = null)
+                else -> null
+            }
+            if (closed != null) return update(closed)
+        }
+        return back()
     }
 }
 

@@ -4,6 +4,23 @@ All notable changes to Relay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Interaction system (the pivot).** One depth ladder — section → tab → disclosure → page → sheet → dialog. Pivot section switches are lateral and no longer stack in back history; back closes a sheet, disclosure or page, then leaves from the section root. See `docs/INTERACTION_SYSTEM.md`.
+- Now Playing state (lyrics/options sheet, queue page, lyrics editor) lives in the navigation destination instead of a local drawer, so system back and the queue page work. Opening the queue is possible again, with its reorder/remove/clear controls.
+- The section hub is one persistent frosted layer with a blurred current cover. Its title, next-section sliver, chevron and back arrow animate in place; page hubs show the parent section name. The Now Playing player continues beneath the hub as a sheet.
+- Value pickers and the shuffle-profile editor use the same bottom sheet shell as the player sheets (scrim, one title, close X, selection check) instead of centred dialogs.
+- Settings categories remain inline disclosures: no page-type hub, no special back state, no one-sided accent border.
+- Library gets one toolbar row (search, clear, sort, album layout cycle); the density row and result-count row are gone. Library tabs get a sliding underline.
+- Parallax driven only by the horizontal pager offset: ambient artwork lags 0.14 of its width, the Now Playing artwork 0.05, its identity text 0.02. Reduced motion disables the offsets while the pivot still swipes.
+
+### Fixed
+
+- Lyrics were never loaded when the lyrics drawer was opened (the only trigger was a destination flag the drawer never set); EDIT LOCAL could not open the editor. Both now flow from the sheet state.
+- The Now Playing sheet no longer slides the artwork through the section title: the hub sits above it, frosted, with the player beneath it.
+
 ## [1.2.0] - 2026-12-20
 
 Source accounts can use OAuth 2.0 device authorization (API level 4).

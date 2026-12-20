@@ -30,6 +30,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -67,48 +71,58 @@ internal enum class LibraryBrowseMode(val label: String) {
     LIKED("LIKED"),
 }
 
-/** Borderless library browse tabs with an accent underline. */
+/** Borderless library browse tabs with one underline that slides between them. */
 @Composable
 internal fun LibraryBrowseModes(
     selected: LibraryBrowseMode,
     onSelect: (LibraryBrowseMode) -> Unit,
 ) {
     val haptics = LocalRelayHaptics.current
-    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        LibraryBrowseMode.entries.forEach { mode ->
-            val isSelected = mode == selected
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics(mergeDescendants = true) {
-                        this.selected = isSelected
-                        contentDescription = "Show ${mode.label.lowercase()}"
-                    }
-                    .clickable(role = Role.Tab) {
-                        if (!isSelected) {
-                            haptics.perform(HapticAction.TAB_CHANGE)
-                            onSelect(mode)
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        val tabWidth = maxWidth / LibraryBrowseMode.entries.size
+        val indicatorOffset by animateDpAsState(
+            targetValue = tabWidth * selected.ordinal,
+            label = "library tab indicator",
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            LibraryBrowseMode.entries.forEach { mode ->
+                val isSelected = mode == selected
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics(mergeDescendants = true) {
+                            this.selected = isSelected
+                            contentDescription = "Show ${mode.label.lowercase()}"
                         }
-                    },
-            ) {
-                BasicText(
-                    mode.label.lowercase(),
-                    style = RelayType.HeroArtist.copy(
-                        fontSize = 18.sp,
-                        lineHeight = 20.sp,
-                        color = if (isSelected) RelayColors.Signal else RelayColors.Muted,
-                    ),
-                    maxLines = 1,
-                    modifier = Modifier.padding(vertical = 14.dp),
-                )
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .background(if (isSelected) RelayColors.Signal else Color.Transparent),
-                )
+                        .clickable(role = Role.Tab) {
+                            if (!isSelected) {
+                                haptics.perform(HapticAction.TAB_CHANGE)
+                                onSelect(mode)
+                            }
+                        },
+                ) {
+                    BasicText(
+                        mode.label.lowercase(),
+                        style = RelayType.HeroArtist.copy(
+                            fontSize = 18.sp,
+                            lineHeight = 20.sp,
+                            color = if (isSelected) RelayColors.Signal else RelayColors.Muted,
+                        ),
+                        maxLines = 1,
+                        modifier = Modifier.padding(vertical = 14.dp),
+                    )
+                    Box(Modifier.fillMaxWidth().height(2.dp))
+                }
             }
         }
+        Box(
+            Modifier
+                .offset(x = indicatorOffset)
+                .width(tabWidth)
+                .height(2.dp)
+                .align(Alignment.BottomStart)
+                .background(RelayColors.Signal),
+        )
     }
 }
 
@@ -116,32 +130,6 @@ internal enum class LibraryDensity(val label: String) {
     THREE("3-UP"),
     TWO("2-UP"),
     LIST("LIST"),
-}
-
-/** Density is a host-rendered view choice, not a theme-pack value. */
-@Composable
-internal fun LibraryDensityPicker(
-    selected: LibraryDensity,
-    onSelect: (LibraryDensity) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        LibraryDensity.entries.forEach { density ->
-            RelayIconButton(
-                icon = when (density) {
-                    LibraryDensity.THREE -> RelayIcons.Grid
-                    LibraryDensity.TWO -> RelayIcons.Agenda
-                    LibraryDensity.LIST -> RelayIcons.List
-                },
-                description = "Show ${density.label.lowercase()}",
-                onClick = { onSelect(density) },
-                tint = if (density == selected) RelayColors.Signal else RelayColors.Muted,
-                hapticAction = HapticAction.TAB_CHANGE,
-            )
-        }
-    }
 }
 
 @Composable

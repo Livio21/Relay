@@ -108,13 +108,13 @@ import dev.relay.music.haptics.LocalRelayHaptics
 import dev.relay.music.ui.relayBorder
 import dev.relay.music.ui.relayButtonBorder
 import dev.relay.music.ui.relayChrome
+import dev.relay.music.ui.LocalPlayerParallax
+import dev.relay.music.ui.RelayParallax
 import coil3.compose.AsyncImage
 import kotlin.time.TimeSource
 import kotlin.time.Duration.Companion.milliseconds
 
 internal enum class PlayerLayout { EXPANDED, COMPACT }
-
-private enum class PlayerDrawer { NONE, QUEUE, LYRICS, OPTIONS }
 
 @Composable
 internal fun PlayerSurface(
@@ -135,11 +135,12 @@ internal fun PlayerSurface(
     onRepeatModeChange: ((RepeatMode) -> Unit)? = null,
     onReshuffle: (() -> Unit)? = null,
     onOpenShuffleSettings: (() -> Unit)? = null,
-    onOpenQueue: (() -> Unit)? = null,
-    lyricsOpen: Boolean = false,
-    onToggleLyrics: (() -> Unit)? = null,
-    optionsOpen: Boolean = false,
-    onToggleOptions: (() -> Unit)? = null,
+    sheet: PlayerSheet? = null,
+    onShowSheet: (PlayerSheet?) -> Unit = {},
+    onOpenQueue: () -> Unit = {},
+    lyricsEditorOpen: Boolean = false,
+    onOpenLyricsEditor: () -> Unit = {},
+    onCloseLyricsEditor: () -> Unit = {},
     sleepTimer: SleepTimer = SleepTimer.OFF,
     onSelectSleepTimer: ((SleepTimer) -> Unit)? = null,
     onImportLyricsFile: (() -> Unit)? = null,
@@ -178,11 +179,12 @@ internal fun PlayerSurface(
                 onRepeatModeChange = onRepeatModeChange,
                 onReshuffle = onReshuffle,
                 onOpenShuffleSettings = onOpenShuffleSettings,
+                sheet = sheet,
+                onShowSheet = onShowSheet,
                 onOpenQueue = onOpenQueue,
-                lyricsOpen = lyricsOpen,
-                onToggleLyrics = onToggleLyrics,
-                optionsOpen = optionsOpen,
-                onToggleOptions = onToggleOptions,
+                lyricsEditorOpen = lyricsEditorOpen,
+                onOpenLyricsEditor = onOpenLyricsEditor,
+                onCloseLyricsEditor = onCloseLyricsEditor,
                 sleepTimer = sleepTimer,
                 onSelectSleepTimer = onSelectSleepTimer,
                 onImportLyricsFile = onImportLyricsFile,
@@ -286,11 +288,12 @@ internal fun ExpandedPlayerSurface(
     onRepeatModeChange: ((RepeatMode) -> Unit)? = null,
     onReshuffle: (() -> Unit)? = null,
     onOpenShuffleSettings: (() -> Unit)? = null,
-    onOpenQueue: (() -> Unit)? = null,
-    lyricsOpen: Boolean = false,
-    onToggleLyrics: (() -> Unit)? = null,
-    optionsOpen: Boolean = false,
-    onToggleOptions: (() -> Unit)? = null,
+    sheet: PlayerSheet? = null,
+    onShowSheet: (PlayerSheet?) -> Unit = {},
+    onOpenQueue: () -> Unit = {},
+    lyricsEditorOpen: Boolean = false,
+    onOpenLyricsEditor: () -> Unit = {},
+    onCloseLyricsEditor: () -> Unit = {},
     sleepTimer: SleepTimer = SleepTimer.OFF,
     onSelectSleepTimer: ((SleepTimer) -> Unit)? = null,
     onImportLyricsFile: (() -> Unit)? = null,
@@ -298,9 +301,9 @@ internal fun ExpandedPlayerSurface(
     modifier: Modifier = Modifier,
 ) {
     val track = playbackState.currentTrack
-    // Reset when the lyrics view is reopened, so closing and returning never lands in the editor.
-    var editingLyrics by remember(lyricsOpen, track?.let(::trackKey)) { mutableStateOf(false) }
-    LaunchedEffect(track?.let(::trackKey), lyricsOpen) { if (track != null && lyricsOpen) onLoadLyrics?.invoke(track) }
+    LaunchedEffect(track?.let(::trackKey), sheet) {
+        if (track != null && sheet == PlayerSheet.LYRICS) onLoadLyrics?.invoke(track)
+    }
     if (track == null) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             BasicText("Nothing is playing. Choose a track from your library.", style = RelayType.Metadata)
@@ -309,22 +312,22 @@ internal fun ExpandedPlayerSurface(
     }
     // Outside the scrolling column below: a scrollable parent hands children unbounded height,
     // which would collapse the editor's weighted text area to nothing.
-    if (lyricsOpen && editingLyrics && onSaveLyrics != null) {
+    if (lyricsEditorOpen && onSaveLyrics != null) {
         LyricsEditor(
             track = track,
             lyricsText = lyricsText,
             positionMs = playbackState.positionMs,
             onSaveLyrics = onSaveLyrics,
-            onDone = { editingLyrics = false },
+            onDone = onCloseLyricsEditor,
             modifier = modifier.fillMaxSize().padding(16.dp),
         )
         return
     }
-    var drawer by remember(trackKey(track)) { mutableStateOf(PlayerDrawer.NONE) }
+    val parallax = LocalPlayerParallax.current
     var drawerHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val baseDrawerHeight = 44.dp
-    val targetOffsetPx = if (drawer == PlayerDrawer.NONE) 0 else drawerHeightPx.coerceAtLeast(0)
+    val targetOffsetPx = if (sheet == null) 0 else drawerHeightPx.coerceAtLeast(0)
     val contentOffset by animateDpAsState(
         targetValue = with(density) { targetOffsetPx.toDp() },
         label = "playerDrawerOffset",
@@ -344,12 +347,19 @@ internal fun ExpandedPlayerSurface(
                 modifier = Modifier
                     .fillMaxWidth(if (compactPresentation) 0.62f else 1f)
                     .aspectRatio(1f)
+                    .graphicsLayer { translationX = parallax() * size.width * RelayParallax.ARTWORK },
             ) {
                 PlayerArtwork(track, "NO ARTWORK", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                if (lyricsOpen) LyricsOverlay(lyricsText, lyricsMessage, playbackState.positionMs)
+                if (sheet == PlayerSheet.LYRICS) LyricsOverlay(lyricsText, lyricsMessage, playbackState.positionMs)
             }
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                MetroPlayerIdentity(track)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { translationX = parallax() * size.width * RelayParallax.IDENTITY },
+                ) {
+                    MetroPlayerIdentity(track)
+                }
                 PlayerProgress(progressText = true, playbackState, onSeekTo, Modifier.padding(top = 8.dp))
                 playbackState.error?.let { message ->
                     BasicText(
@@ -381,10 +391,10 @@ internal fun ExpandedPlayerSurface(
                     ThemeTransportLayout.SPACED_BAR -> SpacedBarTransport(playbackState.isPlaying, onPrevious, onPlayPause, onNext)
                 }
                 MetroSecondaryActions(
-                    drawer = drawer,
-                    onQueue = { drawer = if (drawer == PlayerDrawer.QUEUE) PlayerDrawer.NONE else PlayerDrawer.QUEUE },
-                    onLyrics = { drawer = if (drawer == PlayerDrawer.LYRICS) PlayerDrawer.NONE else PlayerDrawer.LYRICS },
-                    onOptions = { drawer = if (drawer == PlayerDrawer.OPTIONS) PlayerDrawer.NONE else PlayerDrawer.OPTIONS },
+                    activeSheet = sheet,
+                    onQueue = onOpenQueue,
+                    onLyrics = { onShowSheet(if (sheet == PlayerSheet.LYRICS) null else PlayerSheet.LYRICS) },
+                    onOptions = { onShowSheet(if (sheet == PlayerSheet.OPTIONS) null else PlayerSheet.OPTIONS) },
                 )
             }
             }
@@ -392,7 +402,7 @@ internal fun ExpandedPlayerSurface(
             Spacer(Modifier.fillMaxWidth().height(baseDrawerHeight))
         }
         AnimatedVisibility(
-            visible = drawer != PlayerDrawer.NONE,
+            visible = sheet != null,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -400,9 +410,10 @@ internal fun ExpandedPlayerSurface(
             enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
             exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
         ) {
+            if (sheet != null)
             MetroPlayerDrawer(
-                drawer = drawer,
-                onClose = { drawer = PlayerDrawer.NONE },
+                sheet = sheet,
+                onClose = { onShowSheet(null) },
                 playbackState = playbackState,
                 lyricsText = lyricsText,
                 lyricsMessage = lyricsMessage,
@@ -414,7 +425,7 @@ internal fun ExpandedPlayerSurface(
                 onRepeatModeChange = onRepeatModeChange,
                 onReshuffle = onReshuffle,
                 onOpenShuffleSettings = onOpenShuffleSettings,
-                onOpenLyricsEditor = { editingLyrics = true },
+                onOpenLyricsEditor = onOpenLyricsEditor,
                 onFetchLyrics = { onFetchLyrics?.invoke(track) },
                 onSelectSleepTimer = onSelectSleepTimer,
                 onImportLyricsFile = onImportLyricsFile,
@@ -426,7 +437,7 @@ internal fun ExpandedPlayerSurface(
 
 @Composable
 private fun MetroPlayerDrawer(
-    drawer: PlayerDrawer,
+    sheet: PlayerSheet,
     onClose: () -> Unit,
     playbackState: PlaybackState,
     lyricsText: String?,
@@ -445,11 +456,9 @@ private fun MetroPlayerDrawer(
     onImportLyricsFile: (() -> Unit)?,
     onExportLyricsFile: (() -> Unit)?,
 ) {
-    val label = when (drawer) {
-        PlayerDrawer.QUEUE -> "QUEUE"
-        PlayerDrawer.LYRICS -> "LYRICS"
-        PlayerDrawer.OPTIONS -> "PLAYER OPTIONS"
-        PlayerDrawer.NONE -> ""
+    val label = when (sheet) {
+        PlayerSheet.LYRICS -> "LYRICS"
+        PlayerSheet.OPTIONS -> "PLAYER OPTIONS"
     }
     Column(
         modifier = Modifier
@@ -459,122 +468,69 @@ private fun MetroPlayerDrawer(
             .navigationBarsPadding(),
     ) {
         Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 16.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BasicText(label, style = RelayType.Kicker.copy(color = RelayColors.Signal))
-                    if (drawer == PlayerDrawer.QUEUE) {
+            modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(label, style = RelayType.Kicker.copy(color = RelayColors.Signal))
+            Spacer(Modifier.weight(1f))
+            RelayIconButton(
+                icon = RelayIcons.Close,
+                description = "Close $label sheet",
+                onClick = onClose,
+                tint = RelayColors.Paper,
+                hapticAction = HapticAction.TAB_CHANGE,
+                modifier = Modifier.background(RelayColors.Line.copy(alpha = 0.55f), CircleShape),
+            )
+        }
+        AnimatedContent(
+            targetState = sheet,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "player sheet content",
+        ) { targetSheet ->
+            when (targetSheet) {
+                PlayerSheet.LYRICS -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 300.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                    ) {
                         BasicText(
-                            "  ${playbackState.queue.size} TRACKS",
-                            style = RelayType.Kicker,
+                            text = lyricsText?.takeIf { it.isNotBlank() } ?: lyricsMessage ?: "No lyrics yet.",
+                            style = RelayType.Metadata.copy(color = RelayColors.Paper),
                         )
                     }
-                    Spacer(Modifier.weight(1f))
-                    RelayIconButton(
-                        icon = RelayIcons.Close,
-                        description = "Close $label drawer",
-                        onClick = onClose,
-                        tint = RelayColors.Paper,
-                        hapticAction = HapticAction.TAB_CHANGE,
-                        modifier = Modifier.background(RelayColors.Line.copy(alpha = 0.55f), CircleShape),
-                    )
                 }
-                AnimatedContent(
-            targetState = drawer,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "player drawer content",
-        ) { targetDrawer ->
-        when (targetDrawer) {
-            PlayerDrawer.QUEUE -> {
-                if (playbackState.queue.isEmpty()) {
-                    BasicText(
-                        "The queue is empty.",
-                        style = RelayType.Metadata,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
-                        contentPadding = PaddingValues(bottom = 16.dp),
+                PlayerSheet.OPTIONS -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
                     ) {
-                        itemsIndexed(
-                            playbackState.queue,
-                            key = { index, track -> "$index-${track.sourceId}-${track.id}" },
-                        ) { index, track ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .background(if (index == playbackState.currentIndex) RelayColors.Panel else RelayColors.Ink)
-                                    .padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                PlayerArtwork(track, "NO ART", Modifier.size(32.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    RelayMarqueeText(
-                                        text = track.title,
-                                        style = RelayType.Track.copy(
-                                            color = if (index == playbackState.currentIndex) RelayColors.Signal else RelayColors.Paper,
-                                        ),
-                                    )
-                                    RelayMarqueeText(text = track.artist, style = RelayType.Metadata)
-                                }
-                                BasicText(
-                                    track.durationMs?.let(::formatDuration) ?: "--:--",
-                                    style = RelayType.Utility,
-                                )
-                            }
-                        }
+                        PlayerOptionsMenu(
+                            playbackState = playbackState,
+                            showLyricsTools = true,
+                            canEditLyrics = canEditLyrics,
+                            canFetchLyrics = canFetchLyrics,
+                            shuffleProfileName = shuffleProfileName,
+                            sleepTimer = sleepTimer,
+                            onShuffleEnabledChange = onShuffleEnabledChange,
+                            onRepeatModeChange = onRepeatModeChange,
+                            onReshuffle = onReshuffle,
+                            onOpenShuffleSettings = onOpenShuffleSettings,
+                            onEditLyrics = onOpenLyricsEditor,
+                            onFetchLyrics = onFetchLyrics,
+                            onSelectSleepTimer = onSelectSleepTimer,
+                            onImportLyricsFile = onImportLyricsFile,
+                            onExportLyricsFile = onExportLyricsFile,
+                        )
                     }
                 }
             }
-            PlayerDrawer.LYRICS -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 300.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                ) {
-                    BasicText(
-                        text = lyricsText?.takeIf { it.isNotBlank() } ?: lyricsMessage ?: "No lyrics yet.",
-                        style = RelayType.Metadata.copy(color = RelayColors.Paper),
-                    )
-                }
-            }
-            PlayerDrawer.OPTIONS -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    PlayerOptionsMenu(
-                        playbackState = playbackState,
-                        lyricsOpen = lyricsText != null,
-                        canEditLyrics = canEditLyrics,
-                        canFetchLyrics = canFetchLyrics,
-                        shuffleProfileName = shuffleProfileName,
-                        sleepTimer = sleepTimer,
-                        onShuffleEnabledChange = onShuffleEnabledChange,
-                        onRepeatModeChange = onRepeatModeChange,
-                        onReshuffle = onReshuffle,
-                        onOpenShuffleSettings = onOpenShuffleSettings,
-                        onOpenQueue = null,
-                        onToggleLyrics = null,
-                        onEditLyrics = onOpenLyricsEditor,
-                        onFetchLyrics = onFetchLyrics,
-                        onSelectSleepTimer = onSelectSleepTimer,
-                        onImportLyricsFile = onImportLyricsFile,
-                        onExportLyricsFile = onExportLyricsFile,
-                    )
-                }
-            }
-                    PlayerDrawer.NONE -> Unit
-                }
-                }
-                Spacer(Modifier.height(16.dp))
+        }
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -698,7 +654,7 @@ private fun MetroPlayerIdentity(track: Track?) {
 
 @Composable
 private fun MetroSecondaryActions(
-    drawer: PlayerDrawer,
+    activeSheet: PlayerSheet?,
     onQueue: () -> Unit,
     onLyrics: () -> Unit,
     onOptions: () -> Unit,
@@ -710,23 +666,23 @@ private fun MetroSecondaryActions(
     ) {
         RelayIconButton(
             RelayIcons.Queue,
-            "Queue drawer",
+            "Open the play queue",
             onQueue,
-            tint = if (drawer == PlayerDrawer.QUEUE) RelayColors.Signal else RelayColors.Muted,
+            tint = RelayColors.Muted,
             hapticAction = HapticAction.TAB_CHANGE,
         )
         RelayIconButton(
             RelayIcons.Lyrics,
-            "Lyrics drawer",
+            "Show lyrics sheet",
             onLyrics,
-            tint = if (drawer == PlayerDrawer.LYRICS) RelayColors.Signal else RelayColors.Muted,
+            tint = if (activeSheet == PlayerSheet.LYRICS) RelayColors.Signal else RelayColors.Muted,
             hapticAction = HapticAction.TAB_CHANGE,
         )
         RelayIconButton(
             RelayIcons.More,
-            "Player options drawer",
+            "Show player options sheet",
             onOptions,
-            tint = if (drawer == PlayerDrawer.OPTIONS) RelayColors.Signal else RelayColors.Muted,
+            tint = if (activeSheet == PlayerSheet.OPTIONS) RelayColors.Signal else RelayColors.Muted,
             hapticAction = HapticAction.TAB_CHANGE,
         )
     }
@@ -769,7 +725,7 @@ private fun SpacedBarTransport(
 private fun PlayerOptionsMenu(
     playbackState: PlaybackState,
     shuffleProfileName: String,
-    lyricsOpen: Boolean,
+    showLyricsTools: Boolean,
     canEditLyrics: Boolean,
     canFetchLyrics: Boolean,
     sleepTimer: SleepTimer,
@@ -777,8 +733,6 @@ private fun PlayerOptionsMenu(
     onRepeatModeChange: ((RepeatMode) -> Unit)?,
     onReshuffle: (() -> Unit)?,
     onOpenShuffleSettings: (() -> Unit)?,
-    onOpenQueue: (() -> Unit)?,
-    onToggleLyrics: (() -> Unit)?,
     onEditLyrics: () -> Unit,
     onFetchLyrics: () -> Unit,
     onSelectSleepTimer: ((SleepTimer) -> Unit)?,
@@ -790,8 +744,7 @@ private fun PlayerOptionsMenu(
             .fillMaxWidth()
             .padding(12.dp),
     ) {
-        BasicText("PLAYER OPTIONS", style = RelayType.Utility.copy(color = RelayColors.Muted))
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             onRepeatModeChange?.let {
                 TransportAction(
                     repeatLabel(playbackState.repeatMode),
@@ -810,18 +763,6 @@ private fun PlayerOptionsMenu(
                     Modifier.weight(1f),
                 )
             }
-            onOpenQueue?.let {
-                TransportAction("QUEUE", "Show the play queue", true, it, Modifier.weight(1f))
-            }
-            onToggleLyrics?.let {
-                TransportAction(
-                    label = if (lyricsOpen) "HIDE LYRICS" else "LYRICS",
-                    description = if (lyricsOpen) "Hide lyrics" else "Show lyrics over the artwork",
-                    enabled = true,
-                    onClick = it,
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
         if (onReshuffle != null || onOpenShuffleSettings != null) {
             Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -833,7 +774,7 @@ private fun PlayerOptionsMenu(
                 }
             }
         }
-        if (lyricsOpen) {
+        if (showLyricsTools) {
             Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canEditLyrics) {
                     TransportAction("EDIT LOCAL", "Edit local lyrics", true, onEditLyrics, Modifier.weight(1f))

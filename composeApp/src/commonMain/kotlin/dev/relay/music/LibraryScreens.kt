@@ -28,6 +28,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -44,6 +46,9 @@ import dev.relay.music.model.TrackFlags
 import dev.relay.music.model.resolveEffectiveMetadata
 import dev.relay.music.playback.PlaybackState
 import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayIconButton
+import dev.relay.music.ui.RelayIcons
+import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.RelayType
@@ -358,40 +363,77 @@ internal fun LibraryMessage(
     }
 }
 
-/** Search and sort controls above the library list. */
+/** One toolbar row for the library: search, sort and the album view chooser. */
 @Composable
-internal fun LibraryControls(
+internal fun LibraryToolbar(
     query: String,
     sort: LibrarySort,
-    resultCount: Int,
+    density: LibraryDensity,
     onQueryChange: (String) -> Unit,
     onSortChange: (LibrarySort) -> Unit,
-    resultLabel: String = "TRACKS",
-    showSort: Boolean = true,
+    onDensityChange: (LibraryDensity) -> Unit,
+    showSort: Boolean,
+    showDensity: Boolean,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        MetadataField("SEARCH LIBRARY", query, onQueryChange)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BasicText(
-                text = "$resultCount $resultLabel",
-                style = RelayType.Utility.copy(color = RelayColors.Muted),
-                modifier = Modifier.weight(1f),
-            )
-            if (showSort) {
-                TransportAction(
-                    label = "SORT ${sort.name}",
-                    description = "Change library sort order",
-                    enabled = true,
-                    onClick = { onSortChange(LibrarySort.entries[(sort.ordinal + 1) % LibrarySort.entries.size]) },
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) {
+                BasicText(
+                    text = "search library",
+                    style = RelayType.Track.copy(color = RelayColors.Muted),
                 )
             }
-            if (query.isNotEmpty()) {
-                TransportAction("CLEAR", "Clear the library search", true, { onQueryChange("") })
-            }
+            RelayTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                textStyle = RelayType.Track.copy(color = RelayColors.Paper),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        drawLine(
+                            color = RelayColors.Line,
+                            start = Offset(0f, size.height - 1f),
+                            end = Offset(size.width, size.height - 1f),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    }
+                    .padding(bottom = 7.dp)
+                    .semantics { contentDescription = "Search library" },
+            )
+        }
+        if (query.isNotEmpty()) {
+            RelayIconButton(
+                icon = RelayIcons.Close,
+                description = "Clear the library search",
+                onClick = { onQueryChange("") },
+                tint = RelayColors.Muted,
+            )
+        }
+        if (showSort) {
+            RelayIconButton(
+                icon = RelayIcons.Sort,
+                description = "Sort by ${sort.name.lowercase()}; change library sort order",
+                onClick = { onSortChange(LibrarySort.entries[(sort.ordinal + 1) % LibrarySort.entries.size]) },
+                tint = RelayColors.Muted,
+                hapticAction = HapticAction.TAB_CHANGE,
+            )
+        }
+        if (showDensity) {
+            val next = LibraryDensity.entries[(density.ordinal + 1) % LibraryDensity.entries.size]
+            RelayIconButton(
+                icon = when (density) {
+                    LibraryDensity.THREE -> RelayIcons.Grid
+                    LibraryDensity.TWO -> RelayIcons.Agenda
+                    LibraryDensity.LIST -> RelayIcons.List
+                },
+                description = "Album layout: ${density.label.lowercase()}. Change layout",
+                onClick = { onDensityChange(next) },
+                tint = RelayColors.Signal,
+                hapticAction = HapticAction.TAB_CHANGE,
+            )
         }
     }
 }

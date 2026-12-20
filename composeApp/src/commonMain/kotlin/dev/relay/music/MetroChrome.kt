@@ -1,5 +1,12 @@
 package dev.relay.music
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -58,6 +65,24 @@ internal data class MetroSection(
  * Metro hub: the current section title is the menu trigger; only a 64dp slice of the next
  * section's title peeks in at the right edge. The page itself stays full width.
  */
+private data class HubState(
+    val title: String,
+    val nextTitle: String,
+    val isPage: Boolean,
+    val sectionIndex: Int,
+)
+
+private const val HUB_SECTION_COUNT = 6
+
+/**
+ * One persistent hub above the pager.
+ *
+ * The section type is the giant lowercase title with a heading menu chevron and the next
+ * section's title sliver. The page type is a back arrow and the parent section title. The whole
+ * hub content swaps in place, direction-aware for sibling sections and a crossfade for a type
+ * change. The strip never clips the content: it is a frosted layer (blurred cover + ink scrim)
+ * and the Now Playing sheet slides beneath it.
+ */
 @Composable
 internal fun MetroPageHeading(
     title: String,
@@ -67,6 +92,7 @@ internal fun MetroPageHeading(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     backdropArtworkUri: String? = null,
+    sectionIndex: Int = 0,
 ) {
     Box(
         modifier = modifier
@@ -91,70 +117,91 @@ internal fun MetroPageHeading(
                 ),
             ),
         )
-        if (onBack != null) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RelayIconButton(
-                    icon = RelayIcons.Back,
-                    description = "Back",
-                    onClick = onBack,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-                BasicText(
-                    text = title.lowercase(),
-                    style = RelayType.SectionTitle.copy(color = RelayColors.Paper),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                )
-            }
-        } else {
-            Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = HubState(
+                title = title.lowercase(),
+                nextTitle = nextTitle.lowercase(),
+                isPage = onBack != null,
+                sectionIndex = sectionIndex,
+            ),
+            transitionSpec = {
+                if (initialState.isPage || targetState.isPage || initialState.sectionIndex == targetState.sectionIndex) {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                } else {
+                    val delta = (targetState.sectionIndex - initialState.sectionIndex + HUB_SECTION_COUNT) % HUB_SECTION_COUNT
+                    val direction = if (delta in 1..HUB_SECTION_COUNT / 2) 1 else -1
+                    (slideInHorizontally(tween(220)) { width -> direction * width / 16 } + fadeIn(tween(140)))
+                        .togetherWith(slideOutHorizontally(tween(180)) { width -> -direction * width / 16 } + fadeOut(tween(110)))
+                }
+            },
+            label = "hub",
+            modifier = Modifier.matchParentSize(),
+        ) { state ->
+            if (state.isPage) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(end = 64.dp)
-                        .padding(start = 12.dp)
-                        .clickable(role = Role.Button) { onOpenSections() }
-                        .semantics { contentDescription = "Open sections" },
-                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    RelayIconButton(
+                        icon = RelayIcons.Back,
+                        description = "Back",
+                        onClick = { onBack?.invoke() },
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
                     BasicText(
-                        text = title.lowercase(),
+                        text = state.title,
                         style = RelayType.SectionTitle.copy(color = RelayColors.Paper),
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                        modifier = Modifier.weight(1f),
-                    )
-                    RelayIcon(
-                        icon = RelayIcons.ChevronDown,
-                        description = null,
-                        tint = RelayColors.Signal,
-                        size = 20.dp,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .width(64.dp)
-                        .height(64.dp)
-                        .clipToBounds()
-                        .clickable(role = Role.Button) { onNext() }
-                        .semantics { contentDescription = "Go to ${nextTitle.lowercase()}" }
-                        .padding(start = 8.dp),
-                    contentAlignment = Alignment.BottomStart,
-                ) {
-                    BasicText(
-                        text = nextTitle.lowercase(),
-                        style = RelayType.SectionTitle.copy(color = RelayColors.Muted),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                    )
+            } else {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(end = 64.dp)
+                            .padding(start = 12.dp)
+                            .clickable(role = Role.Button) { onOpenSections() }
+                            .semantics { contentDescription = "Open sections" },
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        BasicText(
+                            text = state.title,
+                            style = RelayType.SectionTitle.copy(color = RelayColors.Paper),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.weight(1f),
+                        )
+                        RelayIcon(
+                            icon = RelayIcons.ChevronDown,
+                            description = null,
+                            tint = RelayColors.Signal,
+                            size = 20.dp,
+                            modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .width(64.dp)
+                            .height(64.dp)
+                            .clipToBounds()
+                            .clickable(role = Role.Button) { onNext() }
+                            .semantics { contentDescription = "Go to ${state.nextTitle}" }
+                            .padding(start = 8.dp),
+                        contentAlignment = Alignment.BottomStart,
+                    ) {
+                        BasicText(
+                            text = state.nextTitle,
+                            style = RelayType.SectionTitle.copy(color = RelayColors.Muted),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                        )
+                    }
                 }
             }
         }

@@ -27,6 +27,7 @@ androidApp/MainActivity or desktopApp/Main
 | Location | Owns |
 | --- | --- |
 | `composeApp/src/commonMain` | Shared UI, models, playback/source contracts, extension protocol and repository validation. Start at `RelayApp.kt`; `App.kt` is the navigation shell and each screen lives in its own file (`PlayerScreens.kt`, `LibraryScreens.kt`, `SettingsScreens.kt`, `MetadataScreens.kt`, `PlaylistScreens.kt`, `ExtensionsScreens.kt`, shared pieces in `UiKit.kt`). |
+| `docs/INTERACTION_SYSTEM.md` | The interaction rulebook: depth ladder, hub, sheets, motion, parallax. Read before adding a screen, tab, sheet or header. |
 | `composeApp/src/commonMain/.../update` | Host-owned update matching for app, extensions, theme packs, and wallpaper presets. It classifies compatible upgrades, unknown version changes, downgrades, and incompatible candidates; callers still require user confirmation before installation. |
 | `androidApp/src/main/kotlin/dev/relay/music/MainActivity.kt` | Android application coordinator: connects UI actions to services, storage, metadata, lyrics, and repository refresh. |
 | `androidApp/.../playback` | Media3 playback service and Android `PlayerEngine`. |

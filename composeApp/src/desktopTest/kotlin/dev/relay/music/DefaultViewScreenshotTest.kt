@@ -5,6 +5,7 @@ import androidx.compose.ui.ImageComposeScene
 import java.io.File
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.renderComposeScene
 import androidx.compose.ui.unit.Density
 import dev.relay.music.lastfm.LastFmConnectionState
@@ -165,6 +166,83 @@ class DefaultViewScreenshotTest {
             RelayAppContent(state = sampleState(), actions = sampleActions(), initialView = LIBRARY_VIEW)
         }
         write(image, "relay-library.png")
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun rendersPlayerOptionsSheet() {
+        val image = renderComposeScene(width = 780, height = 1688, density = Density(2f)) {
+            RelayAppContent(
+                state = sampleState(),
+                actions = sampleActions(),
+                initialDestination = RelayDestination(NOW_PLAYING_VIEW, playerSheet = PlayerSheet.OPTIONS),
+            )
+        }
+        write(image, "relay-player-sheet.png")
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun rendersQueuePage() {
+        val image = renderComposeScene(width = 780, height = 1688, density = Density(2f)) {
+            RelayAppContent(
+                state = sampleState(),
+                actions = sampleActions(),
+                initialDestination = RelayDestination(NOW_PLAYING_VIEW, queueOpen = true),
+            )
+        }
+        write(image, "relay-queue-page.png")
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun rendersSettingsDisclosure() {
+        val image = renderComposeScene(width = 780, height = 1688, density = Density(2f)) {
+            RelayAppContent(
+                state = sampleState(),
+                actions = sampleActions(),
+                initialDestination = RelayDestination(
+                    view = SETTINGS_VIEW,
+                    settingsSubmenu = SettingsSubmenu.PLAYBACK,
+                ),
+            )
+        }
+        write(image, "relay-settings-disclosure.png")
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun rendersAlbumPageWithLibraryHub() {
+        val album = albumGroups(libraryView(tracks, emptyMap())).first()
+        val image = renderComposeScene(width = 780, height = 1688, density = Density(2f)) {
+            RelayAppContent(
+                state = sampleState(),
+                actions = sampleActions(),
+                initialDestination = RelayDestination(view = LIBRARY_VIEW, albumKey = album.key),
+            )
+        }
+        write(image, "relay-album-page.png")
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun rendersPivotMidSwipe() {
+        val scene = ImageComposeScene(width = 780, height = 1688, density = Density(2f)) {
+            RelayAppContent(state = sampleState(), actions = sampleActions())
+        }
+        scene.render()
+        scene.sendPointerEvent(PointerEventType.Press, Offset(600f, 800f), type = PointerType.Touch)
+        repeat(6) { step ->
+            scene.sendPointerEvent(
+                PointerEventType.Move,
+                Offset(600f - 60f * (step + 1), 800f),
+                type = PointerType.Touch,
+            )
+            scene.render()
+        }
+        write(scene.render(), "relay-pivot-mid-swipe.png")
+        scene.sendPointerEvent(PointerEventType.Release, Offset(240f, 800f), type = PointerType.Touch)
+        scene.close()
     }
 
     private fun write(image: org.jetbrains.skia.Image, name: String) {
