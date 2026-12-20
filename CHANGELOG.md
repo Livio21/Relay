@@ -4,7 +4,12 @@ All notable changes to Relay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-20
+
+### Added
+
+- **Audio quality.** Settings → AUDIO → QUALITY offers High, Medium, and Low for both streaming and downloads. Source extensions map the preference to their own tiers: Tidal tries its lossless/high/low ladder, Jamendo probes FLAC/MP3/MP3-low, and Soulseek prefers lossless or matching-bitrate peer files. Sources with one fixed stream keep it. The preference persists in Room v35 and backups, and cached stream resolutions clear when it changes.
+- Source API: the optional `RelaySourceQuality.applyQuality(String)` hook on `BaseRelaySource` (additive — existing extensions and API levels keep working).
 
 ### Changed
 
