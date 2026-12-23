@@ -20,6 +20,7 @@ data class Track(
     /** Changes when the local file changes; used only to invalidate derived metadata. */
     val sourceRevision: String? = null,
     val musicBrainzReleaseId: String? = null,
+    val musicBrainzArtistId: String? = null,
 )
 
 data class TrackFlags(

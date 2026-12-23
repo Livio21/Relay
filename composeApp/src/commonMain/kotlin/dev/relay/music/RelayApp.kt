@@ -1,5 +1,8 @@
 package dev.relay.music
 
+import dev.relay.music.settings.Appearance
+import dev.relay.music.playback.VolumeLevel
+import dev.relay.music.model.ArtistPicture
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
@@ -29,6 +32,7 @@ import dev.relay.music.settings.BackupSchedule
 import dev.relay.music.settings.RelaySettings
 import dev.relay.music.sync.DiscoveredLanHost
 import dev.relay.music.sync.LanPairingLink
+import dev.relay.music.ui.applyAppearance
 import dev.relay.music.ui.applyThemePack
 import androidx.compose.ui.graphics.ImageBitmap
 
@@ -73,7 +77,15 @@ data class RelayAppState(
     val remoteTrackDownload: RemoteTrackDownloadProgress? = null,
     val downloadedRemoteTrackKeys: Set<String> = emptySet(),
     val offlineDownloads: List<OfflineDownload> = emptyList(),
+    /** What a running repair of old downloads is doing; null when none runs. */
+    val downloadRepairProgress: String? = null,
+    /** What the bulk metadata run is doing; null when none runs. */
+    val metadataFillProgress: String? = null,
     val syncConflicts: List<SyncConflictNotice> = emptyList(),
+    /** Pictures found so far, by artistPictureKey. */
+    val artistPictures: Map<String, ArtistPicture> = emptyMap(),
+    /** The device's media volume; null where Relay can't change it. */
+    val volume: VolumeLevel? = null,
     val lanSync: LanSyncUiState = LanSyncUiState(),
     val pairedDevices: List<PairedDeviceUi> = emptyList(),
     val playTogether: PlayTogetherUiState = PlayTogetherUiState(),
@@ -88,6 +100,10 @@ data class RelayAppState(
     val listeningEvents: List<ListeningEvent> = emptyList(),
     /** Supplied by the host so insight ranges are computed against a real clock. */
     val nowEpochMs: Long = 0L,
+    /** Added to [nowEpochMs] where a local wall clock is shown. */
+    val utcOffsetMs: Long = 0L,
+    /** Why the live wallpaper cannot react to sound right now; null when nothing is wrong. */
+    val wallpaperProblem: String? = null,
     /** Saved chart requests; images are generated locally and are not canonical records. */
     val albumChartSpecs: List<AlbumChartSpec> = emptyList(),
     /** Active sleep timer choice; hosts fulfil the actual pause. */
@@ -205,6 +221,9 @@ data class RelayAppActions(
     val onSourceAccountCancel: (String) -> Unit = {},
     val onRefreshExtensions: () -> Unit = {},
     val onDownloadRemoteTrack: (Track) -> Unit = {},
+    val onRepairDownloads: () -> Unit = {},
+    /** Starts the bulk metadata run, or stops the one that is running. */
+    val onFillMetadata: (() -> Unit)? = null,
     val onDeleteDownload: (String, String) -> Unit = { _, _ -> },
     val onDeleteAllDownloads: () -> Unit = {},
     val onDownloadLimitChange: (Int) -> Unit = {},
@@ -230,6 +249,14 @@ data class RelayAppActions(
     val onExportDiagnostics: (() -> Unit)? = null,
     /** Opens a validated HTTPS page declared by a signed extension catalog. */
     val onOpenExternalUrl: (String) -> Unit = {},
+    /** Looks up an artist's picture by its artistPictureKey, once per artist. */
+    val onFindArtistPicture: (String) -> Unit = {},
+    /** Makes the device louder by this many of its own levels, or quieter below zero. */
+    val onVolumeStep: (Int) -> Unit = {},
+    /** Saves the listener's own choices for how Relay looks. */
+    val onAppearanceChange: (Appearance) -> Unit = {},
+    /** Opens a picker for the listener's own background picture; null where there is none. */
+    val onPickOwnPicture: (() -> Unit)? = null,
     val onWallpaperSettingsChange: ((RelaySettings) -> Unit)? = null,
     /** Android hosts open the system wallpaper preview; other platforms leave this unavailable. */
     val onOpenAlbumWallpaperPicker: (() -> Unit)? = null,
@@ -239,6 +266,7 @@ data class RelayAppActions(
 fun RelayApp(state: RelayAppState, actions: RelayAppActions, modifier: Modifier = Modifier) {
     SideEffect {
         applyThemePack(state.settings.themePacks.firstOrNull { it.id == state.settings.activeThemePackId })
+        applyAppearance(state.settings.appearance)
     }
     RelayAppContent(state, actions, modifier)
 }

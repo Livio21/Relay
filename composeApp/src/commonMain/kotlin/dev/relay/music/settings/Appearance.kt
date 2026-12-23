@@ -1,0 +1,69 @@
+package dev.relay.music.settings
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/** THEME keeps what the theme picks. STILL never changes between songs or moves. */
+enum class BackgroundChoice { THEME, ALBUM, STILL, PICTURE }
+
+enum class TintStrength { LIGHT, SOFT, STRONG }
+
+enum class AccentChoice(val argb: Long? = null) {
+    THEME,
+    BLUE(0xFF4AA8EC),
+    GREEN(0xFF58C284),
+    PINK(0xFFEE7AB0),
+    COVER,
+}
+
+enum class PlayerLayoutChoice { THEME, STANDARD, WHEEL, CASSETTE }
+
+enum class LandscapeChoice { PLAYER, COVER_FLOW }
+
+enum class LibraryDensity(val label: String) { THREE("3-UP"), TWO("2-UP"), LIST("LIST") }
+
+enum class LyricsSize(val sp: Int) { SMALL(26), MEDIUM(32), LARGE(40) }
+
+/** The user's own choices, applied on top of the theme. The defaults change nothing. */
+@Serializable
+data class Appearance(
+    val background: BackgroundChoice = BackgroundChoice.THEME,
+    /** Name of the user's picture inside Relay's own storage, never a path or an address. */
+    val picture: String? = null,
+    val tintStrength: TintStrength = TintStrength.SOFT,
+    val accent: AccentChoice = AccentChoice.THEME,
+    val playerLayout: PlayerLayoutChoice = PlayerLayoutChoice.THEME,
+    val landscape: LandscapeChoice = LandscapeChoice.PLAYER,
+    /** Null keeps the theme's text size. */
+    val textSizePercent: Int? = null,
+    val lyricsSize: LyricsSize = LyricsSize.MEDIUM,
+    val artistPicture: Boolean = true,
+    val reducedMotion: Boolean = false,
+    val libraryView: LibraryDensity = LibraryDensity.THREE,
+)
+
+val TEXT_SIZE_PERCENT = 85..125
+
+/** Where the listener's own background picture lives in the store that keeps theme pictures. */
+const val OWN_PICTURE_PACK = "relay.own-picture"
+const val MAX_APPEARANCE_JSON_CHARS = 4 * 1024
+
+fun encodeAppearance(appearance: Appearance): String = appearanceJson.encodeToString(appearance.checked())
+
+/** Unknown choices from a newer Relay fall back to their defaults. Null when it is not readable. */
+fun decodeAppearance(raw: String): Appearance? = raw.takeIf { it.length <= MAX_APPEARANCE_JSON_CHARS }
+    ?.let { runCatching { appearanceJson.decodeFromString<Appearance>(it).checked() }.getOrNull() }
+
+private fun Appearance.checked() = copy(
+    picture = picture?.takeIf(PICTURE_NAME::matches),
+    textSizePercent = textSizePercent?.coerceIn(TEXT_SIZE_PERCENT),
+)
+
+private val PICTURE_NAME = Regex("[0-9a-f]{24}\\.(jpg|png|webp)")
+
+private val appearanceJson = Json {
+    ignoreUnknownKeys = true
+    coerceInputValues = true
+}

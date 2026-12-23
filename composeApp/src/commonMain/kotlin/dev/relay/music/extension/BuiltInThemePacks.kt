@@ -1,5 +1,8 @@
 package dev.relay.music.extension
 
+import dev.relay.music.player.CassetteLayout
+import dev.relay.music.player.WheelLayout
+
 /**
  * Packs shipped with Relay. Community packs use the same restricted data format.
  * Built-ins demonstrate the v2 schema surface: transport arrangements, button shapes,
@@ -49,6 +52,7 @@ val builtInThemePacks = listOf(
         ),
     ),
     ThemePack(
+        schemaVersion = 3,
         id = "relay.theme.ipod-classic",
         name = "iPod Classic",
         colors = ThemeColors(
@@ -78,6 +82,28 @@ val builtInThemePacks = listOf(
             showIndexRail = false,
             haptics = ThemeHapticsMapping(mapOf("SELECT_TRACK" to "TICK", "TRANSPORT_PRESS" to "CLICK")),
         ),
+        playerLayout = WheelLayout,
+    ),
+    ThemePack(
+        schemaVersion = 3,
+        id = "relay.theme.cassette",
+        name = "Cassette",
+        colors = ThemeColors(
+            ink = "#0E0E10",
+            panel = "#232225",
+            line = "#3D3B40",
+            paper = "#F4F1EA",
+            muted = "#ABA69C",
+            signal = "#FF6B1A",
+            danger = "#FF5A4F",
+        ),
+        presentation = ThemePresentation(
+            background = ThemeBackground.ARTWORK_BLEED,
+            typography = ThemeTypography(ThemeFont.SANS, ThemeFont.SANS),
+            transportLayout = ThemeTransportLayout.CENTERED_ICONS,
+            haptics = ThemeHapticsMapping(mapOf("KEY_DOWN" to "THUD")),
+        ),
+        playerLayout = CassetteLayout,
     ),
 )
 

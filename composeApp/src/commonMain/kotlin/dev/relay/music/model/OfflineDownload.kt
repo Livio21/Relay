@@ -6,4 +6,6 @@ data class OfflineDownload(
     val trackId: String,
     val title: String,
     val sizeBytes: Long,
+    /** Saved without the artist, album and cover, which its source may still have. */
+    val needsDetails: Boolean = false,
 )

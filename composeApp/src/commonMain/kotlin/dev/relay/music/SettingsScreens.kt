@@ -8,21 +8,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -88,17 +85,21 @@ import dev.relay.music.wallpaper.WallpaperArtworkFit
 import dev.relay.music.wallpaper.ArtworkFilter
 import dev.relay.music.wallpaper.WallpaperAnchor
 import dev.relay.music.wallpaper.WallpaperCanvasBackground
-import dev.relay.music.wallpaper.WallpaperElement
 import dev.relay.music.wallpaper.WallpaperFont
+import dev.relay.music.wallpaper.WallpaperMoment
 import dev.relay.music.wallpaper.WallpaperPageOffset
+import dev.relay.music.wallpaper.WallpaperPicture
 import dev.relay.music.wallpaper.WallpaperPreset
 import dev.relay.music.wallpaper.WallpaperTextAlignment
 import dev.relay.music.wallpaper.WallpaperVisibility
 import dev.relay.music.wallpaper.WallpaperVisualizer
+import dev.relay.music.wallpaper.activeVisualizer
 import dev.relay.music.wallpaper.defaultWallpaperElement
 import dev.relay.music.wallpaper.label
-import dev.relay.music.wallpaper.wallpaperElementBounds
 import dev.relay.music.wallpaper.withLayout
+import dev.relay.music.wallpaper.withMetadataShown
+import dev.relay.music.wallpaper.withSoundReactive
+import dev.relay.music.wallpaper.withVisualizer
 import dev.relay.music.settings.activeShuffleProfile
 import dev.relay.music.settings.withActiveShuffleProfile
 import dev.relay.music.settings.withActiveShuffleProfileId
@@ -108,7 +109,6 @@ import dev.relay.music.settings.EqualizerPreset
 import dev.relay.music.settings.equalizerPresetLevels
 import dev.relay.music.settings.normalizedEqualizerBands
 import dev.relay.music.ui.RelayColors
-import dev.relay.music.ui.relayBorder
 import dev.relay.music.ui.asThemeColor
 import kotlinx.coroutines.launch
 
@@ -158,6 +158,11 @@ internal fun SettingsScreen(
     onAudioSettingsChange: ((RelaySettings) -> Unit)?,
     onWallpaperSettingsChange: ((RelaySettings) -> Unit)? = null,
     offlineDownloads: List<OfflineDownload> = emptyList(),
+    downloadRepairProgress: String? = null,
+    onRepairDownloads: () -> Unit = {},
+    incompleteTrackCount: Int = 0,
+    metadataFillProgress: String? = null,
+    onFillMetadata: (() -> Unit)? = null,
     onDeleteDownload: (String, String) -> Unit = { _, _ -> },
     onDeleteAllDownloads: () -> Unit = {},
     onDownloadLimitChange: (Int) -> Unit = {},
@@ -170,6 +175,8 @@ internal fun SettingsScreen(
     onImportThemeBackground: ((String) -> Unit)? = null,
     onExportDiagnostics: (() -> Unit)? = null,
     onEditComposition: (() -> Unit)? = null,
+    wallpaperMoment: WallpaperMoment = WallpaperMoment(null, "", 0f),
+    wallpaperProblem: String? = null,
     qrImage: ImageBitmap? = null,
     discoveredHosts: List<DiscoveredLanHost> = emptyList(),
     discoveringMode: LanPairingLink.Mode? = null,
@@ -177,39 +184,51 @@ internal fun SettingsScreen(
     onJoinDiscovered: (DiscoveredLanHost) -> Unit = {},
     onScanPairingLink: (() -> Unit)? = null,
     submenu: SettingsSubmenu?,
-    onSubmenuChange: (SettingsSubmenu?) -> Unit,
+    onOpenSubmenu: (SettingsSubmenu) -> Unit,
     onOpenAlbumWallpaperPicker: (() -> Unit)? = null,
     supportsAudioQuality: Boolean = false,
 ) {
-    fun toggle(item: SettingsSubmenu) = onSubmenuChange(if (submenu == item) null else item)
+    if (submenu == null) {
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
+            SettingsSubmenu.entries.forEach { item ->
+                val offered = when (item) {
+                    SettingsSubmenu.AUDIO -> onAudioSettingsChange != null
+                    SettingsSubmenu.SYNC -> onSyncExport != null && onSyncImport != null
+                    SettingsSubmenu.WALLPAPER -> onOpenAlbumWallpaperPicker != null
+                    else -> true
+                }
+                if (offered) SettingsMenuItem(item.title) { onOpenSubmenu(item) }
+            }
+        }
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 16.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
-        SettingsAccordion("PLAYBACK", submenu == SettingsSubmenu.PLAYBACK, { toggle(SettingsSubmenu.PLAYBACK) }) {
-            PlaybackSettings(settings, onResumeQueueChange, onAudioSettingsChange, onPickShuffleSeed)
-        }
-        onAudioSettingsChange?.let {
-            SettingsAccordion("AUDIO", submenu == SettingsSubmenu.AUDIO, { toggle(SettingsSubmenu.AUDIO) }) {
+        PageTitle(submenu.title)
+        when (submenu) {
+            SettingsSubmenu.PLAYBACK -> {
+                PlaybackSettings(settings, onResumeQueueChange, onAudioSettingsChange, onPickShuffleSeed)
+            }
+            SettingsSubmenu.AUDIO -> {
                 AudioSettings(settings, onAudioSettingsChange, supportsAudioQuality)
             }
-        }
-        SettingsAccordion("TRACKING", submenu == SettingsSubmenu.TRACKING, { toggle(SettingsSubmenu.TRACKING) }) {
-            TrackingSettings(connectionState, errorMessage, onDebugScrobble, onLastFmAction)
-        }
-        SettingsAccordion("METADATA", submenu == SettingsSubmenu.METADATA, { toggle(SettingsSubmenu.METADATA) }) {
-            MetadataSettings()
-        }
-        SettingsAccordion("STORAGE", submenu == SettingsSubmenu.STORAGE, { toggle(SettingsSubmenu.STORAGE) }) {
-            StorageSettings(settings, settings.storageRootUri != null, onChooseStorageRoot, offlineDownloads, onDeleteDownload, onDeleteAllDownloads, onDownloadLimitChange, onDownloadAutoCleanupChange, onEvictExceededDownloads)
-        }
-        SettingsAccordion("BACKUP AND RESTORE", submenu == SettingsSubmenu.BACKUP, { toggle(SettingsSubmenu.BACKUP) }) {
-            BackupSettings(settings, onBackupExport, onBackupImport, onBackupScheduleChange, onAutoBackupExpiryChange)
-        }
-        if (onSyncExport != null && onSyncImport != null) {
-            SettingsAccordion("DEVICE SYNC", submenu == SettingsSubmenu.SYNC, { toggle(SettingsSubmenu.SYNC) }) {
+            SettingsSubmenu.TRACKING -> {
+                TrackingSettings(connectionState, errorMessage, onDebugScrobble, onLastFmAction)
+            }
+            SettingsSubmenu.METADATA -> {
+                MetadataSettings(incompleteTrackCount, metadataFillProgress, onFillMetadata)
+            }
+            SettingsSubmenu.STORAGE -> {
+                StorageSettings(settings, settings.storageRootUri != null, onChooseStorageRoot, offlineDownloads, onDeleteDownload, onDeleteAllDownloads, onDownloadLimitChange, onDownloadAutoCleanupChange, onEvictExceededDownloads, downloadRepairProgress, onRepairDownloads)
+            }
+            SettingsSubmenu.BACKUP -> {
+                BackupSettings(settings, onBackupExport, onBackupImport, onBackupScheduleChange, onAutoBackupExpiryChange)
+            }
+            SettingsSubmenu.SYNC -> if (onSyncExport != null && onSyncImport != null) {
                 SyncSettings(
                     onSyncExport, onSyncImport, syncConflicts, onDismissSyncConflict, onUseReceivedSyncConflict,
                     lanSync, pairedDevices,
@@ -224,45 +243,42 @@ internal fun SettingsScreen(
                     onScanPairingLink = onScanPairingLink,
                 )
             }
-        }
-        SettingsAccordion("THEME PACKS", submenu == SettingsSubmenu.THEME_PACKS, { toggle(SettingsSubmenu.THEME_PACKS) }) {
-            ThemePackSettings(settings, onImportThemePack, onApplyThemePack, onRemoveThemePack, onImportThemeBackground)
-        }
-        onOpenAlbumWallpaperPicker?.let { openPicker ->
-            SettingsAccordion("WALLPAPER", submenu == SettingsSubmenu.WALLPAPER, { toggle(SettingsSubmenu.WALLPAPER) }) {
-                WallpaperSettings(settings, onWallpaperSettingsChange, openPicker, onEditComposition)
+            SettingsSubmenu.THEME_PACKS -> {
+                ThemePackSettings(settings, onImportThemePack, onApplyThemePack, onRemoveThemePack, onImportThemeBackground)
             }
-        }
-        SettingsAccordion("ADVANCED", submenu == SettingsSubmenu.ADVANCED, { toggle(SettingsSubmenu.ADVANCED) }) {
-            onExportDiagnostics?.let { export ->
-                TransportAction(
-                    label = "EXPORT DIAGNOSTICS",
-                    description = "Save a local log of recent notices and errors; nothing is sent anywhere",
-                    enabled = true,
-                    onClick = export,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            SettingsSubmenu.WALLPAPER -> if (onOpenAlbumWallpaperPicker != null) {
+                WallpaperSettings(settings, wallpaperMoment, wallpaperProblem, onWallpaperSettingsChange, onOpenAlbumWallpaperPicker, onEditComposition)
+            }
+            // Has a screen of its own, with a preview that stays in view.
+            SettingsSubmenu.APPEARANCE -> Unit
+            SettingsSubmenu.ADVANCED -> {
+                onExportDiagnostics?.let { export ->
+                    TransportAction(
+                        label = "EXPORT DIAGNOSTICS",
+                        description = "Save a local log of recent notices and errors; nothing is sent anywhere",
+                        enabled = true,
+                        onClick = export,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }
 }
 
-internal enum class SettingsSubmenu { PLAYBACK, AUDIO, TRACKING, METADATA, STORAGE, BACKUP, SYNC, THEME_PACKS, WALLPAPER, ADVANCED }
-
-@Composable
-private fun SettingsAccordion(label: String, expanded: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
-    SettingsMenuItem(label, expanded, onClick)
-    AnimatedVisibility(visible = expanded, enter = expandVertically(), exit = shrinkVertically()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(RelayColors.Panel)
-                .relayBorder()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-        ) {
-            content()
-        }
-    }
+/** The settings pages, in the order the settings list shows them. */
+internal enum class SettingsSubmenu(val title: String) {
+    PLAYBACK("playback"),
+    AUDIO("audio"),
+    TRACKING("tracking"),
+    METADATA("metadata"),
+    STORAGE("storage"),
+    BACKUP("backup and restore"),
+    SYNC("device sync"),
+    APPEARANCE("appearance"),
+    THEME_PACKS("theme packs"),
+    WALLPAPER("wallpaper"),
+    ADVANCED("advanced"),
 }
 
 /** Scan-network toggle plus the tappable list of discovered Relay sessions for one mode. */
@@ -323,31 +339,19 @@ private fun LanDiscoveryControls(
 }
 
 @Composable
-internal fun SettingsMenuItem(label: String, expanded: Boolean, onClick: () -> Unit) {
+internal fun SettingsMenuItem(label: String, onClick: () -> Unit) {
+    val style = RelayType.HeroArtist.copy(fontSize = 26.sp, lineHeight = 28.sp, color = RelayColors.Paper)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .semantics { contentDescription = "${if (expanded) "Close" else "Open"} $label settings" }
+            .semantics { contentDescription = "Open $label settings" }
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RelayMarqueeText(
-            text = label.lowercase(),
-            style = RelayType.HeroArtist.copy(
-                fontSize = 26.sp,
-                lineHeight = 28.sp,
-                color = if (expanded) RelayColors.Signal else RelayColors.Paper,
-            ),
-            modifier = Modifier.weight(1f),
-        )
-        RelayIcon(
-            icon = if (expanded) RelayIcons.ChevronDown else RelayIcons.ChevronRight,
-            description = null,
-            tint = if (expanded) RelayColors.Signal else RelayColors.Muted,
-            size = 20.dp,
-        )
+        RelayMarqueeText(text = label, style = style, modifier = Modifier.weight(1f).movingTitle(label, style.fontSize))
+        RelayIcon(icon = RelayIcons.ChevronRight, description = null, tint = RelayColors.Muted, size = 20.dp)
     }
     Rule()
 }
@@ -941,6 +945,8 @@ internal fun SettingsChoice(label: String, value: String, description: String, o
 @Composable
 private fun WallpaperSettings(
     settings: RelaySettings,
+    moment: WallpaperMoment,
+    problem: String?,
     onSettingsChange: ((RelaySettings) -> Unit)?,
     onOpenPicker: () -> Unit,
     onEditComposition: (() -> Unit)? = null,
@@ -959,8 +965,18 @@ private fun WallpaperSettings(
 
     Column {
         BasicText("ALBUM ART WALLPAPER", style = RelayType.Track, modifier = Modifier.padding(bottom = 8.dp))
-        BasicText("Uses only Relay's cached artwork and playback snapshot. Filters are static data and are cached between track or preset changes.", style = RelayType.Metadata)
-        WallpaperPreview(preset, Modifier.fillMaxWidth().height(320.dp).padding(top = 12.dp))
+        BasicText("Shows the cover of the song that is playing. The preview uses the current song and changes as you edit.", style = RelayType.Metadata)
+        WallpaperPicture(
+            preset,
+            moment,
+            Modifier.padding(top = 12.dp).height(360.dp).aspectRatio(9f / 19f).align(Alignment.CenterHorizontally).border(1.dp, RelayColors.Line),
+        )
+        val notice = when {
+            preset.batterySaver && preset.soundReactive && preset.visualizer != WallpaperVisualizer.OFF -> "Battery saver is on, so the visualizer is paused."
+            preset.activeVisualizer != WallpaperVisualizer.OFF -> problem
+            else -> null
+        }
+        notice?.let { BasicText(it, style = RelayType.Metadata.copy(color = RelayColors.Signal), modifier = Modifier.padding(top = 8.dp)) }
         preset.warnings.forEach { warning ->
             BasicText(warning, style = RelayType.Metadata.copy(color = RelayColors.Signal), modifier = Modifier.padding(top = 8.dp))
         }
@@ -1005,7 +1021,7 @@ private fun WallpaperSettings(
                 if (preset.showMetadata) "SHOW" else "HIDE",
                 "Show or hide title, artist, and album wallpaper elements",
             ) {
-                save(preset.copy(showMetadata = !preset.showMetadata))
+                save(preset.withMetadataShown(!preset.showMetadata))
             }
             SettingsChoice(
                 "LOCK SCREEN INFO",
@@ -1093,7 +1109,7 @@ private fun WallpaperSettings(
             ) {
                 val values = WallpaperVisualizer.entries
                 choose("VISUALIZER", values.map(WallpaperVisualizer::name), values.indexOf(preset.visualizer)) {
-                    save(preset.copy(visualizer = values[it], soundReactive = values[it] != WallpaperVisualizer.OFF || preset.soundReactive))
+                    save(preset.withVisualizer(values[it]))
                 }
             }
             SettingsChoice(
@@ -1101,7 +1117,7 @@ private fun WallpaperSettings(
                 if (preset.soundReactive) "ON" else "OFF",
                 "Allow the wallpaper to react to Relay playback; Android will request microphone permission",
             ) {
-                save(preset.copy(soundReactive = !preset.soundReactive))
+                save(preset.withSoundReactive(!preset.soundReactive))
             }
             TransportAction("RESET PRESET", "Reset wallpaper composition and filters", true, {
                 selectedFilterLabel = "GRAYSCALE"
@@ -1118,27 +1134,6 @@ private fun WallpaperSettings(
     }
     picker?.let { request ->
         ValuePickerDialog(request.title, request.choices, request.selectedIndex, request.onSelect) { picker = null }
-    }
-}
-
-@Composable
-private fun WallpaperPreview(preset: WallpaperPreset, modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier.background(if (preset.canvas.background == WallpaperCanvasBackground.ARTWORK_AVERAGE) RelayColors.Line else RelayColors.Ink).border(1.dp, RelayColors.Line)) {
-        preset.elements.forEach { element ->
-            val bounds = wallpaperElementBounds(element.layout, 1f, 1f)
-            Box(
-                Modifier
-                    .absoluteOffset(x = maxWidth * bounds.left, y = maxHeight * bounds.top)
-                    .width(maxWidth * bounds.width)
-                    .height(maxHeight * bounds.height)
-                    .graphicsLayer(alpha = element.layout.opacity)
-                    .background(if (element is WallpaperElement.Artwork) RelayColors.Line else RelayColors.Panel)
-                    .border(1.dp, RelayColors.Paper),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(element.label, style = RelayType.Utility, maxLines = 1)
-            }
-        }
     }
 }
 
@@ -1387,6 +1382,8 @@ internal fun StorageSettings(
     onDownloadLimitChange: (Int) -> Unit = {},
     onDownloadAutoCleanupChange: (Boolean) -> Unit = {},
     onEvictExceededDownloads: () -> Unit = {},
+    repairProgress: String? = null,
+    onRepairDownloads: () -> Unit = {},
 ) {
     var confirmDeleteAll by remember { mutableStateOf(false) }
     val totalDownloadBytes = downloads.sumOf { it.sizeBytes }
@@ -1461,6 +1458,16 @@ internal fun StorageSettings(
                 style = RelayType.Metadata,
                 modifier = Modifier.padding(top = 4.dp),
             )
+            val incomplete = downloads.count { it.needsDetails }
+            if (incomplete > 0) {
+                TransportAction(
+                    label = repairProgress ?: "REPAIR DETAILS ($incomplete)",
+                    description = "Ask the sources again for the artist, album and cover of $incomplete downloads",
+                    enabled = repairProgress == null,
+                    onClick = onRepairDownloads,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            }
             TransportAction(
                 label = if (confirmDeleteAll) "CONFIRM DELETE ALL" else "DELETE ALL DOWNLOADS",
                 description = "Delete every downloaded file",
@@ -1682,11 +1689,35 @@ internal fun TrackingSettings(
 }
 
 @Composable
-internal fun MetadataSettings() {
+internal fun MetadataSettings(incompleteTracks: Int, fillProgress: String?, onFill: (() -> Unit)?) {
     Column {
         BasicText("MUSICBRAINZ · METADATA AND RELEASE IDS", style = RelayType.Metadata)
         BasicText("COVER ART ARCHIVE · ALBUM ART", style = RelayType.Metadata, modifier = Modifier.padding(top = 8.dp))
         BasicText("APPLE SEARCH · ARTWORK FALLBACK", style = RelayType.Metadata, modifier = Modifier.padding(top = 8.dp))
+        onFill?.let { fill ->
+            SettingsHeading("MISSING DETAILS", top = 24.dp)
+            BasicText(
+                "Fills empty fields from sure matches and replaces small covers with larger ones. " +
+                    "Your own edits stay. Unsure matches wait for your review.",
+                style = RelayType.Metadata,
+            )
+            BasicText(
+                fillProgress ?: when (incompleteTracks) {
+                    0 -> "No song has gaps."
+                    1 -> "1 song has gaps."
+                    else -> "$incompleteTracks songs have gaps."
+                },
+                style = RelayType.Metadata,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            TransportAction(
+                label = if (fillProgress == null) "FILL MISSING DETAILS" else "STOP",
+                description = if (fillProgress == null) "Fill missing song details and improve covers" else "Stop filling song details",
+                enabled = true,
+                onClick = fill,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+        }
     }
 }
 

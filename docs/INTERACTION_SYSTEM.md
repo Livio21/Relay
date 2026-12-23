@@ -17,22 +17,20 @@ From the outside in:
 | --- | --- | --- | --- |
 | **Section** | a pivot page | `library`, `playing`, `playlists`, `insights`, `sources`, `settings` | lateral only: swipe, the next-title sliver, the section menu |
 | **Tab** | a view of the current section | library `tracks / albums / artists / liked`, insights ranges | in place; the underline slides |
-| **Disclosure** | an inline expansion in its own section | settings categories (`playback`, `storage`, …) | in place; system back closes it |
-| **Page** | a pushed screen with its own back entry | album, artist, playlist, queue, source, repository, metadata review, lyrics editor, wallpaper editor | back arrow or system back pops one page |
-| **Sheet** | temporary content over the page | Now Playing `lyrics` / `options`, value pickers, shuffle-profile editor | its X, a tap on the scrim, or system back |
+| **Page** | a pushed screen with its own back entry | album, artist, playlist, playing (from the small player), lyrics, queue, settings categories, source, repository, metadata review, editors | swipe right, the large name at the top, or system back pops one page |
+| **Sheet** | temporary content over the page | Now Playing `options`, value pickers, shuffle-profile editor | its X, a tap on the scrim, or system back |
 | **Dialog** | confirmation only — destructive or irreversible | delete / replace confirmations | cancel or confirm |
 
-**Back peels one layer.** A sheet closes before its page; a disclosure closes inside its
-section. At a section root there is no back history: Android's back asks to exit. Settings
-categories are deliberately **not** pages — opening one never changes the hub type, never
-adds a back entry, and setting `back` after it lands on the settings root.
+**Back peels one layer.** A sheet closes before its page. At a section root there is no back
+history: Android's back asks to exit. Settings categories are pages like any other since
+1.4.0, so back from one lands on the settings list.
 
 **The pivot is lateral.** Switching section (swipe, sliver, section menu, a cross-section
 jump such as `shuffle settings`) replaces the destination with a clean page stack. It never
 walks back through sections.
 
 Everything that takes over or covers the screen is in `RelayDestination`: the Now Playing
-sheet, the queue page, the lyrics editor and the settings disclosure. Local `remember`
+sheet, the lyrics and queue pages, the lyrics editor and the open settings category. Local `remember`
 state may only hold things that are not part of navigation (form drafts, a search query).
 That is what makes system back correct.
 
@@ -43,17 +41,11 @@ That is what makes system back correct.
 - `replace(next)` — lateral pivot move; clears the page stack.
 - `pushPage(next)` — page entry; the sheet that opened it is dropped from the back entry,
   so backing out of the queue or editor lands on the plain Now Playing page.
-- `update(next)` — a tab, disclosure or sheet changes in place without a back entry.
+- `update(next)` — a tab or sheet changes in place without a back entry.
 
-`RelayDestination.pageOpen` is the single test for "this is a page": the hub shows the
-back arrow and the pager stops swiping. `hasTransientLayer` covers the sheet and the
-settings disclosure; those do not change the hub type but still own system back.
-`pageIdentity()` lists the fields that create a back entry (view, review track, playlist,
-album/artist keys, extensions submenu ids, queue, lyrics editor, wallpaper editor).
-`extensionsTab`, `settingsSubmenu` and `playerSheet` are deliberately not in it.
-
-`canGoBack` is true only when a page is on the stack or a transient layer is open — not
-merely because the current section is not Now Playing.
+`RelayDestination.pageOpen` is the single test for "this is a page": the large name of the page
+below shows and the pager stops swiping. `pageIdentity()` lists the fields that create a back
+entry. `extensionsTab` and `playerSheet` are deliberately not in it.
 
 ## 3. One hub, three behaviours
 
@@ -62,28 +54,19 @@ The hub is a single persistent layer outside the `HorizontalPager`, above all pa
 - **Section hub** — giant lowercase title, orange chevron, and a 64 dp sliver of the next
   section's title. The title opens the section menu; the sliver goes to the next section.
   Only the title peeks, never the next section's content.
-- **Page hub** — back arrow plus the **parent section** title (an album page says
-  `library`, a source page says `sources`, a queue page says `playing`). The item's own
-  name is the content's hero title, never a second header.
-- **Frosted** — the strip carries the current cover blurred (26 dp) under an ink scrim.
-  Content that passes beneath it (the continued Now Playing sheet, scrolled lists) is
-  still felt through the strip but never legible through the title.
-- **Animated in place** — the title, sliver, chevron and back arrow are one animated
-  `AnimatedContent`: a direction-aware slide + fade when a sibling section changes, a
-  crossfade when the hub changes type (section ↔ page; page ↔ page with another title).
-  No screen swaps its own header in.
-
-The Now Playing player is a **continued sheet**: it runs under the frosted hub. It must not
-be clipped to a box below the header. Opening `lyrics` or `options` pushes the player up
-by the sheet's height while the hub stays on top.
+- **Page heading** — the name of the page you came from (`MetroPageHeading`), about 170 dp high,
+  light, 62 % opaque, cut by the top and right edges, with a small orange arrow at its left.
+  The top 130 dp minus the status bar goes back. It is sized in dp, so a large system font
+  can't push it into the content, and it never wraps or scrolls. Sideways a normal heading
+  takes its place, because the large one leaves no room.
+- The page's own name is the content's title, never a second header.
 
 ## 4. Sheets and dialogs
 
-There is one sheet shell (`MetroPlayerDrawer` and `RelaySheet`): the page dims (ink scrim),
-a full-width panel rises from the bottom, the title is printed **once** in the header as
-an orange kicker and the close X sits at the right. Choice rows are ≥ 56 dp, selected
-values are signal orange with a check. System back, the X and a scrim tap close it. The
-sheet's content crossfades between its tabs (lyrics / options).
+There is one sheet shell (`RelaySheet`): the page dims (ink scrim), a full-width panel rises
+from the bottom, the title is printed **once** in the header as an orange kicker and the
+close X sits at the right. Choice rows are ≥ 56 dp, selected values are in the accent colour
+with a check. System back, the X and a scrim tap close it.
 
 Value pickers and the shuffle-profile editor use that shell, not a centred box. Modal
 dialogs remain only for confirmations.
@@ -94,12 +77,10 @@ dialogs remain only for confirmations.
   search field, `CLEAR` when the query is non-empty, sort (track/liked views) and the
   album layout button (3-up → 2-up → list). No separate density row and no result-count row.
   The current album keeps its 2 dp signal outline.
-- **Settings**: inline disclosures. Their header row turns signal orange with a down
-  chevron; the expanded body is a bordered panel directly below that row. No one-sided
-  accent border. No page-type hub.
-- **Now Playing**: the five/six transport actions stay about the transport; queue is a
-  page, not a third drawer. Lyrics and options are the two sheets. The queue page owns
-  reorder/remove/clear and repeats the queue states as one page.
+- **Settings**: a plain list of names. Each one opens as a page. `appearance` has a page of its
+  own (`AppearanceScreen.kt`), with a preview that stays in view while the choices scroll.
+- **Now Playing**: a layout of parts over one set of functions (§8). Lyrics and queue are
+  pages, options is the sheet.
 - **All other pages** keep the shared `CollectionHeader` grammar: back hub, hero title,
   primary action at the top, then content.
 
@@ -109,15 +90,17 @@ dialogs remain only for confirmations.
 | --- | --- |
 | Pivot swipe | the pager follows the finger and snaps; layers inside Now Playing ease with the offset (see §7) |
 | Hub title, sibling section | slide ~6 % of the width + fade, 220 ms in / 180 ms out in the swipe direction |
-| Hub type change | 180 ms crossfade (section ↔ page) |
 | Tab underline | `animateDpAsState` — the 2 dp signal underline slides between equal-width tabs |
-| Page push | content swaps in the same page; the hub animates to page type (page-slide polish is a follow-up) |
-| Sheet | slide up from the bottom + fade (player sheet also translates the player by its height) |
+| Page push and back | sideways by one screen width in 520 ms, or as far as the finger moves it (`PageFlow.kt`) |
+| Moving names and covers | the tapped name grows into the large heading and the tapped cover travels to its place on the next page; if the tapped one has scrolled away it fades |
+| Lyrics line | 400 ms change, 500 ms scroll |
+| Sheet | slide up from the bottom + fade |
 | Dialog | crossfade only; confirmations only |
 
 All durations are short enough that a second input never waits for the first. Compose's
 animator scale is respected. "Remove animations" (motion duration scale 0) turns
-parallax off entirely; the pivot still swipes.
+parallax off entirely and pages change with a 220 ms fade in place; the pivot still swipes.
+**Settings → appearance → page motion → Reduced** does the same inside Relay.
 
 ## 7. Parallax
 
@@ -128,7 +111,7 @@ per-frame allocations.
 
 | Layer | Lag, as a fraction of its own width |
 | --- | --- |
-| ambient artwork (theme `ARTWORK_BLEED` / asset background) | 0.14 |
+| background (`RelayBackdrop`) | 0.14 |
 | Now Playing artwork | 0.05 |
 | Now Playing identity text | 0.02 |
 
@@ -139,36 +122,52 @@ exposes an edge. At rest everything is at 0. Parallax never moves UI controls' h
 (the artwork and the identity block are not clickable), and it is disabled at reduced
 motion.
 
-## 8. Surfaces
+## 8. Now Playing layouts
+
+The functions of the player and their arrangement are separate, so a layout can be swapped
+without touching what a button does.
+
+- `PlayerFunctions` is everything the player can do: press points, turn points, hold points,
+  texts and pictures. `playerFor(page)` in `App.kt` fills it in once.
+- `PlayerLayout` is a portrait and a landscape list of parts with a place and size
+  (`player/PlayerLayout.kt`). `problem()` refuses one without play and pause, previous,
+  next, options and a way to move through the song, or whose controls overlap.
+- `Standard`, `Wheel` and `Cassette` are in `player/BuiltInLayouts.kt`. A theme names one or
+  brings its own in `layouts.player` (`extension/ThemeLayouts.kt`); one that can't be used
+  falls back to Standard and never refuses the theme.
+- The listener's pick under appearance wins over the theme's.
+
+## 9. Surfaces
 
 Show every state of these when a change touches them:
 
-- Hub: section at rest, page with back, mid-swipe between two sections, sheet open.
-- Sheet: lyric sheet, options sheet, a picker, the profile editor.
-- Disclosure: closed, open, after back.
+- Hub: section at rest, page with the large name, mid-swipe between two sections, sheet open.
+- Sheet: options sheet, a picker, the profile editor.
+- Upright and sideways, and each Now Playing layout.
 - Library: each tab, empty query / search query, each album layout.
-- Page: album, artist, playlist, queue, source detail, repository, review, editors.
+- Page: album, artist, playlist, lyrics, queue, a settings category, source detail, repository, review, editors.
 
-Offscreen Compose screenshots (`composeApp/src/desktopTest/...DefaultViewScreenshotTest.kt`)
+Offscreen Compose screenshots (`composeApp/src/desktopTest/`)
 render all of these into `composeApp/build/screenshots/` on every desktop test run.
 
-## 9. Implementation map
+## 10. Implementation map
 
 | Area | Files |
 | --- | --- |
-| depth ladder, destinations, back logic | `App.kt` (`RelayDestination`, `RelayNavigationState`, `navigation.navigateTo/goBack`), `RelayDestinationTest.kt` |
-| hub, frosted strip, animated title | `MetroChrome.kt` (`MetroPageHeading`) |
-| sheet state, continued player, lyrics editor | `App.kt`, `PlayerScreens.kt` (`PlayerSurface`, `ExpandedPlayerSurface`, `MetroPlayerDrawer`) |
+| destinations, back logic | `RelayNavigation.kt`, `RelayDestinationTest.kt` |
+| sideways pages, moving names and covers | `PageFlow.kt`, `PageFlowTest.kt`, `FlowScreensTest.kt` |
+| headings | `MetroChrome.kt` |
+| player functions, parts and layouts | `PlayerFunctions.kt`, `PlayerParts.kt`, `player/`, `PlayerScreens.kt` |
+| lyrics page | `LyricsPage.kt` |
+| background, accent, listener's choices | `ui/RelayBackdrop.kt`, `ui/Accent.kt`, `ui/RelayTheme.kt`, `settings/Appearance.kt`, `AppearanceScreen.kt` |
 | picker / editor sheets | `SettingsScreens.kt` (`RelaySheet`, `ValuePickerDialog`, `ShuffleProfileEditorDialog`) |
-| settings disclosures | `SettingsScreens.kt` (`SettingsAccordion`) |
 | library chrome | `App.kt`, `LibraryScreens.kt` (`LibraryToolbar`), `BrowseScreens.kt` (`LibraryBrowseModes`) |
-| parallax + reduced motion | `ui/RelayMotion.kt`, `ui/RelayTheme.kt`, `PlayerScreens.kt`, `App.kt` |
+| parallax + reduced motion | `ui/RelayMotion.kt`, `App.kt` |
+| sideways screens, Cover Flow | `App.kt` (`LocalLandscape`), `CoverFlowScreens.kt`, `BrowseScreens.kt` (`HeaderAndList`) |
 | queue page | `QueueScreens.kt` |
 
-## 10. Not doing
+## 11. Not doing
 
 - No Windows Phone/Zune logos, marks, audio cues or exact proprietary transitions.
 - No gyroscope. No continuous ambient animation.
 - No pack-supplied UI code or assets beyond the bounded theme schema.
-- No page slide transition yet; the hub animates, the page swaps. That is the next polish
-  once device performance is measured.

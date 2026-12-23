@@ -1,0 +1,135 @@
+package dev.relay.music
+
+import dev.relay.music.model.Track
+
+internal const val LIBRARY_VIEW = 0
+internal const val NOW_PLAYING_VIEW = 1
+internal const val PLAYLISTS_VIEW = 2
+internal const val INSIGHTS_VIEW = 3
+internal const val EXTENSIONS_VIEW = 4
+internal const val SETTINGS_VIEW = 5
+
+/** What opened a playing page: the small player it grows out of, or a song on the page below. */
+internal enum class PlayerEntry { SMALL_PLAYER, SONG }
+
+internal data class RelayDestination(
+    val view: Int,
+    val reviewTrack: Track? = null,
+    val selectedPlaylistId: Long? = null,
+    val albumKey: String? = null,
+    val artistKey: String? = null,
+    val settingsSubmenu: SettingsSubmenu? = null,
+    val extensionsSubmenu: ExtensionsSubmenu? = null,
+    val extensionsTab: ExtensionsTab = ExtensionsTab.SOURCES,
+    val browsedRepositoryId: String? = null,
+    val selectedCatalogExtension: CatalogExtension? = null,
+    val browsedExtensionId: String? = null,
+    val queueOpen: Boolean = false,
+    /** Now playing opened over another page. Null on the now playing section itself. */
+    val playerFrom: PlayerEntry? = null,
+    val playerOptionsOpen: Boolean = false,
+    val lyricsOpen: Boolean = false,
+    val lyricsEditorOpen: Boolean = false,
+    val wallpaperEditorOpen: Boolean = false,
+    /** Sideways, the player can show the covers instead. Null leaves it to the setting. */
+    val coversOpen: Boolean? = null,
+) {
+    /** A pushed page: it lies on the strip to the right of the page it was opened from. */
+    val pageOpen: Boolean
+        get() = reviewTrack != null ||
+            (view == LIBRARY_VIEW && (albumKey != null || artistKey != null)) ||
+            (view == PLAYLISTS_VIEW && selectedPlaylistId != null) ||
+            settingsSubmenu != null || extensionsSubmenu != null || queueOpen || playerFrom != null ||
+            lyricsOpen || lyricsEditorOpen || wallpaperEditorOpen
+
+    /** Shows the now playing layout, as its own section or over another page. */
+    val showsPlayer: Boolean
+        get() = !lyricsOpen && !lyricsEditorOpen && !queueOpen &&
+            (playerFrom != null || (view == NOW_PLAYING_VIEW && !pageOpen))
+
+    /** Sideways, the lyrics take the place of the names on the player instead of a page of their own. */
+    val isLyrics: Boolean get() = lyricsOpen && !lyricsEditorOpen
+
+    /** Fallback name for a page whose own title is not on screen. */
+    val name: String
+        get() = when {
+            lyricsEditorOpen -> "edit lyrics"
+            lyricsOpen -> "lyrics"
+            queueOpen -> "queue"
+            showsPlayer -> "playing"
+            reviewTrack != null -> "metadata"
+            settingsSubmenu != null -> settingsSubmenu.title
+            selectedCatalogExtension != null -> selectedCatalogExtension.entry.name
+            extensionsSubmenu != null -> extensionsSubmenu.title
+            else -> PAGE_TITLES[view].lowercase()
+        }
+
+    fun forView(view: Int) = RelayDestination(view)
+}
+
+/**
+ * Fields that make a destination a page of its own. Tabs, the player options sheet and the covers
+ * change state in place and never create a back entry.
+ */
+internal fun RelayDestination.pageIdentity(): List<Any?> = listOf(
+    view,
+    reviewTrack?.let(::trackKey),
+    selectedPlaylistId,
+    albumKey,
+    artistKey,
+    settingsSubmenu,
+    extensionsSubmenu,
+    browsedRepositoryId,
+    selectedCatalogExtension?.let { it.repository.id to it.entry.id },
+    browsedExtensionId,
+    queueOpen,
+    playerFrom != null,
+    lyricsOpen,
+    lyricsEditorOpen,
+    wallpaperEditorOpen,
+)
+
+private const val MAX_RELAY_BACK_STACK = 64
+
+/** The pages that are open, from the section root to the one in view. */
+internal data class RelayNavigationState(
+    val destination: RelayDestination = RelayDestination(NOW_PLAYING_VIEW),
+    val backStack: List<RelayDestination> = if (destination.pageOpen) listOf(RelayDestination(destination.view)) else emptyList(),
+) {
+    val pages: List<RelayDestination> get() = backStack + destination
+    val root: RelayDestination get() = backStack.firstOrNull() ?: destination
+
+    val canGoBack: Boolean
+        get() = backStack.isNotEmpty() || destination.playerOptionsOpen || destination.coversOpen == true
+
+    /**
+     * Opens [next]: a page that is already open is returned to, a new page goes on top, another
+     * section starts again from its root, and everything else changes the page in place.
+     */
+    fun open(next: RelayDestination): RelayNavigationState {
+        val same = pages.indexOfLast { it.pageIdentity() == next.pageIdentity() || (it.showsPlayer && next.showsPlayer) }
+        return when {
+            same == pages.lastIndex -> copy(destination = next.copy(playerFrom = destination.playerFrom))
+            same >= 0 -> RelayNavigationState(
+                if (next.showsPlayer) pages[same].copy(coversOpen = next.coversOpen) else pages[same],
+                pages.take(same),
+            )
+            next.pageOpen -> RelayNavigationState(
+                destination = next.copy(playerOptionsOpen = false),
+                // Keeps the root: every other page can be opened again from it.
+                backStack = (backStack + destination.copy(playerOptionsOpen = false)).let {
+                    if (it.size > MAX_RELAY_BACK_STACK) listOf(it.first()) + it.takeLast(MAX_RELAY_BACK_STACK - 1) else it
+                },
+            )
+            else -> RelayNavigationState(next)
+        }
+    }
+
+    /** One back press: closes the options sheet or the covers, or leaves the page on top. */
+    fun back(): RelayNavigationState? = when {
+        destination.playerOptionsOpen -> copy(destination = destination.copy(playerOptionsOpen = false))
+        destination.coversOpen == true -> copy(destination = destination.copy(coversOpen = false))
+        backStack.isNotEmpty() -> RelayNavigationState(backStack.last(), backStack.dropLast(1))
+        else -> null
+    }
+}

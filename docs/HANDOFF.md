@@ -2,6 +2,38 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## The new design and the wallpaper fixes (2026-12-23, 1.4.0)
+
+Built from the owner's approved plan and mockups. The rules are in `docs/INTERACTION_SYSTEM.md`;
+this is what is where, and what is still open.
+
+- **Wallpaper:** `WallpaperVisuals.kt` (common) holds all the maths: logarithmic bands, decay,
+  wave, text colour from the cover. `WallpaperPicture.kt` draws the preview from it and
+  `AlbumWallpaperService` the real one. `WallpaperAudioVisualizer` captures at the largest size,
+  and `WallpaperAudio` hands frames over in memory; there are no broadcasts for levels any more.
+- **Song details:** `DownloadDetails.kt` and `RelayArtwork.kt`. Room v36 (`MIGRATION_35_36`) with
+  matching backup and sync fields. Covers: 1200 px, then the original, then
+  500 px.
+- **Pages:** `PageFlow.kt` is the one strip that pages, names, covers and colour all read.
+- **Artist pictures:** `ArtistPictures.kt`, MusicBrainz → Wikidata → Wikimedia Commons, whose
+  pictures are freely licensed. The credit is stored with the picture. Off means no lookups.
+- **Layouts:** `PlayerFunctions.kt` (what the player does) and `player/` (where things are).
+- **Appearance:** `settings/Appearance.kt` is stored as one JSON text in the settings row, so a
+  new choice needs no migration; unknown values fall back. `RelayPresentation` and
+  `RelayChrome` keep the theme's values and the listener's choices apart, which is why a theme
+  change or Reset can't lose either. The preview draws the real screens at a smaller scale.
+  The own picture is a shrunk copy in `ThemeAssetStore` under `OWN_PICTURE_PACK`.
+
+**Not checked on a device:** sound reaction, wallpaper on the home screen, the volume wheel,
+vibration, turning the phone, the picture picker, speed of the blurred background on older
+phones. The MusicBrainz, Wikidata, Commons and Cover Art Archive answers were tested with fixed
+samples only, because those sites were out of reach where this was built. iOS sources were
+updated but not compiled, which needs a Mac.
+
+**Small things left:** while the player rises, the title briefly passes over the artist line.
+Details are kept in Relay's database and not written into the downloaded file. The Keys layout
+was rejected by the owner; don't add it.
+
 ## Audio quality (2026-12-20)
 
 One host setting, three values: **High / Medium / Low**, shared by streaming and downloads.

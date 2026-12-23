@@ -1,5 +1,9 @@
 package dev.relay.music.extension
 
+import dev.relay.music.player.PlayerLayout
+import dev.relay.music.player.StandardLayout
+import dev.relay.music.player.problem
+
 const val THEME_PACK_MAX_BYTES = 64 * 1024
 
 /** Data-only theme package. It cannot carry Compose code, fonts, scripts, or shaders. */
@@ -9,6 +13,8 @@ data class ThemePack(
     val name: String,
     val colors: ThemeColors,
     val presentation: ThemePresentation = ThemePresentation(),
+    /** Where everything sits on the playing screen. Files older than version 3 have the standard one. */
+    val playerLayout: PlayerLayout = StandardLayout,
 )
 
 data class ThemeColors(
@@ -104,7 +110,7 @@ fun ThemePack.validate(): String? {
         }
     }
     return when {
-        schemaVersion !in 1..2 -> "Theme pack schema is unsupported."
+        schemaVersion !in 1..3 -> "Theme pack schema is unsupported."
         !id.matches(Regex("[a-z0-9][a-z0-9._-]{0,127}")) -> "Theme pack ID is invalid."
         name.isBlank() || name.length > 128 -> "Theme pack name is invalid."
         listOf(colors.ink, colors.panel, colors.line, colors.paper, colors.muted, colors.signal, colors.danger)
@@ -118,6 +124,6 @@ fun ThemePack.validate(): String? {
         presentation.chrome.cornerRadiusDp !in 0..24 -> "Theme corner radius is invalid."
         presentation.chrome.buttonRadiusDp != -1 && presentation.chrome.buttonRadiusDp !in 0..24 -> "Theme button radius is invalid."
         presentation.typography.typeScale !in 0.85f..1.25f -> "Theme type scale is invalid."
-        else -> null
+        else -> playerLayout.problem()?.let { "Theme player layout: $it" }
     }
 }

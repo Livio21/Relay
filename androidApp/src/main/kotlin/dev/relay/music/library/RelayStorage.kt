@@ -153,11 +153,15 @@ object RelayStorage {
     }
 
     internal fun downloadFileName(sourceId: String, trackId: String, title: String, extension: String): String {
-        val identity = "$sourceId\u0000$trackId".toByteArray()
-        val digest = MessageDigest.getInstance("SHA-256").digest(identity).joinToString("") { "%02x".format(it) }.take(12)
         val safeTitle = title.trim().replace(Regex("[^A-Za-z0-9._ -]"), "_").take(72).trim().ifBlank { "track" }
-        return "$safeTitle-$digest.$extension"
+        return "$safeTitle-${downloadCode(sourceId, trackId)}.$extension"
     }
+
+    /** The code in a download's file name that ties the file to its source song. */
+    internal fun downloadCode(sourceId: String, trackId: String): String = MessageDigest.getInstance("SHA-256")
+        .digest("$sourceId\u0000$trackId".toByteArray())
+        .joinToString("") { "%02x".format(it) }
+        .take(12)
 
     private fun extensionForMimeType(mimeType: String): String = when (mimeType.lowercase()) {
         "audio/flac" -> "flac"

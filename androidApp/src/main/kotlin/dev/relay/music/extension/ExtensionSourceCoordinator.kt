@@ -203,12 +203,33 @@ internal class ExtensionSourceCoordinator(
                 ?: error("The source could not resolve a stream for this track.")
         }
         registerMediaHeaders(source, streamUrl)
-        val artworkUrl = track.artworkUri
-            ?: runCatching { loader.resolveArtworkUrl(source, track.sourceTrackId(source)) }.getOrNull()
-        track.copy(playbackUri = streamUrl, artworkUri = artworkUrl)
+        track.copy(playbackUri = streamUrl, artworkUri = coverUrl(source, track))
     }
 
+    private suspend fun coverUrl(source: LoadedRelaySource, track: Track): String? = track.artworkUri
+        ?: runCatching { loader.resolveArtworkUrl(source, track.sourceTrackId(source)) }.getOrNull()
+
     class ResolvedDownload(val url: String, val headers: Map<String, String>)
+
+    /** Where the source keeps the song's cover, or null when it has none. */
+    suspend fun prepareCover(
+        track: Track,
+        entries: List<Pair<InstalledExtension, ExtensionCatalogEntry>>,
+    ): ResolvedDownload? = runCatching {
+        val source = sourceFor(track, entries)
+        coverUrl(source, track)?.let { ResolvedDownload(it, loader.mediaRequestHeaders(source)) }
+    }.getOrElse { error -> if (error is CancellationException) throw error else null }
+
+    /** Looks a known song up by title again. Only the same song ID counts, never a similar song. */
+    suspend fun findAgain(
+        track: Track,
+        entries: List<Pair<InstalledExtension, ExtensionCatalogEntry>>,
+    ): Track? = runCatching {
+        val source = sourceFor(track, entries)
+        listOf(SourceSearchField.TITLE, SourceSearchField.ALL).firstNotNullOfOrNull { field ->
+            loader.search(source, field.toSourceQuery(track.title), page = 1).tracks.firstOrNull { it.key == track.key }
+        }
+    }.getOrElse { error -> if (error is CancellationException) throw error else null }
 
     suspend fun prepareDownload(
         track: Track,

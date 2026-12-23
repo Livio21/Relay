@@ -1,14 +1,21 @@
 package dev.relay.music.metadata
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import dev.relay.music.library.MetadataLookupEntity
 import dev.relay.music.library.MetadataOverrideEntity
+import dev.relay.music.library.RelayArtwork
 import dev.relay.music.library.UserLibraryDao
 import dev.relay.music.model.MetadataCandidate
 import dev.relay.music.model.MetadataOverride
 import dev.relay.music.model.Track
+import dev.relay.music.model.gapsFilledFrom
+import dev.relay.music.model.isMeaningfulMetadata
 import dev.relay.music.model.withMetadataOverride
+import java.io.File
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,7 +46,7 @@ class MetadataRepairCoordinator(
             val primary = when (val artwork = override.artworkUri) {
                 null -> Result.success(null)
                 else -> when {
-                    artwork.startsWith("https://", ignoreCase = true) -> runCatching { ArtworkCache.fetch(context, artwork) }
+                    artwork.startsWith("https://", ignoreCase = true) -> runCatching { ArtworkCache.fetchLargest(context, artwork) }
                     artwork.startsWith("http://", ignoreCase = true) -> Result.failure(IllegalArgumentException("Artwork must use HTTPS."))
                     else -> Result.success(artwork)
                 }
@@ -50,7 +57,7 @@ class MetadataRepairCoordinator(
                     artist = override.artist ?: track.artist,
                     album = override.album ?: track.album,
                 ).getOrNull() ?: throw error
-                ArtworkCache.fetch(context, fallbackUrl)
+                ArtworkCache.fetchLargest(context, fallbackUrl)
             }
         }
         val artworkUri = artworkResult.getOrNull()
@@ -68,6 +75,7 @@ class MetadataRepairCoordinator(
                     trackNumber = override.trackNumber,
                     discNumber = override.discNumber,
                     musicBrainzReleaseId = override.musicBrainzReleaseId,
+                    musicBrainzArtistId = override.musicBrainzArtistId,
                 ),
             )
         }
@@ -118,6 +126,81 @@ class MetadataRepairCoordinator(
         )
     }
 
+    /**
+     * Fills the gaps of [incomplete] songs from matches that need no review, then looks for larger
+     * covers among the matches already saved for [library]. MusicBrainz sets the pace: one search
+     * a second.
+     */
+    suspend fun fillGaps(
+        incomplete: List<Track>,
+        library: List<Track>,
+        onProgress: (String) -> Unit,
+    ): FillResult {
+        var filled = 0
+        var failuresInARow = 0
+        var checked = 0
+        for (track in incomplete) {
+            checked++
+            onProgress("Checking song $checked of ${incomplete.size}")
+            if (!track.title.isMeaningfulMetadata()) continue
+            when (val outcome = search(track, track.title, track.artist)) {
+                is SearchOutcome.Failure -> {
+                    // Three in a row means the service or the connection is down, not the song.
+                    if (++failuresInARow == MAX_FAILURES_IN_A_ROW) return FillResult(incomplete.size, filled, 0, outcome.message)
+                }
+                is SearchOutcome.Candidates -> {
+                    failuresInARow = 0
+                    val match = outcome.candidates.firstOrNull()?.takeUnless { outcome.reviewRequired } ?: continue
+                    val saved = withContext(Dispatchers.IO) { dao.metadataOverride(track.sourceId, track.id) }?.asOverride()
+                    val edits = track.gapsFilledFrom(match, saved)
+                    if (edits != saved) {
+                        saveOverride(track, edits)
+                        filled++
+                    }
+                }
+            }
+        }
+        val covers = withContext(Dispatchers.IO) { sharpenCovers(library, onProgress) }
+        return FillResult(incomplete.size, filled, covers, null)
+    }
+
+    /**
+     * Swaps the 250 pixel covers that older versions saved with a match. A cover you picked, or one
+     * inside the audio file, is not one of those and stays.
+     */
+    private suspend fun sharpenCovers(library: List<Track>, onProgress: (String) -> Unit): Int {
+        val keys = library.mapTo(hashSetOf()) { it.sourceId to it.id }
+        val small = dao.metadataOverrides().filter { override ->
+            override.musicBrainzReleaseId != null && (override.sourceId to override.trackId) in keys &&
+                RelayArtwork.fileOf(override.artworkUri)
+                    ?.let { it.name.startsWith("remote-") && longestSide(it) in 1..OLD_COVER_SIZE } == true
+        }
+        var replaced = 0
+        small.forEachIndexed { index, override ->
+            onProgress("Checking cover ${index + 1} of ${small.size}")
+            coroutineContext.ensureActive()
+            val url = "https://coverartarchive.org/release/${override.musicBrainzReleaseId}/front"
+            val larger = runCatching { ArtworkCache.fetchLargest(context, url) }.getOrNull() ?: return@forEachIndexed
+            if (RelayArtwork.fileOf(larger)?.let(::longestSide) ?: 0 <= OLD_COVER_SIZE) return@forEachIndexed
+            dao.saveMetadataOverride(override.copy(artworkUri = larger))
+            replaced++
+        }
+        return replaced
+    }
+
+    private fun longestSide(cover: File): Int = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        .also { BitmapFactory.decodeFile(cover.path, it) }
+        .let { maxOf(it.outWidth, it.outHeight) }
+
+    data class FillResult(val checked: Int, val filled: Int, val covers: Int, val stoppedBy: String?) {
+        fun summary(): String = buildList {
+            stoppedBy?.let { add("Stopped early. $it") }
+            add("Filled $filled of $checked songs with gaps.")
+            if (covers > 0) add("Improved $covers cover${if (covers == 1) "" else "s"}.")
+            if (filled < checked) add("The rest wait for your review.")
+        }.joinToString(" ")
+    }
+
     /** Marks the track's review as suppressed until its source revision changes. */
     suspend fun suppressReview(track: Track) = withContext(Dispatchers.IO) {
         val existing = dao.metadataLookup(track.sourceId, track.id)
@@ -128,6 +211,8 @@ class MetadataRepairCoordinator(
     }
 
     private companion object {
+        const val MAX_FAILURES_IN_A_ROW = 3
+        const val OLD_COVER_SIZE = 250
         const val METADATA_CACHE_MS = 7 * 24 * 60 * 60 * 1000L
     }
 }
@@ -147,6 +232,7 @@ private fun MetadataLookupEntity.candidates(): List<MetadataCandidate>? = runCat
                     trackNumber = item.optInt("trackNumber").takeIf { it > 0 },
                     discNumber = item.optInt("discNumber").takeIf { it > 0 },
                     durationMs = item.optLong("durationMs").takeIf { it > 0 },
+                    artistId = item.optString("artistId").takeIf { it.isNotBlank() },
                 )
             }
         }
@@ -165,4 +251,5 @@ private fun List<MetadataCandidate>.toCacheJson(): String = JSONArray(map { cand
         .put("trackNumber", candidate.trackNumber)
         .put("discNumber", candidate.discNumber)
         .put("durationMs", candidate.durationMs)
+        .put("artistId", candidate.artistId)
 }).toString()

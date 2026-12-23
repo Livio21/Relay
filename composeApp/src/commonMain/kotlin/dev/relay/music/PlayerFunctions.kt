@@ -1,0 +1,163 @@
+package dev.relay.music
+
+import androidx.compose.runtime.Immutable
+import dev.relay.music.model.SleepTimer
+import dev.relay.music.model.Track
+import dev.relay.music.model.resolveEffectiveMetadata
+import dev.relay.music.playback.PlaybackState
+import dev.relay.music.playback.RepeatMode
+import dev.relay.music.playback.VolumeLevel
+import dev.relay.music.player.HoldPoint
+import dev.relay.music.player.PressPoint
+import dev.relay.music.player.TurnPoint
+import kotlin.math.roundToInt
+
+/**
+ * What the player does, apart from how it looks. Every playing layout, the small player and the
+ * lyrics page connect to this list and to nothing else, so a fix here reaches all of them.
+ */
+@Immutable
+internal class PlayerFunctions(
+    val playback: PlaybackState,
+    val favourite: Boolean = false,
+    val lyricsOpen: Boolean = false,
+    val optionsOpen: Boolean = false,
+    val lyricsText: String? = null,
+    val lyricsMessage: String? = null,
+    val options: PlayerOptions = PlayerOptions(),
+    /** What the round artist picture shows; null when the picture is switched off. */
+    val artistPicture: String? = null,
+    private val presses: Map<PressPoint, () -> Unit>,
+    val onSeekTo: (Long) -> Unit,
+    val onLoadLyrics: ((Track) -> Unit)? = null,
+    /** The device's media volume; null where Relay can't change it. */
+    private val volume: VolumeLevel? = null,
+    private val onVolumeStep: (Int) -> Unit = {},
+) {
+    val track: Track? = playback.currentTrack
+    private val shown = track?.resolveEffectiveMetadata()
+    val title: String = shown?.display?.title ?: "NO TRACK SELECTED"
+    val artist: String = shown?.display?.artist.orEmpty()
+    val album: String = shown?.display?.album.orEmpty()
+    val cover: String? = shown?.track?.artworkUri
+
+    fun has(point: PressPoint) = point in presses
+
+    fun press(point: PressPoint) {
+        presses[point]?.invoke()
+    }
+
+    fun has(point: TurnPoint) = when (point) {
+        TurnPoint.VOLUME -> volume != null
+        TurnPoint.POSITION -> true
+    }
+
+    /** How far the point is turned, from 0 to 1. */
+    fun fraction(point: TurnPoint): Float = when (point) {
+        TurnPoint.VOLUME -> volume?.run { level.toFloat() / max } ?: 0f
+        TurnPoint.POSITION -> playbackProgress(playback)
+    }
+
+    /** The value beside the point's name. */
+    fun reading(point: TurnPoint): String = when (point) {
+        TurnPoint.VOLUME -> "${(fraction(point) * 100).roundToInt()}%"
+        TurnPoint.POSITION -> "${formatDuration(playback.positionMs)} / ${formatDuration(playback.durationMs)}"
+    }
+
+    fun turnTo(point: TurnPoint, fraction: Float) {
+        when (point) {
+            TurnPoint.VOLUME -> volume?.let { onVolumeStep((fraction * it.max).roundToInt() - it.level) }
+            TurnPoint.POSITION -> if (playback.durationMs > 0) onSeekTo((playback.durationMs * fraction.coerceIn(0f, 1f)).toLong())
+        }
+    }
+
+    /** The point's own name, as a wheel or a strip shows it. */
+    fun name(point: TurnPoint): String = when (point) {
+        TurnPoint.VOLUME -> "volume"
+        TurnPoint.POSITION -> "seek"
+    }
+
+    fun label(point: TurnPoint): String = when (point) {
+        TurnPoint.VOLUME -> "Volume"
+        TurnPoint.POSITION -> "Position in the song"
+    }
+
+    fun label(point: HoldPoint): String = when (point) {
+        HoldPoint.WIND_BACK -> "Wind back"
+        HoldPoint.WIND_FORWARD -> "Wind forward"
+    }
+
+    /**
+     * One turn, slide or hold under way. Several steps can arrive before playback reports the first,
+     * so the position is counted on from here.
+     */
+    class Move(private val player: () -> PlayerFunctions) {
+        private var position: Long? = null
+
+        fun begin() {
+            position = null
+        }
+
+        fun turn(point: TurnPoint, steps: Int) = when (point) {
+            TurnPoint.VOLUME -> player().onVolumeStep(steps)
+            TurnPoint.POSITION -> seekBy(steps * SEEK_STEP_MS)
+        }
+
+        fun wind(point: HoldPoint) = seekBy(if (point == HoldPoint.WIND_BACK) -WIND_STEP_MS else WIND_STEP_MS)
+
+        private fun seekBy(ms: Long) {
+            val now = player()
+            if (now.playback.durationMs <= 0) return
+            val next = ((position ?: now.playback.positionMs) + ms).coerceIn(0, now.playback.durationMs)
+            position = next
+            now.onSeekTo(next)
+        }
+    }
+
+    /** True while the function is switched on or its page is open, so a control can show it. */
+    fun isOn(point: PressPoint): Boolean = when (point) {
+        PressPoint.PLAY_PAUSE, PressPoint.PLAY -> playback.isPlaying
+        PressPoint.PAUSE -> !playback.isPlaying
+        PressPoint.SHUFFLE -> playback.shuffleEnabled
+        PressPoint.REPEAT -> playback.repeatMode != RepeatMode.OFF
+        PressPoint.FAVOURITE -> favourite
+        PressPoint.LYRICS -> lyricsOpen
+        PressPoint.OPTIONS -> optionsOpen
+        PressPoint.PREVIOUS, PressPoint.NEXT, PressPoint.COVERS, PressPoint.QUEUE, PressPoint.BACK -> false
+    }
+
+    /** What a screen reader says for the function. */
+    fun label(point: PressPoint): String = when (point) {
+        PressPoint.PLAY_PAUSE -> if (playback.isPlaying) "Pause" else "Play"
+        PressPoint.PLAY -> "Play"
+        PressPoint.PAUSE -> "Pause"
+        PressPoint.PREVIOUS -> "Previous track"
+        PressPoint.NEXT -> "Next track"
+        PressPoint.SHUFFLE -> "Toggle shuffle"
+        PressPoint.REPEAT -> "Change repeat mode"
+        PressPoint.FAVOURITE -> if (favourite) "Remove from liked songs" else "Add to liked songs"
+        PressPoint.LYRICS -> if (lyricsOpen) "Close lyrics" else "Open lyrics"
+        PressPoint.COVERS -> "Browse covers"
+        PressPoint.QUEUE -> "Open the play queue"
+        PressPoint.OPTIONS -> if (optionsOpen) "Close player options" else "Open player options"
+        PressPoint.BACK -> "Back"
+    }
+}
+
+private const val SEEK_STEP_MS = 4_000L
+private const val WIND_STEP_MS = 3_000L
+
+/** The functions that live in the player options, whatever the layout shows. */
+internal class PlayerOptions(
+    val shuffleProfileName: String = "DEFAULT",
+    val sleepTimer: SleepTimer = SleepTimer.OFF,
+    val onShuffleEnabledChange: ((Boolean) -> Unit)? = null,
+    val onRepeatModeChange: ((RepeatMode) -> Unit)? = null,
+    val onReshuffle: (() -> Unit)? = null,
+    val onOpenShuffleSettings: (() -> Unit)? = null,
+    val onEditLyrics: (() -> Unit)? = null,
+    val onFetchLyrics: ((Track) -> Unit)? = null,
+    val onImportLyricsFile: (() -> Unit)? = null,
+    val onExportLyricsFile: (() -> Unit)? = null,
+    val onSelectSleepTimer: ((SleepTimer) -> Unit)? = null,
+)

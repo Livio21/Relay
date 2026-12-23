@@ -3,22 +3,25 @@ package dev.relay.music.wallpaper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -27,28 +30,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import dev.relay.music.TransportAction
-import dev.relay.music.formatDuration
 import dev.relay.music.haptics.HapticAction
 import dev.relay.music.haptics.LocalRelayHaptics
 import dev.relay.music.model.Track
-import dev.relay.music.model.resolveEffectiveMetadata
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayType
-import dev.relay.music.ui.asThemedTitle
 
 /** Anchor-aware translation; x/y is the anchor point, so a move shifts both directly. */
 fun moveElementLayoutBy(
@@ -70,6 +68,26 @@ fun resizeElementLayoutBy(
     height = (layout.height + dHeight).coerceIn(0.005f, 1f),
 )
 
+/** Which corner of an element moves when it is resized: the one away from its anchor. */
+internal data class ResizeCorner(val atLeft: Boolean, val atTop: Boolean)
+
+internal fun resizeCorner(anchor: WallpaperAnchor): ResizeCorner = ResizeCorner(
+    atLeft = anchor in listOf(WallpaperAnchor.TOP_RIGHT, WallpaperAnchor.CENTER_RIGHT, WallpaperAnchor.BOTTOM_RIGHT),
+    atTop = anchor in listOf(WallpaperAnchor.BOTTOM_LEFT, WallpaperAnchor.BOTTOM_CENTER, WallpaperAnchor.BOTTOM_RIGHT),
+)
+
+/** Sizes the element so that its free corner follows a drag; a centred side grows both ways. */
+fun dragResizeCorner(layout: WallpaperElementLayout, dxNorm: Float, dyNorm: Float): WallpaperElementLayout {
+    val corner = resizeCorner(layout.anchor)
+    val centredAcross = layout.anchor in listOf(WallpaperAnchor.TOP_CENTER, WallpaperAnchor.CENTER, WallpaperAnchor.BOTTOM_CENTER)
+    val centredDown = layout.anchor in listOf(WallpaperAnchor.CENTER_LEFT, WallpaperAnchor.CENTER, WallpaperAnchor.CENTER_RIGHT)
+    return resizeElementLayoutBy(
+        layout,
+        dxNorm * (if (corner.atLeft) -1f else 1f) * (if (centredAcross) 2f else 1f),
+        dyNorm * (if (corner.atTop) -1f else 1f) * (if (centredDown) 2f else 1f),
+    )
+}
+
 /**
  * Snaps toward the canvas center line when close enough. Pure so the editor's feel is testable.
  */
@@ -89,8 +107,7 @@ internal fun WallpaperEditorScreen(
     track: Track?,
     positionMs: Long,
     durationMs: Long,
-    isPlaying: Boolean,
-    nowEpochMs: Long,
+    clock: String,
     onSave: (WallpaperPreset) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
@@ -132,19 +149,19 @@ internal fun WallpaperEditorScreen(
         EditorCanvas(
             preset = draft,
             selectedIndex = selected,
-            track = track,
-            positionMs = positionMs,
-            durationMs = durationMs,
-            isPlaying = isPlaying,
-            nowEpochMs = nowEpochMs,
+            moment = WallpaperMoment(track, clock, if (durationMs > 0) positionMs.toFloat() / durationMs else 0f),
             onSelect = { index ->
                 if (index != selected) {
                     haptics.perform(HapticAction.SELECT_TRACK)
                     selected = index
                 }
             },
-            onMove = { dx, dy -> update { preset -> preset.moveElement(selected) { moveElementLayoutBy(it, dx, dy) } } },
-            onResize = { dw, dh -> update { preset -> preset.resizeElement(selected) { resizeElementLayoutBy(it, dw, dh) } } },
+            onGestureStart = {
+                // One drag is one step to undo, however many movements it takes.
+                undoStack = (undoStack + draft).takeLast(UNDO_LIMIT)
+                redoStack = emptyList()
+            },
+            onLayoutChange = { index, layout -> draft = draft.withElementLayout(index, layout) },
         )
 
         ElementRail(
@@ -176,12 +193,6 @@ internal fun WallpaperEditorScreen(
     }
 }
 
-private fun WallpaperPreset.moveElement(index: Int, transform: (WallpaperElementLayout) -> WallpaperElementLayout): WallpaperPreset =
-    copy(elements = elements.mapIndexed { i, element -> if (i == index) element.withLayout(transform(element.layout)) else element })
-
-private fun WallpaperPreset.resizeElement(index: Int, transform: (WallpaperElementLayout) -> WallpaperElementLayout): WallpaperPreset =
-    moveElement(index, transform)
-
 private fun WallpaperPreset.withElementLayout(index: Int, layout: WallpaperElementLayout): WallpaperPreset =
     copy(elements = elements.mapIndexed { i, element -> if (i == index) element.withLayout(layout) else element })
 
@@ -195,174 +206,111 @@ private fun WallpaperPreset.moveElementOrder(index: Int, delta: Int): WallpaperP
 }
 
 @Composable
-private fun EditorCanvas(
+internal fun EditorCanvas(
     preset: WallpaperPreset,
     selectedIndex: Int,
-    track: Track?,
-    positionMs: Long,
-    durationMs: Long,
-    isPlaying: Boolean,
-    nowEpochMs: Long,
+    moment: WallpaperMoment,
     onSelect: (Int) -> Unit,
-    onMove: (Float, Float) -> Unit,
-    onResize: (Float, Float) -> Unit,
+    onGestureStart: () -> Unit,
+    onLayoutChange: (Int, WallpaperElementLayout) -> Unit,
 ) {
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(9f / 16f)
-            .padding(top = 12.dp)
-            .border(1.dp, RelayColors.Line)
-            .background(canvasBackground(preset)),
-    ) {
-        val canvasW = maxWidth
-        val canvasH = maxHeight
-
-        // Real artwork behind the wireframe, cropped per the preset.
-        track?.artworkUri?.takeIf { preset.canvas.artworkFit == WallpaperArtworkFit.FILL }?.let { uri ->
-            AsyncImage(uri, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        }
-        track?.artworkUri?.takeIf { preset.canvas.artworkFit == WallpaperArtworkFit.FIT }?.let { uri ->
-            AsyncImage(uri, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize())
-        }
-
-        preset.elements.forEachIndexed { index, element ->
-            val bounds = wallpaperElementBounds(element.layout, canvasW.value, canvasH.value)
-            val isSelected = index == selectedIndex
-            Box(
-                modifier = Modifier
-                    .offset(x = canvasW * bounds.left, y = canvasH * bounds.top)
-                    .width(canvasW * bounds.width)
-                    .height(canvasH * bounds.height)
-                    .semantics { contentDescription = "Select ${element.label} element" }
-                    .clickable(role = Role.Button) { onSelect(index) }
-                    .border(1.dp, if (isSelected) RelayColors.Signal else RelayColors.Line)
-                    .background(if (element is WallpaperElement.Artwork) Color.Transparent else RelayColors.Ink.copy(alpha = 0.01f)),
-            ) {
-                EditorElementContent(element, track, positionMs, durationMs, nowEpochMs, canvasH)
-                if (isSelected) {
-                    // Bottom-right resize handle: drag outside the parent's clip via offset box.
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(24.dp)
-                            .background(RelayColors.Signal)
-                            .pointerInput(index, element.layout.width, element.layout.height, canvasW, canvasH) {
-                                detectDragGestures { change, amount ->
-                                    change.consume()
-                                    onResize(
-                                        pxToNorm(amount.x, size.width),
-                                        pxToNorm(amount.y, size.height),
-                                    )
-                                }
-                            }
-                            .semantics { contentDescription = "Resize ${element.label}" },
-                    )
-                }
+    // Read through state holders, so a changing layout never restarts the drag that changes it.
+    val currentPreset by rememberUpdatedState(preset)
+    val currentSelection by rememberUpdatedState(selectedIndex)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentOnStart by rememberUpdatedState(onGestureStart)
+    val currentOnChange by rememberUpdatedState(onLayoutChange)
+    Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .aspectRatio(9f / 19f)
+                .border(1.dp, RelayColors.Line)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val x = down.position.x / size.width
+                        val y = down.position.y / size.height
+                        val chosen = currentPreset.elements.getOrNull(currentSelection)
+                        val resizing = chosen != null && chosen.layout.isAtResizeCorner(down.position, size, HANDLE_REACH.toPx())
+                        // A cover that fills the canvas only drags once it is chosen; otherwise the page scrolls.
+                        val index = if (resizing) currentSelection else draggableElementAt(currentPreset, currentSelection, x, y)
+                            ?: return@awaitEachGesture
+                        var travelled = Offset.Zero
+                        val start = awaitTouchSlopOrCancellation(down.id) { change, _ ->
+                            change.consume()
+                            travelled = change.position - down.position
+                        } ?: return@awaitEachGesture
+                        currentOnSelect(index)
+                        currentOnStart()
+                        val before = currentPreset.elements[index].layout
+                        fun apply() {
+                            val dx = travelled.x / size.width
+                            val dy = travelled.y / size.height
+                            currentOnChange(index, if (resizing) dragResizeCorner(before, dx, dy) else snapped(moveElementLayoutBy(before, dx, dy)))
+                        }
+                        apply()
+                        drag(start.id) { change ->
+                            travelled = change.position - down.position
+                            change.consume()
+                            apply()
+                        }
+                    }
+                },
+        ) {
+            val width = maxWidth.value
+            val height = maxHeight.value
+            WallpaperPicture(preset, moment, Modifier.fillMaxSize())
+            preset.elements.forEachIndexed { index, element ->
+                val chosen = index == selectedIndex
+                Box(
+                    Modifier
+                        .placed(wallpaperElementBounds(element.layout, width, height))
+                        .semantics { contentDescription = "Select ${element.label} element" }
+                        .clickable(role = Role.Button) { onSelect(index) }
+                        .border(1.dp, if (chosen) RelayColors.Signal else RelayColors.Muted.copy(alpha = 0.5f)),
+                )
+            }
+            preset.elements.getOrNull(selectedIndex)?.let { element ->
+                val (cornerX, cornerY) = element.layout.resizeCornerOn(width, height)
+                Box(
+                    Modifier
+                        .absoluteOffset((cornerX - 8f).coerceIn(0f, width - 16f).dp, (cornerY - 8f).coerceIn(0f, height - 16f).dp)
+                        .size(16.dp)
+                        .background(RelayColors.Signal),
+                )
             }
         }
-        // Canvas-level drag moves the selected element; taps pass through to hit-testing above.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(selectedIndex, preset.elements.getOrNull(selectedIndex)?.layout?.x, preset.elements.getOrNull(selectedIndex)?.layout?.y, canvasW, canvasH) {
-                    detectDragGestures(
-                        onDragStart = { offset ->
-                            val hit = hitTestElement(preset, selectedIndex, offset.x / size.width.toFloat(), offset.y / size.height.toFloat())
-                            onSelect(hit)
-                        },
-                        onDrag = { change, amount ->
-                            change.consume()
-                            val currentLayout = preset.elements.getOrNull(selectedIndex)?.layout
-                            val dx = pxToNorm(amount.x, size.width)
-                            val dy = pxToNorm(amount.y, size.height)
-                            val snappedDx = currentLayout?.let { snapMove(dx, it.x) } ?: dx
-                            val snappedDy = currentLayout?.let { snapMove(dy, it.y) } ?: dy
-                            onMove(snappedDx, snappedDy)
-                        },
-                    )
-                },
-        )
     }
 }
 
-private fun pxToNorm(deltaPx: Float, sizePx: Int): Float =
-    if (sizePx <= 0) 0f else deltaPx / sizePx
+private val HANDLE_REACH = 24.dp
 
-private fun snapMove(delta: Float, current: Float): Float {
-    val next = current + delta
-    val snapped = snapNormalized(next)
-    return if (snapped != next) snapped - current else delta
+private fun WallpaperElementLayout.resizeCornerOn(width: Float, height: Float): Pair<Float, Float> {
+    val bounds = wallpaperElementBounds(this, width, height)
+    val corner = resizeCorner(anchor)
+    return (if (corner.atLeft) bounds.left else bounds.left + bounds.width) to (if (corner.atTop) bounds.top else bounds.top + bounds.height)
 }
 
-private fun hitTestElement(preset: WallpaperPreset, fallback: Int, nx: Float, ny: Float): Int {
-    for (index in preset.elements.indices.reversed()) {
+private fun WallpaperElementLayout.isAtResizeCorner(position: Offset, canvas: IntSize, reach: Float): Boolean {
+    val (x, y) = resizeCornerOn(canvas.width.toFloat(), canvas.height.toFloat())
+    return (position - Offset(x.coerceIn(0f, canvas.width.toFloat()), y.coerceIn(0f, canvas.height.toFloat()))).getDistance() <= reach
+}
+
+private fun snapped(layout: WallpaperElementLayout) = layout.copy(x = snapNormalized(layout.x), y = snapNormalized(layout.y))
+
+/** The element a drag at this point moves: the chosen one first, then the topmost, never an unchosen cover. */
+internal fun draggableElementAt(preset: WallpaperPreset, selected: Int, x: Float, y: Float): Int? {
+    fun hit(index: Int): Boolean {
         val bounds = wallpaperElementBounds(preset.elements[index].layout, 1f, 1f)
-        if (nx >= bounds.left && nx <= bounds.left + bounds.width && ny >= bounds.top && ny <= bounds.top + bounds.height) {
-            return index
-        }
+        return x in bounds.left..(bounds.left + bounds.width) && y in bounds.top..(bounds.top + bounds.height)
     }
-    return fallback
-}
-
-private fun canvasBackground(preset: WallpaperPreset): Color {
-    if (preset.canvas.background != WallpaperCanvasBackground.SOLID) return RelayColors.Ink
-    val argb = preset.canvas.solidColorArgb
-    return Color(
-        red = ((argb shr 16) and 0xFFL) / 255f,
-        green = ((argb shr 8) and 0xFFL) / 255f,
-        blue = (argb and 0xFFL) / 255f,
-        alpha = ((argb shr 24) and 0xFFL) / 255f,
-    )
-}
-
-@Composable
-private fun EditorElementContent(
-    element: WallpaperElement,
-    track: Track?,
-    positionMs: Long,
-    durationMs: Long,
-    nowEpochMs: Long,
-    canvasHeight: androidx.compose.ui.unit.Dp,
-) {
-    val effective = track?.resolveEffectiveMetadata()
-    when (element) {
-        is WallpaperElement.Title -> PreviewText(effective?.display?.title.orEmpty(), element.layout.font, canvasHeight)
-        is WallpaperElement.Artist -> PreviewText(effective?.display?.artist.orEmpty(), element.layout.font, canvasHeight)
-        is WallpaperElement.Album -> PreviewText(effective?.display?.album.orEmpty(), element.layout.font, canvasHeight)
-        is WallpaperElement.Clock -> PreviewText(formatClock(nowEpochMs), element.layout.font, canvasHeight)
-        is WallpaperElement.Progress -> Box(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            val fraction = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(fraction)
-                    .height(2.dp)
-                    .background(RelayColors.Signal),
-            )
-        }
-        is WallpaperElement.Artwork -> Unit // the shared artwork layer already renders behind
-    }
-}
-
-@Composable
-private fun PreviewText(text: String, font: WallpaperFont, canvasHeight: androidx.compose.ui.unit.Dp) {
-    if (text.isBlank()) return
-    val factor = when (font) {
-        WallpaperFont.METADATA -> 0.035f
-        WallpaperFont.BODY -> 0.05f
-        WallpaperFont.TITLE -> 0.075f
-        WallpaperFont.DISPLAY -> 0.12f
-    }
-    val fontSize = with(LocalDensity.current) { (canvasHeight.value * factor).sp }
-    BasicText(
-        text = text.asThemedTitle(),
-        style = RelayType.Track.copy(color = RelayColors.Paper, fontSize = fontSize),
-        maxLines = 1,
-        modifier = Modifier.padding(4.dp),
-    )
+    val others = preset.elements.indices.reversed().filter { preset.elements[it] !is WallpaperElement.Artwork }
+    val chosen = selected.takeIf { it in preset.elements.indices && hit(it) }
+    // Text sitting on a chosen cover is still what the finger is aiming at.
+    if (chosen != null && preset.elements[chosen] !is WallpaperElement.Artwork) return chosen
+    return others.firstOrNull(::hit) ?: chosen
 }
 
 /** Wallpapers show wall-clock time, not playback time; formatted from the host-supplied instant. */
@@ -386,9 +334,10 @@ private fun ElementRail(
     onRemove: () -> Unit,
 ) {
     BasicText("ELEMENTS", style = RelayType.Utility.copy(color = RelayColors.Muted), modifier = Modifier.padding(top = 12.dp))
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         elements.forEachIndexed { index, element ->
             val active = index == selected
@@ -410,7 +359,12 @@ private fun ElementRail(
     }
     val present = elements.map { it.label }.toSet()
     val missing = listOf("ARTWORK", "TITLE", "ARTIST", "ALBUM", "CLOCK", "PROGRESS").filterNot { it in present }
-    Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        maxItemsInEachRow = 3,
+    ) {
         missing.forEach { label ->
             TransportAction("+ $label", "Add a $label element", true, { onAdd(label) }, Modifier.weight(1f))
         }

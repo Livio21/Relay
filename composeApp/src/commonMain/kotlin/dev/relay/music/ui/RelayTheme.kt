@@ -1,5 +1,10 @@
 package dev.relay.music.ui
 
+import dev.relay.music.settings.PlayerLayoutChoice
+import dev.relay.music.player.PlayerLayout
+import dev.relay.music.player.CassetteLayout
+import dev.relay.music.player.WheelLayout
+import dev.relay.music.player.StandardLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -7,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Paint
@@ -23,9 +27,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -45,8 +47,13 @@ import dev.relay.music.extension.ThemeTransportLayout
 import dev.relay.music.extension.ThemeShadow
 import dev.relay.music.extension.validate
 import dev.relay.music.haptics.HapticAction
+import dev.relay.music.settings.AccentChoice
+import dev.relay.music.settings.Appearance
+import dev.relay.music.settings.BackgroundChoice
+import dev.relay.music.settings.LyricsSize
+import dev.relay.music.settings.OWN_PICTURE_PACK
+import dev.relay.music.settings.TintStrength
 import dev.relay.music.haptics.HapticPattern
-import coil3.compose.AsyncImage
 
 /**
  * Snapshot-state palette: applying a Theme Pack mutates these and every composable reading
@@ -58,7 +65,9 @@ object RelayColors {
     var Line by mutableStateOf(DEFAULT_LINE); internal set
     var Paper by mutableStateOf(DEFAULT_PAPER); internal set
     var Muted by mutableStateOf(DEFAULT_MUTED); internal set
-    var Signal by mutableStateOf(DEFAULT_SIGNAL); internal set
+    internal var themeSignal by mutableStateOf(DEFAULT_SIGNAL)
+    /** The accent colour: the listener's own pick, or else the theme's. */
+    val Signal: Color get() = RelayPresentation.accent ?: themeSignal
     var Danger by mutableStateOf(DEFAULT_DANGER); internal set
 }
 
@@ -74,7 +83,9 @@ object RelayChrome {
     var utilityFont by mutableStateOf(ThemeFont.MONO); internal set
     var iconSet by mutableStateOf(ThemeIconSet.TEXT); internal set
     var titleUppercase by mutableStateOf(false); internal set
-    var typeScale by mutableStateOf(1f); internal set
+    internal var themeTypeScale by mutableStateOf(1f)
+    internal var chosenTypeScale by mutableStateOf<Float?>(null)
+    val typeScale: Float get() = chosenTypeScale ?: themeTypeScale
 
     val buttonRadius: Dp
         get() = (if (buttonRadiusDpRaw < 0) cornerRadius.value else buttonRadiusDpRaw.toFloat()).dp
@@ -95,12 +106,59 @@ object RelayHaptics {
 object RelayPresentation {
     var libraryLayout by mutableStateOf(ThemeLibraryLayout.LIST); internal set
     var playerLayout by mutableStateOf(ThemePlayerLayout.STANDARD); internal set
+    /** The playing screen's layout from the theme, and the listener's own pick over it. */
+    var themeLayout by mutableStateOf(StandardLayout); internal set
+    var layoutChoice by mutableStateOf(PlayerLayoutChoice.THEME); internal set
     var transportLayout by mutableStateOf(ThemeTransportLayout.CENTERED_ICONS); internal set
     var showIndexRail by mutableStateOf(true); internal set
-    var background by mutableStateOf(ThemeBackground.NONE); internal set
+    var background by mutableStateOf(ThemeBackground.ARTWORK_BLEED); internal set
+    var backgroundChoice by mutableStateOf(BackgroundChoice.THEME); internal set
+    var tintStrength by mutableStateOf(TintStrength.SOFT); internal set
+    internal var pictureName by mutableStateOf<String?>(null)
+    internal var accentChoice by mutableStateOf(AccentChoice.THEME)
+    /** The strongest colour in the current cover, or null when it has none. */
+    internal var coverColor by mutableStateOf<Color?>(null)
+    /** True when pages should change without sliding. */
+    var reducedMotion by mutableStateOf(false); internal set
+    /** Size of the current lyric line, in sp. */
+    var lyricsSize by mutableStateOf(LyricsSize.MEDIUM.sp); internal set
     var backgroundAsset by mutableStateOf<String?>(null); internal set
     var effects by mutableStateOf<List<ThemeEffect>>(emptyList()); internal set
     var activePackId by mutableStateOf<String?>(null); internal set
+
+    /** The accent the listener picked, made light or dark enough to read. Null keeps the theme's. */
+    internal val accent: Color?
+        get() = when (accentChoice) {
+            AccentChoice.THEME -> null
+            AccentChoice.COVER -> coverColor
+            else -> accentChoice.argb?.let { Color(it) }
+        }?.readableOn(listOf(RelayColors.Ink, RelayColors.Panel))
+
+    /** The listener's own picture, or null when it isn't chosen or its file is gone. */
+    internal val ownPicture: String?
+        get() = if (backgroundChoice == BackgroundChoice.PICTURE) storedPicture() else null
+    internal val hasOwnPicture: Boolean get() = storedPicture() != null
+
+    private fun storedPicture() = localThemeImage(assetResolver(OWN_PICTURE_PACK, pictureName))
+
+    /** The theme's background after the user's own choice and what this device can draw. */
+    val shownBackground: ThemeBackground
+        get() {
+            val chosen = when (backgroundChoice) {
+                BackgroundChoice.ALBUM -> ThemeBackground.ARTWORK_BLEED
+                BackgroundChoice.STILL -> background.takeIf { it == ThemeBackground.ASSET } ?: ThemeBackground.NONE
+                else -> background
+            }
+            return if (chosen == ThemeBackground.ARTWORK_BLEED && !blurIsDrawn) ThemeBackground.NONE else chosen
+        }
+
+    val layout: PlayerLayout
+        get() = when (layoutChoice) {
+            PlayerLayoutChoice.THEME -> themeLayout
+            PlayerLayoutChoice.STANDARD -> StandardLayout
+            PlayerLayoutChoice.WHEEL -> WheelLayout
+            PlayerLayoutChoice.CASSETTE -> CassetteLayout
+        }
 
     /**
      * Host-supplied resolver turning a validated pack asset token into a renderable URI.
@@ -202,7 +260,7 @@ object RelayType {
             fontFamily = RelayChrome.contentFont.asFontFamily(),
             fontSize = (40f * scale).sp,
             lineHeight = (38f * scale).sp,
-            fontWeight = FontWeight.ExtraLight,
+            fontWeight = FontWeight.Light,
             letterSpacing = (-0.6f * scale).sp,
         )
     val HeroArtist: TextStyle
@@ -250,7 +308,7 @@ fun applyThemePack(pack: ThemePack?) {
         RelayColors.Line = DEFAULT_LINE
         RelayColors.Paper = DEFAULT_PAPER
         RelayColors.Muted = DEFAULT_MUTED
-        RelayColors.Signal = DEFAULT_SIGNAL
+        RelayColors.themeSignal = DEFAULT_SIGNAL
         RelayColors.Danger = DEFAULT_DANGER
         RelayChrome.borderWidth = 1.dp
         RelayChrome.cornerRadius = 0.dp
@@ -261,13 +319,14 @@ fun applyThemePack(pack: ThemePack?) {
         RelayChrome.utilityFont = ThemeFont.MONO
         RelayChrome.iconSet = ThemeIconSet.TEXT
         RelayChrome.titleUppercase = false
-        RelayChrome.typeScale = 1f
+        RelayChrome.themeTypeScale = 1f
         RelayHaptics.replace(emptyMap())
         RelayPresentation.libraryLayout = ThemeLibraryLayout.LIST
         RelayPresentation.playerLayout = ThemePlayerLayout.STANDARD
+        RelayPresentation.themeLayout = StandardLayout
         RelayPresentation.transportLayout = ThemeTransportLayout.CENTERED_ICONS
         RelayPresentation.showIndexRail = true
-        RelayPresentation.background = ThemeBackground.NONE
+        RelayPresentation.background = ThemeBackground.ARTWORK_BLEED
         RelayPresentation.backgroundAsset = null
         RelayPresentation.effects = emptyList()
         RelayPresentation.activePackId = null
@@ -278,7 +337,7 @@ fun applyThemePack(pack: ThemePack?) {
     RelayColors.Line = pack.colors.line.asThemeColor(DEFAULT_LINE)
     RelayColors.Paper = pack.colors.paper.asThemeColor(DEFAULT_PAPER)
     RelayColors.Muted = pack.colors.muted.asThemeColor(DEFAULT_MUTED)
-    RelayColors.Signal = pack.colors.signal.asThemeColor(DEFAULT_SIGNAL)
+    RelayColors.themeSignal = pack.colors.signal.asThemeColor(DEFAULT_SIGNAL)
     RelayColors.Danger = pack.colors.danger.asThemeColor(DEFAULT_DANGER)
     RelayChrome.borderWidth = pack.presentation.chrome.borderWidthDp.dp
     RelayChrome.cornerRadius = pack.presentation.chrome.cornerRadiusDp.dp
@@ -289,7 +348,7 @@ fun applyThemePack(pack: ThemePack?) {
     RelayChrome.utilityFont = pack.presentation.typography.utilityFont
     RelayChrome.iconSet = pack.presentation.icons.set
     RelayChrome.titleUppercase = pack.presentation.typography.titleUppercase
-    RelayChrome.typeScale = pack.presentation.typography.typeScale.coerceIn(0.85f, 1.25f)
+    RelayChrome.themeTypeScale = pack.presentation.typography.typeScale.coerceIn(0.85f, 1.25f)
     RelayHaptics.replace(pack.presentation.haptics.actions.mapNotNull { (action, pattern) ->
         val actionEnum = HapticAction.entries.firstOrNull { it.name == action }
         val patternEnum = HapticPattern.entries.firstOrNull { it.name == pattern }
@@ -297,12 +356,25 @@ fun applyThemePack(pack: ThemePack?) {
     }.toMap())
     RelayPresentation.libraryLayout = pack.presentation.libraryLayout
     RelayPresentation.playerLayout = pack.presentation.playerLayout
+    RelayPresentation.themeLayout = pack.playerLayout
     RelayPresentation.transportLayout = pack.presentation.transportLayout
     RelayPresentation.showIndexRail = pack.presentation.showIndexRail
     RelayPresentation.background = pack.presentation.background
     RelayPresentation.backgroundAsset = pack.presentation.backgroundAsset
     RelayPresentation.effects = pack.presentation.effects.toList()
     RelayPresentation.activePackId = pack.id
+}
+
+/** Puts the user's own choices on top of the theme that [applyThemePack] has just applied. */
+fun applyAppearance(appearance: Appearance) {
+    RelayPresentation.backgroundChoice = appearance.background
+    RelayPresentation.tintStrength = appearance.tintStrength
+    RelayPresentation.layoutChoice = appearance.playerLayout
+    RelayPresentation.lyricsSize = appearance.lyricsSize.sp
+    RelayPresentation.pictureName = appearance.picture
+    RelayPresentation.accentChoice = appearance.accent
+    RelayPresentation.reducedMotion = appearance.reducedMotion
+    RelayChrome.chosenTypeScale = appearance.textSizePercent?.let { it / 100f }
 }
 
 fun String.asThemeColor(fallback: Color): Color = runCatching {
@@ -313,6 +385,7 @@ fun String.asThemeColor(fallback: Color): Color = runCatching {
 fun RelayTheme(
     backgroundArtworkUri: String? = null,
     backgroundParallax: () -> Float = { 0f },
+    backgroundStrength: () -> Float = { TintPlace.LIBRARY.strength(RelayPresentation.tintStrength) },
     content: @Composable () -> Unit,
 ) {
     val effects = RelayPresentation.effects
@@ -320,8 +393,8 @@ fun RelayTheme(
         themeColorFilter(effects, RelayColors.Ink, RelayColors.Signal)
     }
     val blurStrength = effects.strength(ThemeEffectKind.BLUR)
-    Box(modifier = Modifier.fillMaxSize().background(RelayColors.Ink)) {
-        ThemeBackgroundLayer(backgroundArtworkUri, Modifier.matchParentSize(), backgroundParallax)
+    Box(modifier = Modifier.fillMaxSize()) {
+        RelayBackdrop(backgroundArtworkUri, backgroundStrength, Modifier.matchParentSize(), backgroundParallax)
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -331,42 +404,6 @@ fun RelayTheme(
             content()
         }
         ThemeEffectOverlay(effects, Modifier.matchParentSize())
-    }
-}
-
-@Composable
-private fun ThemeBackgroundLayer(artworkUri: String?, modifier: Modifier, parallax: () -> Float) {
-    // The ambient cover lags the swiping page. Scale gives the shifted layer an overflow margin.
-    val ambientLayer = Modifier.graphicsLayer {
-        translationX = parallax() * size.width * RelayParallax.AMBIENT
-        scaleX = 1.3f
-        scaleY = 1.3f
-    }
-    when (RelayPresentation.background) {
-        ThemeBackground.NONE -> Unit
-        ThemeBackground.ARTWORK_BLEED -> localThemeImage(artworkUri)?.let { model ->
-            AsyncImage(
-                model = model,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = modifier.then(ambientLayer).blur(36.dp).alpha(0.42f),
-            )
-            Box(modifier.background(RelayColors.Ink.copy(alpha = 0.58f)))
-        }
-        // Pack assets resolve through the host-owned store; a missing file falls back safely.
-        ThemeBackground.ASSET -> {
-            val model = RelayPresentation.assetResolver(RelayPresentation.activePackId, RelayPresentation.backgroundAsset)
-            if (model != null && localThemeImage(model) != null) {
-                AsyncImage(
-                    model = model,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = modifier.then(ambientLayer),
-                )
-            } else {
-                Box(modifier.background(RelayColors.Panel))
-            }
-        }
     }
 }
 

@@ -17,6 +17,7 @@
         android:theme="@style/Theme.Relay">
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>

@@ -27,6 +27,9 @@ import dev.relay.music.playback.ShuffleGrouping
 import dev.relay.music.playback.MissingShuffleValue
 import dev.relay.music.playback.ShuffleProfile
 import dev.relay.music.playback.MAX_CROSSFADE_MS
+import dev.relay.music.settings.Appearance
+import dev.relay.music.settings.decodeAppearance
+import dev.relay.music.settings.encodeAppearance
 import dev.relay.music.settings.RelaySettings
 import dev.relay.music.settings.RELAY_SETTINGS_SCHEMA_VERSION
 import dev.relay.music.settings.AudioQuality
@@ -231,6 +234,7 @@ data class MetadataOverrideEntity(
     val trackNumber: Int?,
     val discNumber: Int?,
     val musicBrainzReleaseId: String? = null,
+    val musicBrainzArtistId: String? = null,
 ) {
     fun asOverride() = MetadataOverride(
         title = title,
@@ -242,6 +246,7 @@ data class MetadataOverrideEntity(
         trackNumber = trackNumber,
         discNumber = discNumber,
         musicBrainzReleaseId = musicBrainzReleaseId,
+        musicBrainzArtistId = musicBrainzArtistId,
     )
 }
 
@@ -301,6 +306,8 @@ data class RelaySettingsEntity(
     val wallpaperPresetJson: String? = null,
     val showLockscreenMetadata: Boolean = false,
     val hapticIntensity: String = HapticIntensity.MEDIUM.name,
+    /** The user's own look on top of the theme; null until they change something. */
+    val appearanceJson: String? = null,
 ) {
     fun asSettings() = RelaySettings(
         schemaVersion = RELAY_SETTINGS_SCHEMA_VERSION,
@@ -338,6 +345,7 @@ data class RelaySettingsEntity(
         showLockscreenMetadata = showLockscreenMetadata,
         hapticIntensity = HapticIntensity.entries.firstOrNull { it.name == hapticIntensity } ?: HapticIntensity.MEDIUM,
         wallpaperPreset = wallpaperPresetJson?.let(::decodeWallpaperPreset)?.preset ?: legacyWallpaperPreset(),
+        appearance = appearanceJson?.let(::decodeAppearance) ?: Appearance(),
     )
 
     private fun legacyWallpaperPreset(): WallpaperPreset {
@@ -606,6 +614,15 @@ data class OfflineDownloadEntity(
     val downloadedAtEpochMs: Long,
     /** Display name for the downloads list; null for rows written before titles were stored. */
     val title: String? = null,
+    /** What the source says about the song, because many streams carry no tags of their own. */
+    val artist: String? = null,
+    val album: String? = null,
+    val albumArtist: String? = null,
+    val releaseDate: String? = null,
+    val durationMs: Long? = null,
+    /** Address of the cover saved on this phone, never the source's own address. */
+    val artworkUri: String? = null,
+    val artworkHue: Int? = null,
 )
 
 /** Sync conflicts are device-local notices. Dismissing one never changes either library value. */
@@ -789,6 +806,9 @@ interface UserLibraryDao {
     @Query("SELECT * FROM metadata_overrides")
     suspend fun metadataOverrides(): List<MetadataOverrideEntity>
 
+    @Query("SELECT * FROM metadata_overrides WHERE sourceId = :sourceId AND trackId = :trackId")
+    suspend fun metadataOverride(sourceId: String, trackId: String): MetadataOverrideEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveMetadataOverride(override: MetadataOverrideEntity)
 
@@ -824,6 +844,18 @@ interface UserLibraryDao {
 
     @Query("SELECT * FROM offline_downloads WHERE sourceId = :sourceId AND trackId = :trackId")
     suspend fun offlineDownload(sourceId: String, trackId: String): OfflineDownloadEntity?
+
+    @Query("SELECT * FROM offline_downloads")
+    suspend fun offlineDownloadList(): List<OfflineDownloadEntity>
+
+    /** Every saved cover address that something still shows. */
+    @Query(
+        "SELECT artworkUri FROM metadata_overrides WHERE artworkUri LIKE 'file:%' " +
+            "UNION SELECT artworkUri FROM playlist_entries WHERE artworkUri LIKE 'file:%' " +
+            "UNION SELECT artworkUri FROM queue_entries WHERE artworkUri LIKE 'file:%' " +
+            "UNION SELECT artworkUri FROM offline_downloads WHERE artworkUri LIKE 'file:%'",
+    )
+    suspend fun savedArtworkUris(): List<String>
 
     @Query("DELETE FROM offline_downloads WHERE sourceId = :sourceId AND trackId = :trackId")
     suspend fun deleteOfflineDownload(sourceId: String, trackId: String)
@@ -1049,6 +1081,7 @@ private fun mergeRestoredSettings(
             wallpaperVisualizer = current.wallpaperVisualizer,
             wallpaperSoundReactive = current.wallpaperSoundReactive,
             wallpaperPresetJson = current.wallpaperPresetJson,
+            appearanceJson = current.appearanceJson,
             showLockscreenMetadata = current.showLockscreenMetadata,
         )
     }
@@ -1074,6 +1107,7 @@ private fun mergeRestoredSettings(
             wallpaperVisualizer = incoming.wallpaperVisualizer,
             wallpaperSoundReactive = incoming.wallpaperSoundReactive,
             wallpaperPresetJson = incoming.wallpaperPresetJson,
+            appearanceJson = incoming.appearanceJson,
             showLockscreenMetadata = incoming.showLockscreenMetadata,
         )
     }
@@ -1094,10 +1128,11 @@ internal fun SyncConflictEntity.receivedEntityOrNull(): Any? {
         "METADATA" -> MetadataOverrideEntity(
             sourceId = json.requiredText("sourceId"), trackId = json.requiredText("trackId"),
             title = json.nullableText("title"), artist = json.nullableText("artist"), album = json.nullableText("album"),
-            albumArtist = json.nullableText("albumArtist"), artworkUri = json.nullableText("artworkUri"),
+            albumArtist = json.nullableText("albumArtist"), artworkUri = RelayArtwork.currentAddress(json.nullableText("artworkUri")),
             musicBrainzId = json.nullableText("musicBrainzId"), trackNumber = json.nullablePositiveInt("trackNumber"),
             discNumber = json.nullablePositiveInt("discNumber"),
             musicBrainzReleaseId = json.nullableText("musicBrainzReleaseId"),
+            musicBrainzArtistId = json.nullableText("musicBrainzArtistId"),
         )
         "CHART" -> AlbumChartSpecEntity(
             id = json.requiredText("id"), range = json.requiredText("range"), metric = json.requiredText("metric"),
@@ -1163,7 +1198,8 @@ internal fun UserLibraryBackup.validate() {
         validId(it.sourceId) && validId(it.trackId) && validText(it.title) && validText(it.artist) &&
             validText(it.album) && validText(it.albumArtist) && validText(it.artworkUri, 4_096) &&
             validText(it.musicBrainzId, 128) && (it.trackNumber == null || it.trackNumber in 1..999) &&
-            (it.discNumber == null || it.discNumber in 1..999) && validText(it.musicBrainzReleaseId, 128)
+            (it.discNumber == null || it.discNumber in 1..999) && validText(it.musicBrainzReleaseId, 128) &&
+            validText(it.musicBrainzArtistId, 128)
     }) { "Backup has an invalid metadata override." }
     profile?.let {
         require(it.id == 0 && it.displayName.trim().length in 1..64 && it.createdAtEpochMs >= 0) { "Backup profile is invalid." }
@@ -1231,6 +1267,7 @@ private fun RelaySettingsEntity.validateForRestore() {
         require(raw.length <= 64 * 1024) { "Backup wallpaper preset is too large." }
         require(decodeWallpaperPreset(raw).valid) { "Backup wallpaper preset is invalid." }
     }
+    require(appearanceJson == null || decodeAppearance(appearanceJson) != null) { "Backup appearance is invalid." }
 }
 
 private fun validateSourceSettings(raw: String) {
@@ -1268,7 +1305,7 @@ private const val MAX_SETTINGS_JSON_CHARS = 256 * 1024
         OfflineDownloadEntity::class,
         SyncConflictEntity::class,
     ],
-                    version = 35,
+    version = 36,
     exportSchema = false,
 )
 abstract class UserLibraryDatabase : RoomDatabase() {
@@ -1284,7 +1321,7 @@ object UserLibraryStore {
             context.applicationContext,
             UserLibraryDatabase::class.java,
             "user_library.db",
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35).build().also { database = it }
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36).build().also { database = it }
     }
 
     private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -1549,6 +1586,22 @@ object UserLibraryStore {
             connection.execSQL("ALTER TABLE relay_settings ADD COLUMN audioQuality TEXT NOT NULL DEFAULT 'HIGH'")
         }
     }
+
+    internal val MIGRATION_35_36 = object : Migration(35, 36) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            listOf("artist", "album", "albumArtist", "releaseDate", "artworkUri").forEach { column ->
+                connection.execSQL("ALTER TABLE offline_downloads ADD COLUMN $column TEXT")
+            }
+            connection.execSQL("ALTER TABLE offline_downloads ADD COLUMN durationMs INTEGER")
+            connection.execSQL("ALTER TABLE offline_downloads ADD COLUMN artworkHue INTEGER")
+            connection.execSQL("ALTER TABLE metadata_overrides ADD COLUMN musicBrainzArtistId TEXT")
+            connection.execSQL("ALTER TABLE relay_settings ADD COLUMN appearanceJson TEXT")
+            // Covers moved out of the cache folder, so addresses saved before this must follow.
+            listOf("metadata_overrides", "playlist_entries", "queue_entries").forEach { table ->
+                connection.execSQL(RelayArtwork.currentAddressSql(table))
+            }
+        }
+    }
 }
 
 class RoomSettingsStore(private val dao: UserLibraryDao) : SettingsStore {
@@ -1604,6 +1657,7 @@ class RoomSettingsStore(private val dao: UserLibraryDao) : SettingsStore {
                 wallpaperVisualizer = settings.wallpaperPreset.visualizer.name,
                 wallpaperSoundReactive = settings.wallpaperPreset.soundReactive,
                 wallpaperPresetJson = wallpaperPresetJson,
+                appearanceJson = encodeAppearance(settings.appearance),
             ),
         )
         _settings.value = settings.copy(themePacks = dev.relay.music.extension.mergedThemePacks(settings.themePacks))

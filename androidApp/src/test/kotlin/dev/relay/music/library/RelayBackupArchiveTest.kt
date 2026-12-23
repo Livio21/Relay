@@ -5,6 +5,11 @@ import dev.relay.music.extension.ExtensionCatalogEntry
 import dev.relay.music.extension.ExtensionKind
 import dev.relay.music.extension.ExtensionPermission
 import dev.relay.music.extension.asInstalled
+import dev.relay.music.settings.AccentChoice
+import dev.relay.music.settings.Appearance
+import dev.relay.music.settings.BackgroundChoice
+import dev.relay.music.settings.PlayerLayoutChoice
+import dev.relay.music.settings.encodeAppearance
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
@@ -46,6 +51,42 @@ class RelayBackupArchiveTest {
         assertEquals("LOW", contents.backup.settings?.audioQuality)
         assertFailsWith<IllegalArgumentException> {
             emptyBackup(settings = RelaySettingsEntity(audioQuality = "ULTRA")).validate()
+        }
+    }
+
+    @Test
+    fun yourAppearanceAndArtistIdsSurviveABackup() {
+        val appearance = Appearance(
+            background = BackgroundChoice.STILL,
+            accent = AccentChoice.COVER,
+            playerLayout = PlayerLayoutChoice.WHEEL,
+            textSizePercent = 110,
+        )
+        val edit = MetadataOverrideEntity(
+            sourceId = "local",
+            trackId = "1",
+            title = "Halo",
+            artist = null,
+            album = null,
+            albumArtist = null,
+            musicBrainzId = null,
+            trackNumber = null,
+            discNumber = null,
+            artworkUri = "file:/data/user/0/dev.relay.music/cache/relay-artwork/a",
+            musicBrainzArtistId = "859d0860-d480-4efd-970c-c05d5f1776b8",
+        )
+        val backup = emptyBackup(
+            metadataOverrides = listOf(edit),
+            settings = RelaySettingsEntity(appearanceJson = encodeAppearance(appearance)),
+        )
+
+        val restored = RelayBackupArchive.inspect(ByteArrayInputStream(write(backup))).backup
+
+        assertEquals(appearance, restored.settings?.asSettings()?.appearance)
+        assertEquals(edit.musicBrainzArtistId, restored.metadataOverrides.single().musicBrainzArtistId)
+        assertTrue("/no_backup/relay-artwork/a" in restored.metadataOverrides.single().artworkUri.orEmpty())
+        assertFailsWith<IllegalArgumentException> {
+            emptyBackup(settings = RelaySettingsEntity(appearanceJson = "[]")).validate()
         }
     }
 

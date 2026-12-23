@@ -1,13 +1,16 @@
 package dev.relay.music.extension
 
 import dev.relay.music.haptics.HapticAction
+import dev.relay.music.player.StandardLayout
 import org.json.JSONObject
 
 /** Parses an untrusted Theme Pack JSON document into the validated data-only model. */
 object ThemePackReader {
+    private const val FIRST_SCHEMA_WITH_LAYOUTS = 3
+
     fun parse(json: String): Result<ThemePack> = runCatching {
         require(json.toByteArray(Charsets.UTF_8).size <= THEME_PACK_MAX_BYTES) { "Theme pack file is too large." }
-        val root = JSONObject(json).requireOnly("schemaVersion", "id", "version", "name", "colors", "presentation")
+        val root = JSONObject(json).requireOnly("schemaVersion", "id", "version", "name", "colors", "presentation", "layouts")
         val colors = root.getJSONObject("colors").requireOnly("ink", "panel", "line", "paper", "muted", "signal", "danger")
         val presentation = root.optJSONObject("presentation")
         val pack = ThemePack(
@@ -76,6 +79,9 @@ object ThemePackReader {
                     } ?: ThemeHapticsMapping(),
                 )
             } ?: ThemePresentation(),
+            playerLayout = root.opt("layouts")
+                ?.takeIf { root.optInt("schemaVersion", 1) >= FIRST_SCHEMA_WITH_LAYOUTS }
+                ?.let { decodeThemeLayouts(it.toString()) } ?: StandardLayout,
         )
         pack.validate()?.let { error(it) }
         pack
@@ -131,6 +137,7 @@ object ThemePackReader {
                 .put("showIndexRail", pack.presentation.showIndexRail)
                 .put("haptics", JSONObject(pack.presentation.haptics.actions)),
         )
+        .apply { if (pack.schemaVersion >= FIRST_SCHEMA_WITH_LAYOUTS) put("layouts", JSONObject(encodeThemeLayouts(pack.playerLayout))) }
         .toString()
 
     private inline fun <reified T : Enum<T>> String.asEnum(): T =

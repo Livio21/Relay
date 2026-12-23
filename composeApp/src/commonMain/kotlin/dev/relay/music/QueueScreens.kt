@@ -1,10 +1,8 @@
 package dev.relay.music
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,101 +35,102 @@ internal fun QueueScreen(
 ) {
     var editing by remember { mutableStateOf(false) }
     val queue = playbackState.queue
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-    ) {
-        BasicText("queue", style = RelayType.HeroTitle)
-        BasicText(
-            text = when {
-                queue.isEmpty() -> "NOTHING QUEUED"
-                playbackState.currentIndex in queue.indices ->
-                    "${queue.size} TRACKS · PLAYING ${playbackState.currentIndex + 1}"
-                else -> "${queue.size} TRACKS"
-            },
-            style = RelayType.Kicker.copy(color = RelayColors.Muted),
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TransportAction(
-                label = repeatLabel(playbackState.repeatMode),
-                description = "Change repeat mode; current setting ${repeatDescription(playbackState.repeatMode)}",
-                enabled = queue.isNotEmpty(),
-                onClick = { onRepeatModeChange(playbackState.repeatMode.next()) },
-                modifier = Modifier.weight(1f),
-            )
-            TransportAction(
-                label = "SHUFFLE ${if (playbackState.shuffleEnabled) "ON" else "OFF"}",
-                description = "Turn playback shuffle ${if (playbackState.shuffleEnabled) "off" else "on"}",
-                enabled = queue.size > 1,
-                onClick = { onShuffleEnabledChange(!playbackState.shuffleEnabled) },
-                modifier = Modifier.weight(1f),
-            )
-            TransportAction(
-                label = "MODE: $shuffleProfileName",
-                description = "Choose how Relay reshuffles the queue",
-                enabled = true,
-                onClick = onOpenShuffleSettings,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TransportAction(
-                label = "RESHUFFLE",
-                description = "Apply the selected shuffle profile to this queue",
-                enabled = queue.size > 1,
-                onClick = onReshuffle,
-                modifier = Modifier.weight(1f),
-            )
-            TransportAction(
-                label = if (editing) "DONE" else "EDIT",
-                description = if (editing) "Finish editing the queue" else "Reorder or remove queued tracks",
-                enabled = queue.isNotEmpty(),
-                onClick = { editing = !editing },
-                modifier = Modifier.weight(1f),
-            )
-            TransportAction(
-                label = "CLEAR",
-                description = "Clear the queue and stop playback",
-                enabled = queue.isNotEmpty(),
-                onClick = { editing = false; onClear() },
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (queue.isEmpty()) {
+    HeaderAndList(
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        header = {
+            PageTitle("queue")
             BasicText(
-                "Play a track, or use PLAY NEXT and QUEUE from any track's options.",
-                style = RelayType.Metadata,
-                modifier = Modifier.padding(top = 16.dp),
+                text = when {
+                    queue.isEmpty() -> "NOTHING QUEUED"
+                    playbackState.currentIndex in queue.indices ->
+                        "${queue.size} TRACKS · PLAYING ${playbackState.currentIndex + 1}"
+                    else -> "${queue.size} TRACKS"
+                },
+                style = RelayType.Kicker.copy(color = RelayColors.Muted),
+                modifier = Modifier.padding(top = 6.dp),
             )
-        }
-        // Lazy with stable keys: long queues reuse rows instead of composing them all.
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(bottom = 16.dp),
-        ) {
-            itemsIndexed(queue, key = { index, track -> "$index-${track.sourceId}-${track.id}" }) { index, track ->
-                TrackOrderRow(
-                    index = index,
-                    track = track,
-                    active = index == playbackState.currentIndex,
-                    editing = editing,
-                    isFirst = index == 0,
-                    isLast = index == queue.lastIndex,
-                    onPlay = { onPlayIndex(index) },
-                    onRemove = { onRemoveIndex(index) },
-                    onMove = { delta -> onMoveIndex(index, delta) },
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TransportAction(
+                    label = repeatLabel(playbackState.repeatMode),
+                    description = "Change repeat mode; current setting ${repeatDescription(playbackState.repeatMode)}",
+                    enabled = queue.isNotEmpty(),
+                    onClick = { onRepeatModeChange(playbackState.repeatMode.next()) },
+                    modifier = Modifier.weight(1f),
+                )
+                TransportAction(
+                    label = "SHUFFLE ${if (playbackState.shuffleEnabled) "ON" else "OFF"}",
+                    description = "Turn playback shuffle ${if (playbackState.shuffleEnabled) "off" else "on"}",
+                    enabled = queue.size > 1,
+                    onClick = { onShuffleEnabledChange(!playbackState.shuffleEnabled) },
+                    modifier = Modifier.weight(1f),
+                )
+                TransportAction(
+                    label = "MODE: $shuffleProfileName",
+                    description = "Choose how Relay reshuffles the queue",
+                    enabled = true,
+                    onClick = onOpenShuffleSettings,
+                    modifier = Modifier.weight(1f),
                 )
             }
-        }
-    }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TransportAction(
+                    label = "RESHUFFLE",
+                    description = "Apply the selected shuffle profile to this queue",
+                    enabled = queue.size > 1,
+                    onClick = onReshuffle,
+                    modifier = Modifier.weight(1f),
+                )
+                TransportAction(
+                    label = if (editing) "DONE" else "EDIT",
+                    description = if (editing) "Finish editing the queue" else "Reorder or remove queued tracks",
+                    enabled = queue.isNotEmpty(),
+                    onClick = { editing = !editing },
+                    modifier = Modifier.weight(1f),
+                )
+                TransportAction(
+                    label = "CLEAR",
+                    description = "Clear the queue and stop playback",
+                    enabled = queue.isNotEmpty(),
+                    onClick = { editing = false; onClear() },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (queue.isEmpty()) {
+                BasicText(
+                    "Play a track, or use PLAY NEXT and QUEUE from any track's options.",
+                    style = RelayType.Metadata,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
+        },
+        list = {
+            // Lazy with stable keys: long queues reuse rows instead of composing them all.
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(start = if (LocalLandscape.current) 12.dp else 0.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                itemsIndexed(queue, key = { index, track -> "$index-${track.sourceId}-${track.id}" }) { index, track ->
+                    TrackOrderRow(
+                        index = index,
+                        track = track,
+                        active = index == playbackState.currentIndex,
+                        editing = editing,
+                        isFirst = index == 0,
+                        isLast = index == queue.lastIndex,
+                        onPlay = { onPlayIndex(index) },
+                        onRemove = { onRemoveIndex(index) },
+                        onMove = { delta -> onMoveIndex(index, delta) },
+                    )
+                }
+            }
+        },
+    )
 }
 
 internal fun RepeatMode.next(): RepeatMode = when (this) {

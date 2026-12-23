@@ -10,6 +10,9 @@ enum class HapticAction {
     QUEUE_REORDER,
     FAVORITE,
     TAB_CHANGE,
+    WHEEL_TICK,
+    KEY_DOWN,
+    KEY_UP,
 }
 
 /**
@@ -24,9 +27,9 @@ enum class HapticIntensity { OFF, SUBTLE, MEDIUM, STRONG }
 data class ResolvedHaptic(val pattern: HapticPattern, val amplitude: Int)
 
 fun HapticAction.defaultPattern(): HapticPattern = when (this) {
-    HapticAction.TRANSPORT_PRESS, HapticAction.SELECT_TRACK -> HapticPattern.CLICK
-    HapticAction.SEEK_TICK, HapticAction.TAB_CHANGE -> HapticPattern.TICK
-    HapticAction.QUEUE_REORDER -> HapticPattern.SOFT
+    HapticAction.TRANSPORT_PRESS, HapticAction.SELECT_TRACK, HapticAction.KEY_DOWN -> HapticPattern.CLICK
+    HapticAction.SEEK_TICK, HapticAction.TAB_CHANGE, HapticAction.WHEEL_TICK -> HapticPattern.TICK
+    HapticAction.QUEUE_REORDER, HapticAction.KEY_UP -> HapticPattern.SOFT
     HapticAction.FAVORITE -> HapticPattern.DOUBLE_CLICK
 }
 

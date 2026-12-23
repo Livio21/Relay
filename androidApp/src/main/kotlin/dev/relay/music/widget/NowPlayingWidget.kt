@@ -45,6 +45,7 @@ import androidx.glance.unit.ColorProvider
 import dev.relay.music.MainActivity
 import dev.relay.music.formatDuration
 import dev.relay.music.library.LocalArtworkCache
+import dev.relay.music.library.RelayArtwork
 import dev.relay.music.library.RoomNowPlayingSnapshotStore
 import dev.relay.music.library.UserLibraryStore
 import dev.relay.music.playback.NowPlayingSnapshot
@@ -195,7 +196,7 @@ internal fun widgetSizeClass(widthDp: Float, heightDp: Float): WidgetSizeClass =
 }
 
 private fun decodeWidgetArtwork(context: Context, artworkCacheKey: String?): Bitmap? {
-    val file = LocalArtworkCache(java.io.File(context.cacheDir, "relay-artwork")).resolve(artworkCacheKey) ?: return null
+    val file = LocalArtworkCache(RelayArtwork.directory(context)).resolve(artworkCacheKey) ?: return null
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

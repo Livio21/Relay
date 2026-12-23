@@ -7,160 +7,90 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RelayDestinationTest {
+    private val library = RelayDestination(LIBRARY_VIEW)
+    private val album = RelayDestination(LIBRARY_VIEW, albumKey = "artist\u0000album")
+
     @Test
-    fun plainPagesAreNotSubScreens() {
-        assertFalse(RelayDestination(LIBRARY_VIEW).hasSubState)
-        assertFalse(RelayDestination(PLAYLISTS_VIEW).hasSubState)
-        // A playlist selected while another page is showing is leftover state, not a sub-screen.
-        assertFalse(RelayDestination(LIBRARY_VIEW, selectedPlaylistId = 5).hasSubState)
+    fun aSectionRootIsNotAPage() {
+        assertFalse(library.pageOpen)
+        assertFalse(RelayDestination(NOW_PLAYING_VIEW).pageOpen)
+        // A playlist id only counts in its own section.
+        assertFalse(RelayDestination(LIBRARY_VIEW, selectedPlaylistId = 5).pageOpen)
+        assertFalse(RelayDestination(NOW_PLAYING_VIEW, playerOptionsOpen = true).pageOpen)
     }
 
     @Test
-    fun pagesHaveTheirOwnBackArrowWhileDisclosuresAndSheetsDoNot() {
-        assertTrue(RelayDestination(PLAYLISTS_VIEW, selectedPlaylistId = 5).pageOpen)
-        assertTrue(RelayDestination(NOW_PLAYING_VIEW, queueOpen = true).pageOpen)
-        assertTrue(RelayDestination(EXTENSIONS_VIEW, extensionsSubmenu = ExtensionsSubmenu.SOURCE_SEARCH).pageOpen)
-        assertTrue(
-            RelayDestination(
-                EXTENSIONS_VIEW,
-                extensionsSubmenu = ExtensionsSubmenu.BROWSE_REPOSITORY,
-                browsedRepositoryId = "repo",
-            ).pageOpen,
-        )
-        assertTrue(RelayDestination(LIBRARY_VIEW, albumKey = "artist\u0000album").pageOpen)
-        assertTrue(RelayDestination(LIBRARY_VIEW, artistKey = "artist").pageOpen)
-        assertTrue(RelayDestination(NOW_PLAYING_VIEW, lyricsEditorOpen = true).pageOpen)
-
-        // Settings categories are inline disclosures, not pages: the hub keeps its section type.
-        val disclosure = RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK)
-        assertFalse(disclosure.pageOpen)
-        assertTrue(disclosure.hasTransientLayer)
-        assertTrue(disclosure.hasSubState)
-
-        val sheet = RelayDestination(NOW_PLAYING_VIEW, playerSheet = PlayerSheet.LYRICS)
-        assertFalse(sheet.pageOpen)
-        assertTrue(sheet.hasTransientLayer)
-        assertTrue(sheet.hasSubState)
+    fun everythingBelowASectionIsAPage() {
+        listOf(
+            RelayDestination(PLAYLISTS_VIEW, selectedPlaylistId = 5),
+            RelayDestination(NOW_PLAYING_VIEW, queueOpen = true),
+            RelayDestination(NOW_PLAYING_VIEW, lyricsOpen = true),
+            RelayDestination(NOW_PLAYING_VIEW, lyricsEditorOpen = true),
+            RelayDestination(EXTENSIONS_VIEW, extensionsSubmenu = ExtensionsSubmenu.REPOSITORIES),
+            RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK),
+            RelayDestination(LIBRARY_VIEW, artistKey = "artist"),
+            album,
+            library.copy(playerFrom = PlayerEntry.SMALL_PLAYER),
+        ).forEach { assertTrue(it.pageOpen, it.name) }
     }
 
     @Test
-    fun movingToAPageClosesEverySubScreenIncludingAnOpenPlaylist() {
-        val deep = RelayDestination(
-            view = PLAYLISTS_VIEW,
-            selectedPlaylistId = 5,
-            settingsSubmenu = SettingsSubmenu.PLAYBACK,
-            extensionsSubmenu = ExtensionsSubmenu.BROWSE_REPOSITORY,
-            browsedRepositoryId = "org.relay.repo",
-            browsedExtensionId = "org.relay.extensions.fma",
-            queueOpen = true,
-            playerSheet = PlayerSheet.OPTIONS,
-            lyricsEditorOpen = true,
-            albumKey = "artist\u0000album",
-            artistKey = "artist",
-        )
-
-        val moved = deep.forView(LIBRARY_VIEW)
-
-        assertEquals(RelayDestination(LIBRARY_VIEW), moved)
-        assertFalse(moved.hasSubState)
-    }
-
-    @Test
-    fun pivotSwitchReplacesAndPagePushPops() {
-        var navigation = RelayNavigationState()
-
-        navigation = navigation.replace(RelayDestination(LIBRARY_VIEW))
-        assertEquals(RelayDestination(LIBRARY_VIEW), navigation.destination)
-        assertTrue(navigation.backStack.isEmpty())
-        assertFalse(navigation.canGoBack)
-
-        val album = RelayDestination(LIBRARY_VIEW, albumKey = "artist\u0000album")
-        navigation = navigation.pushPage(album)
-        assertEquals(album, navigation.destination)
-        assertEquals(listOf(RelayDestination(LIBRARY_VIEW)), navigation.backStack)
-        assertTrue(navigation.canGoBack)
-
+    fun pagesGoOnTopAndBackLeavesOneAtATime() {
+        var navigation = RelayNavigationState(library).open(album)
+        navigation = navigation.open(album.copy(playerFrom = PlayerEntry.SONG))
+        navigation = navigation.open(navigation.destination.copy(lyricsOpen = true))
+        assertEquals(4, navigation.pages.size)
+        assertEquals(library, navigation.root)
         navigation = navigation.back()!!
-        assertEquals(RelayDestination(LIBRARY_VIEW), navigation.destination)
-        assertFalse(navigation.canGoBack)
-
-        // Changing section is lateral: the page stack is dropped rather than walked back through.
-        navigation = navigation.pushPage(album)
-        navigation = navigation.replace(RelayDestination(SETTINGS_VIEW))
-        assertTrue(navigation.backStack.isEmpty())
+        assertTrue(navigation.destination.showsPlayer)
+        navigation = navigation.back()!!
+        assertEquals(album, navigation.destination)
+        navigation = navigation.back()!!
+        assertEquals(RelayNavigationState(library), navigation)
         assertNull(navigation.back())
     }
 
     @Test
-    fun updateDoesNotAddHistoryAndSheetsOwnBack() {
-        var navigation = RelayNavigationState(destination = RelayDestination(SETTINGS_VIEW))
-        navigation = navigation.update(
-            navigation.destination.copy(settingsSubmenu = SettingsSubmenu.PLAYBACK),
-        )
-        assertTrue(navigation.backStack.isEmpty())
-        assertTrue(navigation.canGoBack)
+    fun anotherSectionStartsFromItsRoot() {
+        val navigation = RelayNavigationState(library).open(album).open(RelayDestination(SETTINGS_VIEW))
+        assertEquals(listOf(RelayDestination(SETTINGS_VIEW)), navigation.pages)
+        assertFalse(navigation.canGoBack)
+    }
 
-        var sheet = RelayNavigationState(
-            destination = RelayDestination(NOW_PLAYING_VIEW, playerSheet = PlayerSheet.OPTIONS),
-        )
+    @Test
+    fun aPageThatIsAlreadyOpenIsReturnedTo() {
+        val playing = library.copy(playerFrom = PlayerEntry.SMALL_PLAYER)
+        val queue = RelayNavigationState(library).open(playing).open(playing.copy(queueOpen = true))
+        assertEquals(listOf(library, playing), queue.open(playing).pages)
+        // The now playing section and an opened now playing page are the same screen.
+        val fromSection = RelayNavigationState().open(RelayDestination(NOW_PLAYING_VIEW, queueOpen = true))
+        assertEquals(1, fromSection.open(RelayDestination(NOW_PLAYING_VIEW, playerFrom = PlayerEntry.SMALL_PLAYER)).pages.size)
+    }
+
+    @Test
+    fun theOptionsSheetClosesBeforeItsPage() {
+        val playing = RelayDestination(NOW_PLAYING_VIEW)
+        val sheet = RelayNavigationState(playing).open(playing.copy(playerOptionsOpen = true))
+        assertEquals(1, sheet.pages.size)
         assertTrue(sheet.canGoBack)
-        sheet = sheet.update(sheet.destination.copy(playerSheet = PlayerSheet.LYRICS))
-        assertEquals(PlayerSheet.LYRICS, sheet.destination.playerSheet)
-        sheet = sheet.update(sheet.destination.copy(playerSheet = null))
-        assertFalse(sheet.canGoBack)
+        assertEquals(playing, sheet.back()!!.destination)
+        // Opening a page from the sheet closes the sheet underneath it.
+        val queue = sheet.open(sheet.destination.copy(queueOpen = true))
+        assertEquals(listOf(playing, playing.copy(queueOpen = true)), queue.pages)
     }
 
     @Test
-    fun pushingAPageFromASheetDoesNotReopenTheSheetOnBack() {
-        val withSheet = RelayDestination(NOW_PLAYING_VIEW, playerSheet = PlayerSheet.OPTIONS)
-        val queuePage = RelayDestination(NOW_PLAYING_VIEW, queueOpen = true)
-
-        val pushed = RelayNavigationState(destination = withSheet).pushPage(queuePage)
-
-        assertEquals(queuePage, pushed.destination)
-        assertEquals(RelayDestination(NOW_PLAYING_VIEW), pushed.backStack.last())
-        assertEquals(RelayDestination(NOW_PLAYING_VIEW), pushed.back()!!.destination)
+    fun aDestinationDeepInTheAppStillHasItsSectionBelow() {
+        val settings = RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK)
+        assertEquals(RelayDestination(SETTINGS_VIEW), RelayNavigationState(settings).back()!!.destination)
     }
 
     @Test
-    fun backClosesSheetThenDisclosureThenLeavesTheRoot() {
-        val sheet = RelayDestination(NOW_PLAYING_VIEW, playerSheet = PlayerSheet.LYRICS)
-        val closedSheet = RelayNavigationState(destination = sheet).backOneLayer()!!
-        assertEquals(RelayDestination(NOW_PLAYING_VIEW), closedSheet.destination)
-        assertNull(closedSheet.backOneLayer())
-
-        val disclosure = RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK)
-        val closedDisclosure = RelayNavigationState(destination = disclosure).backOneLayer()!!
-        assertEquals(RelayDestination(SETTINGS_VIEW), closedDisclosure.destination)
-        assertNull(closedDisclosure.backOneLayer())
-    }
-
-    @Test
-    fun aPushedPageOwnsBackBeforeADisclosureUnderneathIt() {
-        val settings = RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.WALLPAPER)
-        val editor = settings.copy(wallpaperEditorOpen = true)
-        val navigation = RelayNavigationState(destination = settings).pushPage(editor)
-
-        val afterBack = navigation.backOneLayer()!!
-        assertEquals(settings, afterBack.destination)
-        assertEquals(RelayDestination(SETTINGS_VIEW), afterBack.backOneLayer()?.destination)
-    }
-
-    @Test
-    fun sectionRootsNeverOfferBackHistory() {
-        assertFalse(RelayNavigationState().canGoBack)
-        assertFalse(RelayNavigationState(destination = RelayDestination(LIBRARY_VIEW)).canGoBack)
-        assertFalse(RelayNavigationState(destination = RelayDestination(SETTINGS_VIEW)).canGoBack)
-    }
-
-    @Test
-    fun historyIsBounded() {
-        var navigation = RelayNavigationState(destination = RelayDestination(LIBRARY_VIEW))
-        repeat(100) { index ->
-            navigation = navigation.pushPage(
-                RelayDestination(LIBRARY_VIEW, albumKey = "album-$index"),
-            )
-        }
-        assertEquals(64, navigation.backStack.size)
+    fun theStackIsBoundedAndKeepsItsRoot() {
+        var navigation = RelayNavigationState(library)
+        repeat(200) { navigation = navigation.open(RelayDestination(LIBRARY_VIEW, albumKey = "album-$it")) }
+        assertEquals(65, navigation.pages.size)
+        assertEquals(library, navigation.root)
+        assertEquals("album-198", navigation.back()!!.destination.albumKey)
     }
 }

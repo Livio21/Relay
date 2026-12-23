@@ -26,6 +26,7 @@ data class MetadataOverride(
     val trackNumber: Int? = null,
     val discNumber: Int? = null,
     val musicBrainzReleaseId: String? = null,
+    val musicBrainzArtistId: String? = null,
 )
 
 data class MetadataCandidate(
@@ -39,6 +40,8 @@ data class MetadataCandidate(
     val trackNumber: Int? = null,
     val discNumber: Int? = null,
     val durationMs: Long? = null,
+    /** The first credited artist, whose picture the playing screen shows. */
+    val artistId: String? = null,
 )
 
 /** Metadata supplied by a trusted source separately from the embedded/source [Track] snapshot. */
@@ -55,6 +58,7 @@ data class TrackMetadataLayer(
     val discNumber: Int? = null,
     val musicBrainzId: String? = null,
     val musicBrainzReleaseId: String? = null,
+    val musicBrainzArtistId: String? = null,
 )
 
 data class DisplayTrackMetadata(
@@ -112,6 +116,11 @@ fun Track.resolveEffectiveMetadata(
             trustedSource?.musicBrainzReleaseId,
             musicBrainzReleaseId,
         ),
+        musicBrainzArtistId = firstText(
+            userOverride?.musicBrainzArtistId,
+            trustedSource?.musicBrainzArtistId,
+            musicBrainzArtistId,
+        ),
     )
     return EffectiveTrackMetadata(
         track = resolved,
@@ -125,6 +134,28 @@ fun Track.resolveEffectiveMetadata(
 
 fun Track.withMetadataOverride(override: MetadataOverride?): Track =
     resolveEffectiveMetadata(userOverride = override).track
+
+/**
+ * The edits to save when [match] is trusted to fill this song's gaps. Whatever is already saved
+ * or already shown stays as it is.
+ */
+fun Track.gapsFilledFrom(match: MetadataCandidate, saved: MetadataOverride?): MetadataOverride {
+    val edits = saved ?: MetadataOverride()
+    fun fill(edit: String?, shown: String?, found: String?) =
+        edit.presentText() ?: found.takeUnless { shown.isMeaningfulMetadata() }
+    return edits.copy(
+        title = fill(edits.title, title, match.title),
+        artist = fill(edits.artist, artist, match.artist),
+        album = fill(edits.album, album, match.album),
+        albumArtist = fill(edits.albumArtist, albumArtist, match.albumArtist),
+        artworkUri = fill(edits.artworkUri, artworkUri, match.artworkUri),
+        trackNumber = edits.trackNumber ?: match.trackNumber.takeIf { trackNumber == null },
+        discNumber = edits.discNumber ?: match.discNumber.takeIf { discNumber == null },
+        musicBrainzId = fill(edits.musicBrainzId, musicBrainzId, match.recordingId),
+        musicBrainzReleaseId = fill(edits.musicBrainzReleaseId, musicBrainzReleaseId, match.releaseId),
+        musicBrainzArtistId = fill(edits.musicBrainzArtistId, musicBrainzArtistId, match.artistId),
+    )
+}
 
 fun EffectiveTrackMetadata.metadataIssues(
     signals: MetadataHealthSignals = MetadataHealthSignals(),

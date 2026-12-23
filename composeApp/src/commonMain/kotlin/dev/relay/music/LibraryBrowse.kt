@@ -1,5 +1,6 @@
 package dev.relay.music
 
+import dev.relay.music.model.artistPictureKey
 import dev.relay.music.model.Track
 
 /**
@@ -33,6 +34,12 @@ data class ArtistGroup(
     val artworkUri: String?
         get() = albums.firstNotNullOfOrNull { it.artworkUri }
             ?: tracks.firstNotNullOfOrNull { it.artworkUri }
+}
+
+/** What this artist's picture is looked up by. Songs that also credit someone else are passed over. */
+fun ArtistGroup.pictureKey(): String? {
+    val own = tracks.filter { it.artist?.trim().equals(name, ignoreCase = true) }
+    return (own.firstOrNull { it.musicBrainzArtistId != null } ?: own.firstOrNull { it.musicBrainzId != null })?.artistPictureKey()
 }
 
 fun albumGroups(tracks: List<Track>): List<AlbumGroup> {

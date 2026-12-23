@@ -1,5 +1,6 @@
 package dev.relay.music
 
+import dev.relay.music.settings.LibraryDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -170,7 +171,7 @@ private fun TrackGridCard(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(4.dp).background(RelayColors.Signal),
             )
         }
-        RelayMarqueeText(
+        MovingName(
             text = effective.display.title,
             style = RelayType.Track,
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp),
@@ -248,7 +249,7 @@ internal fun TrackRow(
                 .weight(1f)
                 .padding(horizontal = 12.dp, vertical = 12.dp),
         ) {
-            RelayMarqueeText(
+            MovingName(
                 text = title.asThemedTitle(),
                 style = RelayType.Track,
             )
@@ -374,9 +375,10 @@ internal fun LibraryToolbar(
     onDensityChange: (LibraryDensity) -> Unit,
     showSort: Boolean,
     showDensity: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {

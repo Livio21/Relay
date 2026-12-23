@@ -250,7 +250,7 @@ object RelayBackupArchive {
                 .put("releaseDate", it.releaseDate).put("hue", it.artworkHue)
         }))
         .put("queueState", queueState?.let { JSONObject().put("i", it.currentIndex).put("p", it.positionMs) })
-        .put("metadata", JSONArray(metadataOverrides.map { JSONObject().put("s", it.sourceId).put("t", it.trackId).put("title", it.title).put("artist", it.artist).put("album", it.album).put("albumArtist", it.albumArtist).put("artworkUri", it.artworkUri).put("musicBrainzId", it.musicBrainzId).put("trackNumber", it.trackNumber).put("discNumber", it.discNumber).put("musicBrainzReleaseId", it.musicBrainzReleaseId) }))
+        .put("metadata", JSONArray(metadataOverrides.map { JSONObject().put("s", it.sourceId).put("t", it.trackId).put("title", it.title).put("artist", it.artist).put("album", it.album).put("albumArtist", it.albumArtist).put("artworkUri", it.artworkUri).put("musicBrainzId", it.musicBrainzId).put("trackNumber", it.trackNumber).put("discNumber", it.discNumber).put("musicBrainzReleaseId", it.musicBrainzReleaseId).put("musicBrainzArtistId", it.musicBrainzArtistId) }))
         .put("settings", settings?.let {
             JSONObject().put("v", it.schemaVersion).put("r", it.resumeQueue).put("speed", it.playbackSpeed)
                 .put("fadeIn", it.fadeInMs).put("fadeOut", it.fadeOutMs).put("crossfade", it.crossfadeMs)
@@ -270,6 +270,7 @@ object RelayBackupArchive {
                 .put("wallpaperEffect", it.wallpaperEffect).put("wallpaperEffectStrength", it.wallpaperEffectStrength)
                 .put("wallpaperVisualizer", it.wallpaperVisualizer).put("wallpaperSoundReactive", it.wallpaperSoundReactive)
                 .put("wallpaperPreset", it.wallpaperPresetJson)
+                .put("appearance", it.appearanceJson)
                 .put("x", JSONArray(it.trustedRepositories().map { repository ->
                     JSONObject().put("id", repository.id).put("name", repository.name).put("url", repository.indexUrl).put("key", repository.signingPublicKey).put("algorithm", repository.signingAlgorithm)
                 }))
@@ -311,14 +312,14 @@ object RelayBackupArchive {
                 PlaylistEntryEntity(
                     it.getLong("p"), it.getInt("o"), it.getString("s"), it.getString("t"),
                     it.nullable("title"), it.nullable("artist"), it.nullable("album"),
-                    it.nullableLong("d"), it.nullable("art"),
+                    it.nullableLong("d"), RelayArtwork.currentAddress(it.nullable("art")),
                 )
             },
             queueEntries = array("queue").map {
                 QueueEntryEntity(
                     it.getInt("o"), it.getString("s"), it.getString("t"),
                     it.nullable("title"), it.nullable("artist"), it.nullable("album"),
-                    it.nullableLong("d"), it.nullable("art"), it.nullable("albumArtist"),
+                    it.nullableLong("d"), RelayArtwork.currentAddress(it.nullable("art")), it.nullable("albumArtist"),
                     it.nullable("releaseDate"), if (it.isNull("hue")) null else it.optInt("hue", -1).takeIf { hue -> hue in 0..359 },
                 )
             },
@@ -326,9 +327,9 @@ object RelayBackupArchive {
             metadataOverrides = array("metadata").map {
                 MetadataOverrideEntity(
                     it.getString("s"), it.getString("t"), it.nullable("title"), it.nullable("artist"),
-                    it.nullable("album"), it.nullable("albumArtist"), it.nullable("artworkUri"),
+                    it.nullable("album"), it.nullable("albumArtist"), RelayArtwork.currentAddress(it.nullable("artworkUri")),
                     it.nullable("musicBrainzId"), it.nullableInt("trackNumber"), it.nullableInt("discNumber"),
-                    it.nullable("musicBrainzReleaseId"),
+                    it.nullable("musicBrainzReleaseId"), it.nullable("musicBrainzArtistId"),
                 )
             },
             settings = optJSONObject("settings")?.let {
@@ -363,6 +364,7 @@ object RelayBackupArchive {
                     wallpaperVisualizer = it.optString("wallpaperVisualizer", "OFF"),
                     wallpaperSoundReactive = it.optBoolean("wallpaperSoundReactive", false),
                     wallpaperPresetJson = it.nullable("wallpaperPreset"),
+                    appearanceJson = it.nullable("appearance"),
                     backupSchedule = it.optString("b", "OFF"),
                     backupRetention = it.optInt("retention", 3),
                     autoBackupExpiryDays = it.optInt("e", 30),
@@ -451,6 +453,7 @@ private fun RelaySettingsEntity.forSections(sections: Set<RelayBackupSection>): 
         wallpaperVisualizer = wallpaperVisualizer.takeIf { includeAppearance } ?: defaults.wallpaperVisualizer,
         wallpaperSoundReactive = wallpaperSoundReactive.takeIf { includeAppearance } ?: defaults.wallpaperSoundReactive,
         wallpaperPresetJson = wallpaperPresetJson.takeIf { includeAppearance },
+        appearanceJson = appearanceJson.takeIf { includeAppearance },
     )
 }
 

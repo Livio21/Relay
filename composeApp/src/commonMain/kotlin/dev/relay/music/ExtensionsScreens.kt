@@ -74,7 +74,12 @@ import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayType
 import kotlinx.coroutines.delay
 
-internal enum class ExtensionsSubmenu { REPOSITORIES, SOURCE_SEARCH, DETAILS, BROWSE_REPOSITORY }
+internal enum class ExtensionsSubmenu(val title: String) {
+    REPOSITORIES("repositories"),
+    SOURCE_SEARCH("search"),
+    DETAILS("extension"),
+    BROWSE_REPOSITORY("repository"),
+}
 
 internal enum class ExtensionsTab { SOURCES, INSTALLED, AVAILABLE, UPDATES }
 
@@ -169,18 +174,26 @@ internal fun ExtensionsScreen(
     onOpenSupportUrl: (String) -> Unit,
 ) {
     when (submenu) {
-        ExtensionsSubmenu.REPOSITORIES -> RepositorySettings(
-            settings = settings,
-            repositoryCatalogs = repositoryCatalogs,
-            repositoryMessages = repositoryMessages,
-            onAddTrustedRepository = onAddTrustedRepository,
-            onImportRepository = onImportRepository,
-            onRemoveTrustedRepository = onRemoveTrustedRepository,
-            importedRepository = importedRepository,
-            repositoryImportMessage = repositoryImportMessage,
-            repositoryImportVersion = repositoryImportVersion,
-            onRefreshRepository = onRefreshRepository,
-        )
+        ExtensionsSubmenu.REPOSITORIES -> Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        ) {
+            PageTitle(submenu.title)
+            RepositorySettings(
+                settings = settings,
+                repositoryCatalogs = repositoryCatalogs,
+                repositoryMessages = repositoryMessages,
+                onAddTrustedRepository = onAddTrustedRepository,
+                onImportRepository = onImportRepository,
+                onRemoveTrustedRepository = onRemoveTrustedRepository,
+                importedRepository = importedRepository,
+                repositoryImportMessage = repositoryImportMessage,
+                repositoryImportVersion = repositoryImportVersion,
+                onRefreshRepository = onRefreshRepository,
+            )
+        }
         ExtensionsSubmenu.SOURCE_SEARCH -> SourceSearchScreen(
             results = extensionSourceResults,
             message = extensionSourceMessage,
@@ -668,9 +681,9 @@ private fun ExtensionDetailsScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
-        BasicText(entry.name, style = RelayType.HeroTitle)
+        PageTitle(entry.name)
         BasicText(
             buildString {
                 if (installed != null) {
@@ -1066,6 +1079,7 @@ private fun SourceSearchScreen(
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
     ) {
+        PageTitle("search")
         MetadataField("SEARCH MUSIC", query, { query = it; listing = null })
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
             SourceSearchField.entries.forEach { candidate ->
@@ -1578,12 +1592,8 @@ private fun RepositoryBrowseScreen(
             }
     }
 
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        BasicText(
-            repository.name,
-            style = RelayType.HeroTitle,
-            modifier = Modifier.padding(top = 4.dp),
-        )
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+        PageTitle(repository.name)
         BasicText(
             "${repository.indexUrl.substringAfter("://").substringBefore("/")} · ${countLabel(entries.count { it.kind == ExtensionKind.SOURCE }, "source")} · ${repositoryMessages[repository.id] ?: "not checked"}",
             style = RelayType.Kicker,

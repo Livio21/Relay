@@ -1,5 +1,6 @@
 package dev.relay.music
 
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,7 +46,7 @@ internal fun MetadataBanner(onReview: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .background(RelayColors.Panel)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = if (LocalLandscape.current) 0.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicText(
@@ -60,7 +61,8 @@ internal fun MetadataBanner(onReview: () -> Unit) {
                 .heightIn(min = 48.dp)
                 .semantics { contentDescription = "Review tracks that need metadata" }
                 .clickable(role = Role.Button, onClick = onReview)
-                .padding(start = 16.dp),
+                .padding(start = 16.dp)
+                .wrapContentHeight(),
         )
     }
 }
@@ -81,6 +83,7 @@ internal fun MetadataReview(
     var albumArtist by remember(track.sourceId, track.id) { mutableStateOf(track.albumArtist.orEmpty()) }
     var artworkUri by remember(track.sourceId, track.id) { mutableStateOf(track.artworkUri.orEmpty()) }
     var musicBrainzId by remember(track.sourceId, track.id) { mutableStateOf(track.musicBrainzId.orEmpty()) }
+    var musicBrainzArtistId by remember(track.sourceId, track.id) { mutableStateOf(track.musicBrainzArtistId) }
     var musicBrainzReleaseId by remember(track.sourceId, track.id) { mutableStateOf(track.musicBrainzReleaseId.orEmpty()) }
     var trackNumber by remember(track.sourceId, track.id) { mutableStateOf(track.trackNumber?.toString().orEmpty()) }
     var discNumber by remember(track.sourceId, track.id) { mutableStateOf(track.discNumber?.toString().orEmpty()) }
@@ -92,16 +95,17 @@ internal fun MetadataReview(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
-        BasicText("METADATA REVIEW", style = RelayType.Title)
+        PageTitle("metadata")
         BasicText(
             "Edit the values kept by Relay. Your original audio files are unchanged.",
             style = RelayType.Metadata,
             modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
         )
         MetadataField("TITLE", title, { title = it })
-        MetadataField("ARTIST", artist, { artist = it })
+        // The ID names one artist, so it goes when the name is typed over.
+        MetadataField("ARTIST", artist, { artist = it; musicBrainzArtistId = null })
         MetadataField("ALBUM", album, { album = it })
         MetadataField("ALBUM ARTIST", albumArtist, { albumArtist = it })
         MetadataField("TRACK NUMBER", trackNumber, { trackNumber = it.filter(Char::isDigit).take(3) })
@@ -145,6 +149,7 @@ internal fun MetadataReview(
                 artist = selected.artist
                 album = selected.album.orEmpty()
                 albumArtist = selected.albumArtist.orEmpty()
+                musicBrainzArtistId = selected.artistId
                 musicBrainzId = selected.recordingId
                 musicBrainzReleaseId = selected.releaseId.orEmpty()
                 artworkUri = selected.artworkUri.orEmpty()
@@ -181,6 +186,7 @@ internal fun MetadataReview(
                             trackNumber = trackNumber.toIntOrNull()?.takeIf { it > 0 },
                             discNumber = discNumber.toIntOrNull()?.takeIf { it > 0 },
                             musicBrainzReleaseId = musicBrainzReleaseId.takeIf { it.isNotEmpty() },
+                            musicBrainzArtistId = musicBrainzArtistId,
                         ),
                     )
                 },

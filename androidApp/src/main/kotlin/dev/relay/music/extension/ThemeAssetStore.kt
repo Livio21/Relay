@@ -45,6 +45,11 @@ class ThemeAssetStore(private val context: Context) {
         }
     }
 
+    /** Deletes every picture of the pack but the one named [token]. */
+    fun keepOnly(packId: String, token: String) {
+        packDirectory(packId).listFiles()?.forEach { if (it.name != token) it.delete() }
+    }
+
     fun removeAll(packId: String) {
         if (!packId.matches(Regex("[a-z0-9][a-z0-9._-]{0,127}"))) return
         packDirectory(packId).deleteRecursively()

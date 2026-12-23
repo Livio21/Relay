@@ -1,5 +1,13 @@
 package dev.relay.music
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import dev.relay.music.model.ArtistPicture
+import dev.relay.music.settings.LibraryDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +25,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -76,9 +83,10 @@ internal enum class LibraryBrowseMode(val label: String) {
 internal fun LibraryBrowseModes(
     selected: LibraryBrowseMode,
     onSelect: (LibraryBrowseMode) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val haptics = LocalRelayHaptics.current
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         val tabWidth = maxWidth / LibraryBrowseMode.entries.size
         val indicatorOffset by animateDpAsState(
             targetValue = tabWidth * selected.ordinal,
@@ -126,12 +134,6 @@ internal fun LibraryBrowseModes(
     }
 }
 
-internal enum class LibraryDensity(val label: String) {
-    THREE("3-UP"),
-    TWO("2-UP"),
-    LIST("LIST"),
-}
-
 @Composable
 internal fun AlbumBrowser(
     albums: List<AlbumGroup>,
@@ -159,7 +161,9 @@ internal fun AlbumBrowser(
         return
     }
     LazyVerticalGrid(
-        columns = GridCells.Fixed(if (density == LibraryDensity.THREE) 3 else 2),
+        columns = (if (density == LibraryDensity.THREE) 3 else 2).let { across ->
+            if (LocalLandscape.current) GridCells.Adaptive(UPRIGHT_WIDTH / across) else GridCells.Fixed(across)
+        },
         contentPadding = PaddingValues(0.dp),
         horizontalArrangement = Arrangement.spacedBy(0.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp),
@@ -204,9 +208,9 @@ internal fun RecentlyPlayedStrip(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(Modifier.size(32.dp).then(if (trackKey(track) == currentTrackKey) Modifier.border(1.dp, RelayColors.Signal) else Modifier)) {
-                    artworkOrPlaceholder(track.artworkUri, "NO ART")
+                    RelayCover(track.artworkUri, Modifier.fillMaxSize())
                 }
-                RelayMarqueeText(
+                MovingName(
                     text = track.title.asThemedTitle(),
                     style = RelayType.TileTitle.copy(fontSize = 9.sp),
                     modifier = Modifier.weight(1f),
@@ -239,7 +243,7 @@ internal fun ArtistSections(
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    RelayMarqueeText(
+                    MovingName(
                         text = artist.name.asThemedTitle(),
                         style = RelayType.HeroArtist.copy(fontSize = 24.sp, lineHeight = 26.sp),
                         modifier = Modifier.weight(1f),
@@ -264,12 +268,12 @@ internal fun ArtistSections(
                                 .clickable(role = Role.Button) { onPlayTrack(artist, index) },
                         ) {
                             Box(Modifier.size(150.dp)) {
-                                artworkOrPlaceholder(track.artworkUri, "NO ART")
+                                RelayCover(track.artworkUri, Modifier.fillMaxSize())
                                 if (trackKey(track) == currentTrackKey) {
                                     Box(Modifier.matchParentSize().border(2.dp, RelayColors.Signal))
                                 }
                             }
-                            RelayMarqueeText(
+                            MovingName(
                                 text = track.title.asThemedTitle(),
                                 style = RelayType.TileTitle.copy(fontSize = 11.sp),
                                 modifier = Modifier.padding(top = 5.dp, end = 4.dp),
@@ -310,13 +314,12 @@ private fun AlbumTile(
                 }
                 .then(if (current) Modifier.border(2.dp, RelayColors.Signal) else Modifier),
         ) {
-            artworkOrPlaceholder(album.artworkUri, "NO ART")
+            RelayCover(album.artworkUri, Modifier.fillMaxSize())
         }
+        val title = album.title.asThemedTitle()
+        val style = if (density == LibraryDensity.THREE) RelayType.TileTitle else RelayType.TileTitleLarge
         Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)) {
-            RelayMarqueeText(
-                text = album.title.asThemedTitle(),
-                style = if (density == LibraryDensity.THREE) RelayType.TileTitle else RelayType.TileTitleLarge,
-            )
+            MovingName(title, style)
             if (density == LibraryDensity.TWO) {
                 RelayMarqueeText(
                     text = listOfNotNull(album.artist, album.year).joinToString(" · "),
@@ -347,10 +350,10 @@ private fun AlbumListRow(
                 .size(52.dp)
                 .then(if (current) Modifier.border(2.dp, RelayColors.Signal) else Modifier),
         ) {
-            artworkOrPlaceholder(album.artworkUri, "NO ART")
+            RelayCover(album.artworkUri, Modifier.fillMaxSize())
         }
         Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            RelayMarqueeText(
+            MovingName(
                 text = album.title.asThemedTitle(),
                 style = RelayType.TileTitleLarge,
             )
@@ -358,25 +361,6 @@ private fun AlbumListRow(
                 text = listOfNotNull(album.artist, album.year).joinToString(" · "),
                 style = RelayType.Kicker.copy(fontSize = 10.sp),
             )
-        }
-    }
-}
-
-@Composable
-private fun artworkOrPlaceholder(uri: String?, label: String) {
-    if (uri != null) {
-        AsyncImage(
-            model = uri,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-    } else {
-        Box(
-            modifier = Modifier.fillMaxSize().background(RelayColors.Panel),
-            contentAlignment = Alignment.Center,
-        ) {
-            BasicText(label, style = RelayType.Utility)
         }
     }
 }
@@ -410,7 +394,8 @@ internal fun AlbumDetail(
     favoriteTrackKeys: Set<String>,
     trackFlags: Map<String, TrackFlags>,
     playlists: List<Playlist>,
-    onPlayIndex: (Int) -> Unit,
+    onPlay: () -> Unit,
+    onOpenTrack: (Int) -> Unit,
     onFavoriteToggle: (Track) -> Unit,
     onTrackFlagsChange: (Track, TrackFlags) -> Unit,
     onMetadataReview: (Track) -> Unit,
@@ -426,7 +411,7 @@ internal fun AlbumDetail(
         subtitle = listOfNotNull(album.artist, album.year).joinToString(" · "),
         meta = "${trackCountLabel(album.trackCount)} · ${formatDuration(album.durationMs)}",
         playDescription = "Play album ${album.title}",
-        onPlay = { onPlayIndex(0) },
+        onPlay = onPlay,
         modifier = modifier,
     ) {
         TrackList(
@@ -436,7 +421,7 @@ internal fun AlbumDetail(
             trackFlags = trackFlags,
             onTrackSelected = { track ->
                 val index = album.tracks.indexOfFirst { trackKey(it) == trackKey(track) }
-                if (index >= 0) onPlayIndex(index)
+                if (index >= 0) onOpenTrack(index)
             },
             onFavoriteToggle = onFavoriteToggle,
             onTrackFlagsChange = onTrackFlagsChange,
@@ -458,6 +443,10 @@ internal fun ArtistDetail(
     favoriteTrackKeys: Set<String>,
     trackFlags: Map<String, TrackFlags>,
     playlists: List<Playlist>,
+    picture: ArtistPicture?,
+    /** Null while artist pictures are switched off. */
+    onFindPicture: ((String) -> Unit)?,
+    onOpenPicturePage: (String) -> Unit,
     onPlayIndex: (Int) -> Unit,
     onOpenAlbum: (AlbumGroup) -> Unit,
     onFavoriteToggle: (Track) -> Unit,
@@ -469,8 +458,10 @@ internal fun ArtistDetail(
     onEnqueue: (Track) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val pictureKey = remember(artist) { artist.pictureKey() }
+    LaunchedEffect(pictureKey, onFindPicture != null) { pictureKey?.let { onFindPicture?.invoke(it) } }
     CollectionDetail(
-        artworkUri = artist.artworkUri,
+        artworkUri = picture?.uri ?: artist.artworkUri,
         title = artist.name,
         subtitle = "ARTIST",
         meta = "${albumCountLabel(artist.albumCount)} · ${trackCountLabel(artist.trackCount)} · ${formatDuration(artist.durationMs)}",
@@ -478,6 +469,18 @@ internal fun ArtistDetail(
         onPlay = { onPlayIndex(0) },
         modifier = modifier,
     ) {
+        if (picture != null) {
+            BasicText(
+                "Picture: ${picture.credit}",
+                style = RelayType.Metadata,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClickLabel = "Open the picture's page") { onOpenPicturePage(picture.pageUrl) }
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            )
+            Rule()
+        }
         if (artist.albums.isNotEmpty()) {
             BasicText(
                 "ALBUMS",
@@ -534,46 +537,35 @@ internal fun CollectionHeader(
     modifier: Modifier = Modifier,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth().padding(16.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Box(modifier = Modifier.size(150.dp).background(RelayColors.Panel)) {
-            artworkOrPlaceholder(artworkUri, "NO ART")
-        }
-        Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
-            BasicText(subtitle, style = RelayType.Kicker)
-            RelayMarqueeText(
-                text = title.asThemedTitle(),
-                style = RelayType.HeroTitle.copy(fontSize = 36.sp, lineHeight = 34.sp),
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            RelayMarqueeText(
-                text = meta,
-                style = RelayType.Kicker,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            Row(
-                modifier = Modifier.padding(top = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .background(RelayColors.Signal, CircleShape)
-                        .semantics { contentDescription = playDescription }
-                        .clickable(role = Role.Button, onClick = onPlay),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    RelayIcon(RelayIcons.Play, description = null, tint = RelayColors.Ink, size = 28.dp)
+    // Sideways the header stands beside the songs, where the height is short.
+    val coverSize = if (LocalLandscape.current) 148.dp else 172.dp
+    Column(modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            RelayCover(artworkUri, Modifier.size(coverSize), main = true)
+            Column(modifier = Modifier.weight(1f).height(coverSize).padding(start = 16.dp)) {
+                RelayMarqueeText(subtitle, RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp))
+                RelayMarqueeText(meta, RelayType.Kicker, Modifier.padding(top = 6.dp))
+                Spacer(Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .background(RelayColors.Signal, CircleShape)
+                            .semantics { contentDescription = playDescription }
+                            .clickable(role = Role.Button, onClick = onPlay),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        RelayIcon(RelayIcons.Play, description = null, tint = RelayColors.Ink, size = 28.dp)
+                    }
+                    Row(
+                        modifier = Modifier.padding(start = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = actions,
+                    )
                 }
-                Row(
-                    modifier = Modifier.padding(start = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = actions,
-                )
             }
         }
+        PageTitle(title, Modifier.padding(top = 12.dp))
     }
 }
 
@@ -590,20 +582,54 @@ internal fun CollectionDetail(
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     trackContent: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
-        CollectionHeader(
-            artworkUri = artworkUri,
-            title = title,
-            subtitle = subtitle,
-            meta = meta,
-            playDescription = playDescription,
-            onPlay = onPlay,
-            actions = actions,
-        )
-        Rule()
-        trackContent()
+    HeaderAndList(
+        modifier = modifier,
+        header = {
+            CollectionHeader(
+                artworkUri = artworkUri,
+                title = title,
+                subtitle = subtitle,
+                meta = meta,
+                playDescription = playDescription,
+                onPlay = onPlay,
+                actions = actions,
+            )
+            if (!LocalLandscape.current) Rule()
+        },
+        list = trackContent,
+    )
+}
+
+/** The header above the list, or beside it when the phone is held sideways. A turn keeps the list where it was. */
+@Composable
+internal fun HeaderAndList(
+    modifier: Modifier = Modifier,
+    header: @Composable ColumnScope.() -> Unit,
+    list: @Composable ColumnScope.() -> Unit,
+) {
+    val landscape = LocalLandscape.current
+    Layout(
+        modifier = modifier.fillMaxSize(),
+        content = {
+            Column(Modifier.verticalScroll(rememberScrollState(), enabled = landscape), content = header)
+            Column(content = list)
+        },
+    ) { (top, below), constraints ->
+        val across = if (landscape) minOf(SIDE_HEADER.roundToPx(), constraints.maxWidth / 2) else constraints.maxWidth
+        val head = top.measure(Constraints(minWidth = across, maxWidth = across, maxHeight = constraints.maxHeight))
+        val x = if (landscape) across else 0
+        val y = if (landscape) 0 else head.height
+        val rest = below.measure(Constraints.fixed(constraints.maxWidth - x, constraints.maxHeight - y))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            head.place(0, 0)
+            rest.place(x, y)
+        }
     }
 }
+
+/** Sideways the tiles keep the size they have on an upright phone. */
+private val UPRIGHT_WIDTH = 380.dp
+private val SIDE_HEADER = 350.dp
 
 @Composable
 private fun AlbumCard(
@@ -621,7 +647,7 @@ private fun AlbumCard(
             .clickable(role = Role.Button) { onOpen(album) },
     ) {
         Artwork(album.artworkUri, album.title, Modifier.fillMaxWidth().aspectRatio(1f))
-        RelayMarqueeText(
+        MovingName(
             text = album.title.asThemedTitle(),
             style = RelayType.Track,
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp),
@@ -678,7 +704,7 @@ private fun ArtistRow(artist: ArtistGroup, onOpen: (ArtistGroup) -> Unit) {
             }
         }
         Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-            RelayMarqueeText(
+            MovingName(
                 text = artist.name.asThemedTitle(),
                 style = RelayType.Track,
             )
@@ -697,20 +723,7 @@ private fun Artwork(artworkUri: String?, title: String, modifier: Modifier) {
         modifier = modifier.background(RelayColors.Panel).relayBorder(),
         contentAlignment = Alignment.Center,
     ) {
-        if (artworkUri != null) {
-            AsyncImage(
-                model = artworkUri,
-                contentDescription = "Artwork for $title",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            BasicText(
-                "NO ARTWORK",
-                style = RelayType.Utility,
-                modifier = Modifier.padding(8.dp),
-            )
-        }
+        RelayCover(artworkUri, Modifier.fillMaxSize(), description = "Artwork for $title", emptyLabel = "NO ARTWORK")
     }
 }
 

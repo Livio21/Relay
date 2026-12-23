@@ -76,6 +76,8 @@ data class RelaySettings(
     val wallpaperPreset: WallpaperPreset = WallpaperPreset(),
     /** Global strength of interaction haptics; themes may remap patterns per action. */
     val hapticIntensity: HapticIntensity = HapticIntensity.MEDIUM,
+    /** The user's own look, on top of the active theme. */
+    val appearance: Appearance = Appearance(),
 )
 
 fun RelaySettings.activeShuffleProfile(): ShuffleProfile =

@@ -34,7 +34,6 @@ import dev.relay.music.model.Playlist
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
-import dev.relay.music.ui.RelayMarqueeText
 
 @Composable
 internal fun PlaylistDetailScreen(
@@ -206,7 +205,7 @@ internal fun PlaylistScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
             playlists.forEach { playlist ->
-                RelayMarqueeText(
+                MovingName(
                     text = playlist.name,
                     style = RelayType.Track,
                     modifier = Modifier
@@ -252,7 +251,7 @@ private fun BoxScope.PlaylistOptionsMenu(
             .border(1.dp, RelayColors.Line)
             .padding(12.dp),
     ) {
-        RelayMarqueeText(playlist.name, style = RelayType.Track)
+        MovingName(playlist.name, style = RelayType.Track)
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TransportAction("PLAY", "Play playlist ${playlist.name}", true, onPlay, Modifier.weight(1f))
             TransportAction("OPEN", "Open playlist ${playlist.name}", true, onOpen, Modifier.weight(1f))

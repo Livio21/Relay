@@ -161,7 +161,7 @@ private fun MetadataOverrideEntity.asConflictDraft() = SyncConflictDraft(
         .put("title", title).put("artist", artist).put("album", album).put("albumArtist", albumArtist)
         .put("artworkUri", artworkUri).put("musicBrainzId", musicBrainzId)
         .put("trackNumber", trackNumber).put("discNumber", discNumber)
-        .put("musicBrainzReleaseId", musicBrainzReleaseId).toString(),
+        .put("musicBrainzReleaseId", musicBrainzReleaseId).put("musicBrainzArtistId", musicBrainzArtistId).toString(),
 )
 
 private fun AlbumChartSpecEntity.asConflictDraft() = SyncConflictDraft(

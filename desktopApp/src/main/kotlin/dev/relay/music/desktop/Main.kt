@@ -172,6 +172,7 @@ fun main() = application {
                         activeThemePackId = settings.activeThemePackId.takeUnless { it == id },
                     )
                 },
+                onAppearanceChange = { settings = settings.copy(appearance = it) },
                 onWallpaperSettingsChange = { settings = it },
             ),
         )

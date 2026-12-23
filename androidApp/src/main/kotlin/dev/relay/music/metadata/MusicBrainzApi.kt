@@ -3,6 +3,8 @@ package dev.relay.music.metadata
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import dev.relay.music.library.RelayArtwork
+import dev.relay.music.library.forwardedExtensionHeaders
 import dev.relay.music.model.MetadataCandidate
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -35,6 +37,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 internal data class MetadataSearchTarget(
@@ -95,6 +98,21 @@ class MusicBrainzApi : AutoCloseable {
         }
     }
 
+    /** Reads one entry by its ID. [path] is what follows `/ws/2/`. */
+    internal suspend fun entry(path: String): JsonObject = requestMutex.withLock {
+        awaitProviderTurn()
+        read("$SERVICE_URL$path")
+    }
+
+    /** Reads an address of Wikidata or Wikimedia Commons, which have no one-second limit. */
+    internal suspend fun wikimedia(url: String): JsonObject = read(url)
+
+    private suspend fun read(url: String): JsonObject {
+        val response = client.get(url) { headers { append(HttpHeaders.UserAgent, USER_AGENT) } }
+        check(response.status.isSuccess()) { "The service is unavailable (${response.status.value})." }
+        return response.body()
+    }
+
     private suspend fun requestCandidates(target: MetadataSearchTarget): MetadataCandidateRanking {
         val query = buildString {
             append("recording:\"").append(target.title.escapedQueryValue()).append('"')
@@ -128,7 +146,7 @@ class MusicBrainzApi : AutoCloseable {
                     "MusicBrainz is unavailable (${response.status.value})."
                 }
             }
-            return rankMetadataCandidates(target, response.body<JsonObject>().candidates())
+            return rankMetadataCandidates(target, response.body<JsonObject>().musicBrainzCandidates())
         }
     }
 
@@ -140,92 +158,6 @@ class MusicBrainzApi : AutoCloseable {
     }
 
     override fun close() = client.close()
-
-    private fun JsonObject.candidates(): List<MetadataCandidate> =
-        (get("recordings") as? JsonArray).orEmpty()
-            .flatMap { value -> (value as? JsonObject)?.releaseCandidates().orEmpty() }
-            .distinctBy { candidate ->
-                listOf(
-                    candidate.recordingId,
-                    candidate.releaseId.orEmpty(),
-                    candidate.discNumber?.toString().orEmpty(),
-                    candidate.trackNumber?.toString().orEmpty(),
-                ).joinToString("\u0000")
-            }
-
-    private fun JsonObject.releaseCandidates(): List<MetadataCandidate> {
-        val recordingTitle = string("title") ?: return emptyList()
-        val recordingArtist = artistName() ?: return emptyList()
-        val recordingId = string("id") ?: return emptyList()
-        val recordingDurationMs = positiveLong("length")
-        val releases = (get("releases") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-        if (releases.isEmpty()) {
-            return listOf(
-                MetadataCandidate(
-                    title = recordingTitle,
-                    artist = recordingArtist,
-                    album = null,
-                    albumArtist = null,
-                    recordingId = recordingId,
-                    durationMs = recordingDurationMs,
-                ),
-            )
-        }
-        return releases.flatMap { release ->
-            val releaseId = release.string("id")
-            val releaseGroupId = (release["release-group"] as? JsonObject)?.string("id")
-            val artworkUri = releaseGroupId?.let { "https://coverartarchive.org/release-group/$it/front-250" }
-                ?: releaseId?.let { "https://coverartarchive.org/release/$it/front-250" }
-            val media = (release["media"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-            val mediaOrNull: List<JsonObject?> = if (media.isEmpty()) listOf(null) else media
-            mediaOrNull.flatMap { medium ->
-                val matchingTracks = medium?.matchingTracks(recordingId, recordingTitle).orEmpty()
-                val tracksOrNull: List<JsonObject?> = if (matchingTracks.isEmpty()) listOf(null) else matchingTracks
-                tracksOrNull.map { releaseTrack ->
-                    MetadataCandidate(
-                        title = recordingTitle,
-                        artist = recordingArtist,
-                        album = release.string("title"),
-                        albumArtist = release.artistName(),
-                        recordingId = recordingId,
-                        releaseId = releaseId,
-                        artworkUri = artworkUri,
-                        trackNumber = releaseTrack?.positiveInt("position") ?: releaseTrack?.numericText("number"),
-                        discNumber = medium?.positiveInt("position"),
-                        durationMs = releaseTrack?.positiveLong("length") ?: recordingDurationMs,
-                    )
-                }
-            }
-        }
-    }
-
-    private fun JsonObject.matchingTracks(recordingId: String, recordingTitle: String): List<JsonObject> {
-        val tracks = (get("tracks") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-        val byIdentity = tracks.filter { track ->
-            (track["recording"] as? JsonObject)?.string("id") == recordingId
-        }
-        if (byIdentity.isNotEmpty()) return byIdentity
-        val normalizedTitle = normalizeMetadataText(recordingTitle)
-        return tracks.filter { track -> normalizeMetadataText(track.string("title")) == normalizedTitle }
-    }
-
-    private fun JsonObject.artistName(): String? =
-        (get("artist-credit") as? JsonArray)
-            ?.mapNotNull { (it as? JsonObject)?.string("name") ?: ((it as? JsonObject)?.get("artist") as? JsonObject)?.string("name") }
-            ?.joinToString("")
-            ?.takeIf { it.isNotBlank() }
-
-    private fun JsonObject.string(name: String): String? =
-        get(name)?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX_TEXT_LENGTH)
-
-    private fun JsonObject.positiveLong(name: String): Long? =
-        get(name)?.jsonPrimitive?.content?.toLongOrNull()?.takeIf { it > 0 }
-
-    private fun JsonObject.positiveInt(name: String): Int? =
-        get(name)?.jsonPrimitive?.content?.toIntOrNull()?.takeIf { it > 0 }
-
-    private fun JsonObject.numericText(name: String): Int? =
-        string(name)?.dropWhile { !it.isDigit() }?.takeWhile(Char::isDigit)?.toIntOrNull()?.takeIf { it > 0 }
 
     private fun MetadataSearchTarget.sanitized() = copy(
         title = title.trim().take(MAX_TEXT_LENGTH),
@@ -241,17 +173,119 @@ class MusicBrainzApi : AutoCloseable {
     private fun String.escapedQueryValue(): String = replace("\\", "").replace("\"", "")
 
     private companion object {
-        const val API_URL = "https://musicbrainz.org/ws/2/recording/"
+        const val SERVICE_URL = "https://musicbrainz.org/ws/2/"
+        const val API_URL = "${SERVICE_URL}recording/"
         const val REQUEST_TIMEOUT_MS = 15_000L
         const val MIN_REQUEST_INTERVAL_MS = 1_000L
         const val MAX_RESULTS = 8
-        const val MAX_TEXT_LENGTH = 512
         const val MAX_SERVICE_RETRIES = 1
         const val DEFAULT_SERVICE_RETRY_MS = 1_500L
         const val HTTP_SERVICE_UNAVAILABLE = 503
         const val USER_AGENT = "Relay/0.1 (personal music player)"
     }
 }
+
+/** Reads MusicBrainz's answer to a recording search. */
+internal fun JsonObject.musicBrainzCandidates(): List<MetadataCandidate> =
+    (get("recordings") as? JsonArray).orEmpty()
+        .flatMap { value -> (value as? JsonObject)?.releaseCandidates().orEmpty() }
+        .distinctBy { candidate ->
+            listOf(
+                candidate.recordingId,
+                candidate.releaseId.orEmpty(),
+                candidate.discNumber?.toString().orEmpty(),
+                candidate.trackNumber?.toString().orEmpty(),
+            ).joinToString("\u0000")
+        }
+
+private fun JsonObject.releaseCandidates(): List<MetadataCandidate> {
+    val recordingTitle = string("title") ?: return emptyList()
+    val recordingArtist = artistName() ?: return emptyList()
+    val recordingId = string("id") ?: return emptyList()
+    val recordingDurationMs = positiveLong("length")
+    val artistId = firstArtistId()
+    val releases = (get("releases") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+    if (releases.isEmpty()) {
+        return listOf(
+            MetadataCandidate(
+                title = recordingTitle,
+                artist = recordingArtist,
+                album = null,
+                albumArtist = null,
+                recordingId = recordingId,
+                durationMs = recordingDurationMs,
+                artistId = artistId,
+            ),
+        )
+    }
+    return releases.flatMap { release ->
+        val releaseId = release.string("id")
+        val releaseGroupId = (release["release-group"] as? JsonObject)?.string("id")
+        val artworkUri = releaseGroupId?.let { "https://coverartarchive.org/release-group/$it/front-250" }
+            ?: releaseId?.let { "https://coverartarchive.org/release/$it/front-250" }
+        val media = (release["media"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val mediaOrNull: List<JsonObject?> = if (media.isEmpty()) listOf(null) else media
+        mediaOrNull.flatMap { medium ->
+            val matchingTracks = medium?.matchingTracks(recordingId, recordingTitle).orEmpty()
+            val tracksOrNull: List<JsonObject?> = if (matchingTracks.isEmpty()) listOf(null) else matchingTracks
+            tracksOrNull.map { releaseTrack ->
+                MetadataCandidate(
+                    title = recordingTitle,
+                    artist = recordingArtist,
+                    album = release.string("title"),
+                    albumArtist = release.artistName(),
+                    recordingId = recordingId,
+                    releaseId = releaseId,
+                    artworkUri = artworkUri,
+                    trackNumber = releaseTrack?.positiveInt("position") ?: releaseTrack?.numericText("number"),
+                    discNumber = medium?.positiveInt("position"),
+                    durationMs = releaseTrack?.positiveLong("length") ?: recordingDurationMs,
+                    artistId = artistId,
+                )
+            }
+        }
+    }
+}
+
+private fun JsonObject.matchingTracks(recordingId: String, recordingTitle: String): List<JsonObject> {
+    val tracks = (get("tracks") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+    val byIdentity = tracks.filter { track ->
+        (track["recording"] as? JsonObject)?.string("id") == recordingId
+    }
+    if (byIdentity.isNotEmpty()) return byIdentity
+    val normalizedTitle = normalizeMetadataText(recordingTitle)
+    return tracks.filter { track -> normalizeMetadataText(track.string("title")) == normalizedTitle }
+}
+
+/** Joins credited names the way MusicBrainz writes them, such as "A feat. B". */
+private fun JsonObject.artistName(): String? {
+    val credits = artistCredits()
+    return credits.mapIndexedNotNull { index, credit ->
+        val name = credit.string("name") ?: (credit["artist"] as? JsonObject)?.string("name") ?: return@mapIndexedNotNull null
+        val join = credit["joinphrase"]?.jsonPrimitive?.contentOrNull ?: if (index < credits.lastIndex) ", " else ""
+        name + join
+    }.joinToString("").trim().take(MAX_TEXT_LENGTH).takeIf { it.isNotEmpty() }
+}
+
+private fun JsonObject.firstArtistId(): String? =
+    (artistCredits().firstOrNull()?.get("artist") as? JsonObject)?.string("id")
+
+private fun JsonObject.artistCredits(): List<JsonObject> =
+    (get("artist-credit") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+
+private fun JsonObject.string(name: String): String? =
+    get(name)?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX_TEXT_LENGTH)
+
+private fun JsonObject.positiveLong(name: String): Long? =
+    get(name)?.jsonPrimitive?.content?.toLongOrNull()?.takeIf { it > 0 }
+
+private fun JsonObject.positiveInt(name: String): Int? =
+    get(name)?.jsonPrimitive?.content?.toIntOrNull()?.takeIf { it > 0 }
+
+private fun JsonObject.numericText(name: String): Int? =
+    string(name)?.dropWhile { !it.isDigit() }?.takeWhile(Char::isDigit)?.toIntOrNull()?.takeIf { it > 0 }
+
+private const val MAX_TEXT_LENGTH = 512
 
 internal fun rankMetadataCandidates(
     target: MetadataSearchTarget,
@@ -298,7 +332,7 @@ internal fun metadataCandidateScore(target: MetadataSearchTarget, candidate: Met
 }
 
 internal fun metadataSearchCacheKey(target: MetadataSearchTarget): String = listOf(
-    "v4",
+    "v5",
     normalizeMetadataText(target.title),
     normalizeMetadataText(target.artist),
     normalizeMetadataText(target.album),
@@ -426,18 +460,27 @@ private fun monotonicMs(): Long = System.nanoTime() / 1_000_000L
 object ArtworkCache {
     private val requests = ArtworkRequestDeduplicator()
 
-    fun fetch(context: Context, url: String): String {
+    /** Saves the cover at [url] and answers its local address. [headers] go only to that address's own host. */
+    fun fetch(context: Context, url: String, headers: Map<String, String> = emptyMap()): String {
         val normalizedUrl = normalizedArtworkUrl(url)
         val cacheKey = artworkCacheKey(normalizedUrl)
-        return requests.run(cacheKey) { fetchOnce(context, normalizedUrl, cacheKey) }
+        return requests.run(cacheKey) { fetchOnce(context, normalizedUrl, cacheKey, headers) }
     }
 
-    private fun fetchOnce(context: Context, url: String, cacheKey: String): String {
-        val file = File(context.cacheDir, "relay-artwork/remote-$cacheKey.img")
-        if (isValidCachedArtwork(file)) return Uri.fromFile(file).toString()
+    /** Saves the largest size that the cover's own service offers, up to Relay's size limit. */
+    fun fetchLargest(context: Context, url: String): String =
+        firstAvailable(coverSizes(url)) { fetch(context, it) }
+
+    private fun fetchOnce(context: Context, url: String, cacheKey: String, headers: Map<String, String>): String {
+        val file = File(RelayArtwork.directory(context), "remote-$cacheKey.img")
+        if (isValidCachedArtwork(file)) {
+            // Marks it as in use, because old covers that nothing refers to are cleaned up.
+            file.setLastModified(System.currentTimeMillis())
+            return Uri.fromFile(file).toString()
+        }
         if (file.exists()) file.delete()
 
-        val (bytes, contentType) = readHttps(URL(url))
+        val (bytes, contentType) = readHttps(URL(url), headers)
         require(contentType?.startsWith("image/", ignoreCase = true) == true) { "Artwork is not an image." }
         require(isValidArtworkBytes(bytes)) { "Artwork dimensions are not supported." }
         val directory = requireNotNull(file.parentFile)
@@ -454,7 +497,7 @@ object ArtworkCache {
         return Uri.fromFile(file).toString()
     }
 
-    private fun readHttps(url: URL, redirectsRemaining: Int = MAX_REDIRECTS): Pair<ByteArray, String?> {
+    private fun readHttps(url: URL, headers: Map<String, String>, redirectsRemaining: Int = MAX_REDIRECTS): Pair<ByteArray, String?> {
         require(url.protocol.equals("https", ignoreCase = true)) { "Artwork redirect must use HTTPS." }
         val connection = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = REQUEST_TIMEOUT_MS.toInt()
@@ -462,13 +505,15 @@ object ArtworkCache {
             instanceFollowRedirects = false
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Accept", "image/*")
+            headers.forEach { (name, value) -> setRequestProperty(name, value) }
         }
         return try {
             when (val status = connection.responseCode) {
                 in 300..399 -> {
                     require(redirectsRemaining > 0) { "Artwork redirected too many times." }
                     val location = connection.getHeaderField("Location") ?: error("Artwork redirect is missing a destination.")
-                    readHttps(URL(url, location), redirectsRemaining - 1)
+                    val next = URL(url, location)
+                    readHttps(next, forwardedExtensionHeaders(headers, url, next), redirectsRemaining - 1)
                 }
                 in 200..299 -> {
                     val length = connection.contentLengthLong
@@ -515,6 +560,34 @@ object ArtworkCache {
     private const val MAX_PIXELS = 16_000_000L
     private const val USER_AGENT = "Relay/0.1 (personal music player)"
 }
+
+/**
+ * The addresses to try for a cover, best size first. The two services used for matches put the
+ * size in the address; any other address has only itself.
+ */
+internal fun coverSizes(url: String): List<String> {
+    COVER_ARCHIVE_FRONT.matchEntire(url)?.let { match ->
+        val front = match.groupValues[1]
+        return listOf("$front-1200", front, "$front-500")
+    }
+    if (APPLE_SIZE in url) return listOf(1200, 600).map { url.replace(APPLE_SIZE, "/${it}x${it}bb") }
+    return listOf(url)
+}
+
+/** Moves on to the next address when one is missing or too large, but not when the network fails. */
+internal fun <T> firstAvailable(urls: List<String>, load: (String) -> T): T {
+    urls.dropLast(1).forEach { url ->
+        try {
+            return load(url)
+        } catch (_: IllegalStateException) {
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+    return load(urls.last())
+}
+
+private val COVER_ARCHIVE_FRONT = Regex("""(https://coverartarchive\.org/release(?:-group)?/[0-9a-fA-F-]+/front)(?:-\d+)?""")
+private const val APPLE_SIZE = "/100x100bb"
 
 internal fun artworkCacheKey(url: String): String = MessageDigest.getInstance("SHA-256")
     .digest(normalizedArtworkUrl(url).encodeToByteArray())

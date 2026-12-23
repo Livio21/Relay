@@ -23,13 +23,14 @@ can leave your device and when.
 | Search/browse/stream/download requests for extension tracks | The extension's own service hosts | You browse, play, or download a track from that extension. Stream URLs are resolved just-in-time and never persisted. |
 | Now-playing updates and scrobbles of tagged tracks; history import you trigger | ws.audioscrobbler.com (Last.fm) | Only while Last.fm is connected. Session keys are held in Android Keystore-backed storage, excluded from backups, and removable by disconnecting. |
 | Metadata lookup queries (title/artist/album), optional | musicbrainz.org / Cover Art Archive / artwork hosts | Manual metadata review, or the opt-in automatic lookup setting. Requests are rate-limited and cached locally. |
+| MusicBrainz ID of the playing song or its artist, not the title or the name | musicbrainz.org, wikidata.org, commons.wikimedia.org and upload.wikimedia.org | To show the artist's picture. This is the one lookup that happens by itself: it is on by default, only for songs already matched with MusicBrainz, and answers are kept on the device. Turn it off under Settings → appearance → artist picture. |
 
 ## Permissions
 
 - **Audio/media access** — indexing and playing music from folders you pick.
 - **RECORD_AUDIO** — requested only if you enable the sound-reactive live
-  wallpaper. Relay reads low-resolution FFT energy bands of *its own audio
-  session* via the platform Visualizer, on-device only. Audio is never
+  wallpaper. Relay reads low-resolution frequency bands and the wave shape of *its own
+  audio session* via the platform Visualizer, on-device only. Audio is never
   recorded, stored, transmitted, or exported. Denying the permission only
   disables that visualizer mode.
 - **Notifications** — showing playback controls while backgrounded.

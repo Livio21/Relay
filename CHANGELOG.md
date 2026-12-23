@@ -4,6 +4,36 @@ All notable changes to Relay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [SemVer](https://semver.org/).
 
+## [1.4.0] - 2026-12-23
+
+The new design. It was tested with automated checks and rendered screens, and **not on a phone**. The parts that need a real device to judge are the sound reaction of the live wallpaper, volume and vibration, turning the phone, picking a background picture, and the online lookups for covers and artist pictures.
+
+### Added
+
+- **Pages move sideways.** Albums, artists, playlists, lyrics, the queue and the settings categories slide in from the right and follow a swipe back. The large name at the top is the page you came from, and tapping it goes back. The main sections keep their own slide and parallax.
+- **The cover travels.** The tapped cover moves from the library to the album, to the playing screen and to the lyrics, and the small player grows into the playing screen.
+- **Album colour.** The cover's colours lie softly behind every page and get stronger towards the lyrics. Covers close to the text's brightness are held back, so text stays readable.
+- **Lyrics page.** Lyrics are a page of their own with large lines. Tap a line to jump there.
+- **Artist picture** beside the song title, with its credit on the artist's page. Pictures come from Wikimedia Commons through MusicBrainz and Wikidata and are kept for offline use.
+- **Player layouts.** Standard, Wheel and Cassette use the same functions. A theme can name one or bring its own.
+- **Landscape.** The player, lyrics, library and settings have sideways arrangements, and Cover Flow can be what opens when the phone is turned.
+- **Settings → appearance:** background (theme, album, still or your own picture), album colour strength, accent colour, player layout, landscape, text size, lyrics size, artist picture, page motion and library view, with a live preview. The choices stay when the theme changes and are part of backups, except for the picture file. "Reset to theme" undoes them.
+
+### Changed
+
+- Downloads keep what the source knows about the song: artist, album, album artist, release date, duration and cover. They used to keep only the title.
+- Covers are looked up at 1200 px first instead of 250 px, and saved covers are no longer shrunk as far.
+- Tapping a song on an album plays it and opens the playing screen.
+- The settings are a plain list of names, and each one opens as a page.
+- Room v36 stores the new song details and appearance choices. Older installs are migrated and older backups still restore.
+
+### Fixed
+
+- **Live wallpaper visualisers.** The bars follow bass to treble and fall smoothly, and the wave draws the real sound. Before, nearly all music landed in the first bar or two.
+- The wallpaper keeps its cover between updates, blur is smooth instead of blocky, and text stays readable on pale covers.
+- Turning the visualiser on works without a second switch, and Relay says so when it needs the microphone permission.
+- In the wallpaper editor, dragging and resizing follow the finger, and the preview shows the real cover, filters and visualiser.
+
 ## [1.3.0] - 2026-12-20
 
 ### Added

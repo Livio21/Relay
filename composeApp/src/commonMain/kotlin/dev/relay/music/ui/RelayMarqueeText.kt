@@ -13,9 +13,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -39,7 +42,6 @@ fun RelayMarqueeText(
     modifier: Modifier = Modifier,
     textAlign: TextAlign? = null,
     fadeEdges: Boolean = true,
-    fadeColor: Color = RelayColors.Ink,
 ) {
     BoxWithConstraints(modifier = modifier.clipToBounds()) {
         val measurer = rememberTextMeasurer()
@@ -67,6 +69,7 @@ fun RelayMarqueeText(
             overflow = TextOverflow.Clip,
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (fadeEdges && overflows) Modifier.fadeEnd() else Modifier)
                 .basicMarquee(
                     iterations = Int.MAX_VALUE,
                     initialDelayMillis = 900,
@@ -74,19 +77,6 @@ fun RelayMarqueeText(
                     velocity = 26.dp,
                 ),
         )
-        if (fadeEdges && overflows) {
-            Box(
-                modifier = Modifier.matchParentSize().drawBehind {
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            0f to Color.Transparent,
-                            0.86f to Color.Transparent,
-                            1f to fadeColor,
-                        ),
-                    )
-                },
-            )
-        }
     }
 }
 
@@ -101,3 +91,10 @@ fun RelayMarqueeLabel(
         RelayMarqueeText(text = text, style = style)
     }
 }
+
+/** Fades the text itself, so any background can sit behind it. */
+private fun Modifier.fadeEnd(): Modifier = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        drawRect(Brush.horizontalGradient(0.86f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+    }

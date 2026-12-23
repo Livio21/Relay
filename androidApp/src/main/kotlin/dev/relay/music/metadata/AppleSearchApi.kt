@@ -14,7 +14,8 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** Cover-art fallback only; MusicBrainz remains the source of canonical metadata and IDs. */
 class AppleSearchApi : AutoCloseable {
@@ -36,17 +37,10 @@ class AppleSearchApi : AutoCloseable {
             headers { append(HttpHeaders.UserAgent, USER_AGENT) }
         }
         check(response.status.isSuccess()) { "Apple artwork search is unavailable." }
-        val results = response.body<JsonObject>()["results"] as? JsonArray
-        val matches = results.orEmpty().mapNotNull { value ->
-            (value as? JsonObject)?.string("artworkUrl100")?.replace("100x100bb", "600x600bb")
-        }
-        matches.firstOrNull()
+        response.body<JsonObject>().appleArtwork(title, artist)
     }
 
     override fun close() = client.close()
-
-    private fun JsonObject.string(name: String): String? =
-        get(name)?.jsonPrimitive?.content?.trim()?.takeIf { it.startsWith("https://") }
 
     private companion object {
         const val API_URL = "https://itunes.apple.com/search"
@@ -54,3 +48,18 @@ class AppleSearchApi : AutoCloseable {
         const val USER_AGENT = "Relay/0.1 (personal music player)"
     }
 }
+
+/** The cover of the first result for the same song. A cover for another song is worse than none. */
+internal fun JsonObject.appleArtwork(title: String, artist: String): String? {
+    val wantedTitle = normalizeMetadataText(title).ifEmpty { return null }
+    val wantedArtist = normalizeMetadataText(artist).ifEmpty { return null }
+    return (get("results") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        .firstOrNull { result ->
+            normalizeMetadataText(result.text("trackName")) == wantedTitle &&
+                normalizeMetadataText(result.text("artistName")) == wantedArtist
+        }
+        ?.text("artworkUrl100")
+        ?.takeIf { it.startsWith("https://") }
+}
+
+private fun JsonObject.text(name: String): String? = (get(name) as? JsonPrimitive)?.contentOrNull?.trim()

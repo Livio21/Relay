@@ -1,0 +1,424 @@
+package dev.relay.music
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import dev.relay.music.model.Track
+import dev.relay.music.player.PressPoint
+import dev.relay.music.playback.PlaybackState
+import dev.relay.music.playback.VolumeLevel
+import dev.relay.music.settings.AccentChoice
+import dev.relay.music.settings.Appearance
+import dev.relay.music.settings.BackgroundChoice
+import dev.relay.music.settings.LandscapeChoice
+import dev.relay.music.settings.LibraryDensity
+import dev.relay.music.settings.LyricsSize
+import dev.relay.music.settings.PlayerLayoutChoice
+import dev.relay.music.settings.TEXT_SIZE_PERCENT
+import dev.relay.music.settings.TintStrength
+import dev.relay.music.ui.RelayBackdrop
+import dev.relay.music.ui.RelayChrome
+import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayPresentation
+import dev.relay.music.ui.RelayType
+import dev.relay.music.ui.TintPlace
+import dev.relay.music.ui.readableOn
+import dev.relay.music.ui.relayBorder
+import kotlin.math.roundToInt
+
+/** The part of Relay that the preview shows: always the one the last touched setting changes. */
+private enum class PreviewOf { PLAYER, SIDEWAYS, LIBRARY, LYRICS, MOTION }
+
+/** The listener's own choices for how Relay looks, under a preview that stays in view. */
+@Composable
+internal fun AppearanceScreen(
+    appearance: Appearance,
+    player: PlayerFunctions,
+    albums: List<AlbumGroup>,
+    onChange: (Appearance) -> Unit,
+    onPickPicture: (() -> Unit)?,
+) {
+    var preview by remember { mutableStateOf(PreviewOf.PLAYER) }
+    var turned by remember { mutableIntStateOf(0) }
+    fun change(shows: PreviewOf, to: Appearance) {
+        preview = shows
+        if (shows == PreviewOf.MOTION) turned++
+        onChange(to)
+    }
+    val title: @Composable () -> Unit = { PageTitle(SettingsSubmenu.APPEARANCE.title, Modifier.padding(horizontal = 16.dp)) }
+    val picture: @Composable (Modifier) -> Unit = { AppearancePreview(preview, turned, appearance, player, albums, it) }
+    val choices: @Composable (Modifier) -> Unit = {
+        Column(it.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+            AppearanceChoices(appearance, ::change, onPickPicture)
+        }
+    }
+    if (LocalLandscape.current) {
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.width(330.dp)) {
+                title()
+                picture(Modifier.padding(horizontal = 16.dp).weight(1f, fill = false).aspectRatio(PREVIEW_SHAPE))
+            }
+            choices(Modifier.weight(1f))
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            title()
+            picture(Modifier.padding(horizontal = 16.dp).fillMaxWidth().aspectRatio(PREVIEW_SHAPE))
+            choices(Modifier.padding(top = 8.dp).weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun AppearanceChoices(
+    appearance: Appearance,
+    change: (PreviewOf, Appearance) -> Unit,
+    onPickPicture: (() -> Unit)?,
+) {
+    Setting("background") {
+        BackgroundChoice.entries.forEach { choice ->
+            if (choice == BackgroundChoice.PICTURE && onPickPicture == null) return@forEach
+            Choice(choice.label, appearance.background == choice) {
+                // A picture picked before is used again. Without one, the picker sets the choice once a picture is in.
+                if (choice == BackgroundChoice.PICTURE && !RelayPresentation.hasOwnPicture) onPickPicture?.invoke()
+                else change(PreviewOf.PLAYER, appearance.copy(background = choice))
+            }
+        }
+        if (appearance.background == BackgroundChoice.PICTURE && RelayPresentation.hasOwnPicture && onPickPicture != null) {
+            Choice("Change picture", null, onClick = onPickPicture)
+        }
+    }
+    // A picture that is gone leaves the theme's own background, where the strength still counts.
+    val tinted = appearance.background != BackgroundChoice.STILL && RelayPresentation.ownPicture == null
+    Setting("album colour strength", enabled = tinted) {
+        TintStrength.entries.forEach {
+            Choice(it.label, appearance.tintStrength == it, tinted) { change(PreviewOf.PLAYER, appearance.copy(tintStrength = it)) }
+        }
+    }
+    Setting("accent colour") {
+        AccentChoice.entries.forEach {
+            val pick = { change(PreviewOf.PLAYER, appearance.copy(accent = it)) }
+            val color = it.argb
+            if (color == null) Choice(it.label, appearance.accent == it, onClick = pick)
+            else Swatch(it.label, Color(color).readableOn(listOf(RelayColors.Ink, RelayColors.Panel)), appearance.accent == it, pick)
+        }
+    }
+    Setting("player layout") {
+        PlayerLayoutChoice.entries.forEach {
+            Choice(it.label, appearance.playerLayout == it) { change(PreviewOf.PLAYER, appearance.copy(playerLayout = it)) }
+        }
+    }
+    Setting("landscape opens on") {
+        LandscapeChoice.entries.forEach {
+            Choice(it.label, appearance.landscape == it) { change(PreviewOf.SIDEWAYS, appearance.copy(landscape = it)) }
+        }
+    }
+    TextSize((RelayChrome.typeScale * 100).roundToInt()) { change(PreviewOf.LIBRARY, appearance.copy(textSizePercent = it)) }
+    Setting("lyrics size") {
+        LyricsSize.entries.forEach {
+            Choice(it.label, appearance.lyricsSize == it) { change(PreviewOf.LYRICS, appearance.copy(lyricsSize = it)) }
+        }
+    }
+    Setting("artist picture") {
+        listOf("On" to true, "Off" to false).forEach { (label, on) ->
+            Choice(label, appearance.artistPicture == on) { change(PreviewOf.PLAYER, appearance.copy(artistPicture = on)) }
+        }
+    }
+    Setting("page motion") {
+        listOf("Full" to false, "Reduced" to true).forEach { (label, reduced) ->
+            Choice(label, appearance.reducedMotion == reduced) { change(PreviewOf.MOTION, appearance.copy(reducedMotion = reduced)) }
+        }
+    }
+    Setting("library view") {
+        LibraryDensity.entries.forEach {
+            Choice(it.choiceLabel, appearance.libraryView == it) { change(PreviewOf.LIBRARY, appearance.copy(libraryView = it)) }
+        }
+    }
+    Box(Modifier.padding(top = 14.dp)) { Rule() }
+    // The picture stays stored, so choosing it again needs no new pick.
+    Choice("Reset to theme", null) { change(PreviewOf.PLAYER, Appearance(picture = appearance.picture)) }
+}
+
+@Composable
+private fun Setting(name: String, enabled: Boolean = true, choices: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp).alpha(if (enabled) 1f else 0.35f)) {
+        BasicText(name, style = RelayType.Metadata.copy(fontSize = RelayType.Metadata.fontSize * 1.25f))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) { choices() }
+    }
+}
+
+/** One choice as plain text, in the accent colour when it is the current one. Null [selected] makes it an action. */
+@Composable
+private fun Choice(label: String, selected: Boolean?, enabled: Boolean = true, onClick: () -> Unit) {
+    val pressed = if (selected == null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
+    else Modifier.selectable(selected, enabled, Role.RadioButton, onClick = onClick)
+    Box(pressed.heightIn(min = 48.dp).widthIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+        BasicText(
+            label,
+            style = RelayType.HeroArtist.copy(
+                color = if (selected == true) RelayColors.Signal else RelayColors.Paper,
+                fontSize = RelayType.HeroArtist.fontSize * 0.88f,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun Swatch(label: String, color: Color, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = label }
+            .then(if (selected) Modifier.border(2.dp, RelayColors.Paper) else Modifier)
+            .padding(8.dp)
+            .background(color),
+    )
+}
+
+/** Moves in steps, so a new size is saved a few times during a drag and not at every pixel. */
+@Composable
+private fun TextSize(percent: Int, onChange: (Int) -> Unit) {
+    val current by rememberUpdatedState(percent)
+    val save by rememberUpdatedState(onChange)
+    var width by remember { mutableIntStateOf(0) }
+    val room = TEXT_SIZE_PERCENT.last - TEXT_SIZE_PERCENT.first
+    fun moveTo(size: Float) {
+        val step = (size / TEXT_STEP).roundToInt() * TEXT_STEP
+        step.coerceIn(TEXT_SIZE_PERCENT).let { if (it != current) save(it) }
+    }
+    fun moveToFinger(x: Float) {
+        if (width > 0) moveTo(TEXT_SIZE_PERCENT.first + room * x / width)
+    }
+    Setting("text size  $percent%") {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .onSizeChanged { width = it.width }
+                .pointerInput(Unit) { detectTapGestures { moveToFinger(it.x) } }
+                .dragAlong(::moveToFinger)
+                .focusable()
+                .semantics {
+                    contentDescription = "Text size"
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        current.toFloat(),
+                        TEXT_SIZE_PERCENT.first.toFloat()..TEXT_SIZE_PERCENT.last.toFloat(),
+                        room / TEXT_STEP - 1,
+                    )
+                    setProgress { moveTo(it); true }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val fraction = ((percent - TEXT_SIZE_PERCENT.first) / room.toFloat()).coerceIn(0f, 1f)
+            Bar(fraction, 3.dp)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                Box(Modifier.padding(start = (maxWidth - KNOB) * fraction).size(KNOB).background(RelayColors.Paper))
+            }
+        }
+    }
+}
+
+/**
+ * Relay's real screens at a smaller scale, with the current song, so the preview can't differ
+ * from what the setting does. It can't be pressed.
+ */
+@Composable
+private fun AppearancePreview(
+    shows: PreviewOf,
+    turned: Int,
+    appearance: Appearance,
+    player: PlayerFunctions,
+    albums: List<AlbumGroup>,
+    modifier: Modifier,
+) {
+    val playback = player.playback.takeIf { it.currentTrack != null } ?: SAMPLE_PLAYBACK
+    val shown = previewPlayer(playback, player.artistPicture)
+    val cover = playback.currentTrack?.artworkUri
+    val library: @Composable () -> Unit = {
+        AtWidth(UPRIGHT) { AlbumBrowser(albums.take(9), "Your albums show here.", {}, appearance.libraryView) }
+    }
+    val sideways: @Composable () -> Unit = {
+        AtWidth(SIDEWAYS) { CompositionLocalProvider(LocalLandscape provides true) { PlayingScreen(shown) } }
+    }
+    val playing: @Composable () -> Unit = {
+        Box(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.aspectRatio(SIDEWAYS_SHAPE)) { sideways() }
+        }
+    }
+    Box(modifier.relayBorder().clipToBounds()) {
+        Box(Modifier.fillMaxSize().clearAndSetSemantics { contentDescription = "Preview" }) {
+            val tint = when (shows) {
+                PreviewOf.LIBRARY -> TintPlace.LIBRARY
+                PreviewOf.LYRICS -> TintPlace.LYRICS
+                else -> TintPlace.PLAYING
+            }
+            CompositionLocalProvider(LocalFlowSurface provides null) {
+                RelayBackdrop(cover, { tint.strength(appearance.tintStrength) }, Modifier.matchParentSize())
+                when (shows) {
+                    PreviewOf.PLAYER -> playing()
+                    PreviewOf.LIBRARY -> library()
+                    PreviewOf.LYRICS -> AtWidth(UPRIGHT) {
+                        Lyrics(previewPlayer(playback.copy(positionMs = SAMPLE_LINE_MS, isPlaying = false), null))
+                    }
+                    PreviewOf.SIDEWAYS -> Box(Modifier.fillMaxSize().padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.aspectRatio(SIDEWAYS_SHAPE).border(1.dp, RelayColors.Muted).padding(1.dp).clipToBounds()) {
+                            if (appearance.landscape == LandscapeChoice.PLAYER) sideways()
+                            else AtWidth(SIDEWAYS) {
+                                val tracks = albums.mapNotNull { it.tracks.firstOrNull() }.take(7).ifEmpty { playback.queue }
+                                CoverFlow(tracks, tracks.size / 2, {}, {})
+                            }
+                        }
+                    }
+                    PreviewOf.MOTION -> AnimatedContent(
+                        turned % 2 == 1,
+                        transitionSpec = {
+                            if (appearance.reducedMotion) fadeIn(tween(220)) togetherWith ExitTransition.None
+                            else slideInHorizontally(tween(420)) { it } togetherWith slideOutHorizontally(tween(420)) { -it }
+                        },
+                        label = "page motion",
+                    ) { open -> if (open) playing() else library() }
+                }
+            }
+        }
+        // Takes every touch, so nothing in the preview can play, open or scroll.
+        Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
+    }
+}
+
+/** Draws [content] as if it had a screen this wide, scaled to the room there is. */
+@Composable
+private fun AtWidth(width: Dp, content: @Composable () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density * (maxWidth / width), density.fontScale)) {
+        Box(Modifier.fillMaxSize()) { content() }
+    }
+}
+
+/** Every control is shown and none of them does anything. */
+private fun previewPlayer(playback: PlaybackState, artistPicture: String?) = PlayerFunctions(
+    playback = playback,
+    lyricsText = SAMPLE_LYRICS,
+    artistPicture = artistPicture,
+    presses = PressPoint.entries.associateWith { {} },
+    onSeekTo = {},
+    volume = VolumeLevel(9, 15),
+)
+
+private val BackgroundChoice.label
+    get() = when (this) {
+        BackgroundChoice.THEME -> "Theme"
+        BackgroundChoice.ALBUM -> "Album"
+        BackgroundChoice.STILL -> "Still"
+        BackgroundChoice.PICTURE -> "My picture"
+    }
+
+private val TintStrength.label
+    get() = when (this) {
+        TintStrength.LIGHT -> "Light"
+        TintStrength.SOFT -> "Soft"
+        TintStrength.STRONG -> "Strong"
+    }
+
+private val AccentChoice.label
+    get() = when (this) {
+        AccentChoice.THEME -> "Theme"
+        AccentChoice.BLUE -> "Blue"
+        AccentChoice.GREEN -> "Green"
+        AccentChoice.PINK -> "Pink"
+        AccentChoice.COVER -> "From cover"
+    }
+
+private val PlayerLayoutChoice.label
+    get() = when (this) {
+        PlayerLayoutChoice.THEME -> "Theme"
+        PlayerLayoutChoice.STANDARD -> "Standard"
+        PlayerLayoutChoice.WHEEL -> "Wheel"
+        PlayerLayoutChoice.CASSETTE -> "Cassette"
+    }
+
+private val LandscapeChoice.label get() = if (this == LandscapeChoice.PLAYER) "Player" else "Cover Flow"
+
+private val LyricsSize.label
+    get() = when (this) {
+        LyricsSize.SMALL -> "Small"
+        LyricsSize.MEDIUM -> "Medium"
+        LyricsSize.LARGE -> "Large"
+    }
+
+private val LibraryDensity.choiceLabel
+    get() = when (this) {
+        LibraryDensity.THREE -> "3 across"
+        LibraryDensity.TWO -> "2 across"
+        LibraryDensity.LIST -> "List"
+    }
+
+private const val TEXT_STEP = 5
+private val KNOB = 16.dp
+private const val PREVIEW_SHAPE = 268f / 176f
+private const val SIDEWAYS_SHAPE = 2.1f
+private val UPRIGHT = 390.dp
+private val SIDEWAYS = 660.dp
+
+private const val SAMPLE_LINE_MS = 6_000L
+private const val SAMPLE_LYRICS = "[00:00.00]The words before\n[00:05.00]The line being sung\n[00:10.00]The words that follow\n[00:15.00]And the ones after"
+private val SAMPLE_PLAYBACK = PlaybackState(
+    queue = listOf(Track("preview", "preview", "", "Song title", "Artist")),
+    currentIndex = 0,
+    positionMs = 60_000,
+    durationMs = 200_000,
+)

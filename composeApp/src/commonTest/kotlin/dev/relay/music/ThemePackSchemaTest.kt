@@ -51,7 +51,7 @@ class ThemePackSchemaTest {
 
     @Test
     fun outOfBoundsAndUnknownNamesFailClosed() {
-        assertEquals("Theme pack schema is unsupported.", pack(schemaVersion = 3)?.validate())
+        assertEquals("Theme pack schema is unsupported.", pack(schemaVersion = 4)?.validate())
         assertEquals("Theme button radius is invalid.", pack(chrome = ThemeChrome(buttonRadiusDp = 30))?.validate())
         assertEquals("Theme type scale is invalid.", pack(typography = ThemeTypography(typeScale = 1.5f))?.validate())
         assertNotNull(pack(haptics = ThemeHapticsMapping(mapOf("NOT_AN_ACTION" to "CLICK"))).validate())

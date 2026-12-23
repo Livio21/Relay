@@ -1,5 +1,8 @@
 package dev.relay.music
 
+import androidx.compose.ui.text.TextStyle
+import dev.relay.music.ui.RelayMarqueeText
+import dev.relay.music.ui.asThemedTitle
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -7,7 +10,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -31,11 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,14 +44,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import coil3.compose.AsyncImage
-import androidx.compose.ui.layout.ContentScale
 import dev.relay.music.haptics.HapticAction
+import dev.relay.music.ui.RelayBackdrop
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIcon
-import dev.relay.music.ui.RelayIconButton
 import dev.relay.music.ui.RelayIcons
+import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.RelayType
+import dev.relay.music.ui.TintPlace
 
 internal data class MetroSection(
     val title: String,
@@ -68,7 +66,6 @@ internal data class MetroSection(
 private data class HubState(
     val title: String,
     val nextTitle: String,
-    val isPage: Boolean,
     val sectionIndex: Int,
 )
 
@@ -77,11 +74,9 @@ private const val HUB_SECTION_COUNT = 6
 /**
  * One persistent hub above the pager.
  *
- * The section type is the giant lowercase title with a heading menu chevron and the next
- * section's title sliver. The page type is a back arrow and the parent section title. The whole
- * hub content swaps in place, direction-aware for sibling sections and a crossfade for a type
- * change. The strip never clips the content: it is a frosted layer (blurred cover + ink scrim)
- * and the Now Playing sheet slides beneath it.
+ * It holds the giant lowercase title with a menu chevron and a sliver of the next section's
+ * title. The content swaps in place, in the direction of the section. Pushed pages have no hub:
+ * the page flow draws the name of the page below at their top edge.
  */
 @Composable
 internal fun MetroPageHeading(
@@ -89,43 +84,28 @@ internal fun MetroPageHeading(
     nextTitle: String,
     onOpenSections: () -> Unit,
     onNext: () -> Unit,
-    onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    backdropArtworkUri: String? = null,
     sectionIndex: Int = 0,
+    titleMoves: Boolean = true,
 ) {
+    val height = if (LocalLandscape.current) 48.dp else 64.dp
+    val style = RelayType.SectionTitle.let {
+        if (LocalLandscape.current) it.copy(fontSize = it.fontSize * 0.75f, lineHeight = it.lineHeight * 0.75f) else it
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(height)
             .zIndex(1f),
     ) {
-        if (backdropArtworkUri != null) {
-            AsyncImage(
-                model = backdropArtworkUri,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize().blur(26.dp).alpha(0.85f),
-            )
-        }
-        Box(
-            modifier = Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    0f to RelayColors.Ink.copy(alpha = 0.84f),
-                    0.7f to RelayColors.Ink.copy(alpha = 0.74f),
-                    1f to RelayColors.Ink.copy(alpha = 0.64f),
-                ),
-            ),
-        )
         AnimatedContent(
             targetState = HubState(
                 title = title.lowercase(),
                 nextTitle = nextTitle.lowercase(),
-                isPage = onBack != null,
                 sectionIndex = sectionIndex,
             ),
             transitionSpec = {
-                if (initialState.isPage || targetState.isPage || initialState.sectionIndex == targetState.sectionIndex) {
+                if (initialState.sectionIndex == targetState.sectionIndex) {
                     fadeIn(tween(180)) togetherWith fadeOut(tween(120))
                 } else {
                     val delta = (targetState.sectionIndex - initialState.sectionIndex + HUB_SECTION_COUNT) % HUB_SECTION_COUNT
@@ -137,75 +117,72 @@ internal fun MetroPageHeading(
             label = "hub",
             modifier = Modifier.matchParentSize(),
         ) { state ->
-            if (state.isPage) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(end = 64.dp)
+                        .padding(start = 12.dp)
+                        .clickable(role = Role.Button) { onOpenSections() }
+                        .semantics { contentDescription = "Open sections" },
+                    verticalAlignment = Alignment.Bottom,
                 ) {
-                    RelayIconButton(
-                        icon = RelayIcons.Back,
-                        description = "Back",
-                        onClick = { onBack?.invoke() },
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
                     BasicText(
                         text = state.title,
-                        style = RelayType.SectionTitle.copy(color = RelayColors.Paper),
+                        style = style.copy(color = RelayColors.Paper),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(if (titleMoves) Modifier.movingTitle(state.title, style.fontSize, main = true) else Modifier),
+                    )
+                    RelayIcon(
+                        icon = RelayIcons.ChevronDown,
+                        description = null,
+                        tint = RelayColors.Signal,
+                        size = 20.dp,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
                     )
                 }
-            } else {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(end = 64.dp)
-                            .padding(start = 12.dp)
-                            .clickable(role = Role.Button) { onOpenSections() }
-                            .semantics { contentDescription = "Open sections" },
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
-                        BasicText(
-                            text = state.title,
-                            style = RelayType.SectionTitle.copy(color = RelayColors.Paper),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                            modifier = Modifier.weight(1f),
-                        )
-                        RelayIcon(
-                            icon = RelayIcons.ChevronDown,
-                            description = null,
-                            tint = RelayColors.Signal,
-                            size = 20.dp,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .width(64.dp)
-                            .height(64.dp)
-                            .clipToBounds()
-                            .clickable(role = Role.Button) { onNext() }
-                            .semantics { contentDescription = "Go to ${state.nextTitle}" }
-                            .padding(start = 8.dp),
-                        contentAlignment = Alignment.BottomStart,
-                    ) {
-                        BasicText(
-                            text = state.nextTitle,
-                            style = RelayType.SectionTitle.copy(color = RelayColors.Muted),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                        )
-                    }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .width(64.dp)
+                        .height(height)
+                        .clipToBounds()
+                        .clickable(role = Role.Button) { onNext() }
+                        .semantics { contentDescription = "Go to ${state.nextTitle}" }
+                        .padding(start = 8.dp),
+                    contentAlignment = Alignment.BottomStart,
+                ) {
+                    BasicText(
+                        text = state.nextTitle,
+                        style = style.copy(color = RelayColors.Muted),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                    )
                 }
             }
         }
     }
+}
+
+/** A name in a list that grows into the title of the page it opens. */
+@Composable
+internal fun MovingName(text: String, style: TextStyle, modifier: Modifier = Modifier) =
+    RelayMarqueeText(text, style, modifier.movingTitle(text, style.fontSize))
+
+/** The title of a pushed page. It grows out of the name that was tapped to open the page. */
+@Composable
+internal fun PageTitle(text: String, modifier: Modifier = Modifier) {
+    val title = text.asThemedTitle()
+    RelayMarqueeText(
+        text = title,
+        style = RelayType.HeroTitle,
+        modifier = modifier.fillMaxWidth().padding(bottom = 12.dp).movingTitle(title, RelayType.HeroTitle.fontSize, main = true),
+    )
 }
 
 /** Full-screen, dark section chooser. The host owns the overlay; no pack-provided UI. */
@@ -219,28 +196,14 @@ internal fun MetroSectionMenu(
     onClose: () -> Unit,
 ) {
     val dismissInteraction = remember { MutableInteractionSource() }
-    Box(modifier = Modifier.fillMaxSize().background(RelayColors.Ink)) {
-        if (artworkUri != null) {
-            AsyncImage(
-                model = artworkUri,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize().blur(18.dp).alpha(0.78f),
-            )
-        }
-        Box(
-            modifier = Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    0f to RelayColors.Ink.copy(alpha = 0.04f),
-                    0.55f to RelayColors.Ink.copy(alpha = 0.22f),
-                    1f to RelayColors.Ink.copy(alpha = 0.58f),
-                ),
-            ),
-        )
+    Box(modifier = Modifier.fillMaxSize()) {
+        RelayBackdrop(artworkUri, { TintPlace.LYRICS.strength(RelayPresentation.tintStrength) }, Modifier.matchParentSize())
         BoxWithConstraints(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-            val topHeight = maxHeight * 0.30f
-            val listHeight = maxHeight * 0.60f
-            val bottomHeight = maxHeight * 0.10f
+            // Sideways the sections need nearly all of the height.
+            val landscape = LocalLandscape.current
+            val topHeight = maxHeight * (if (landscape) 0.07f else 0.30f)
+            val listHeight = maxHeight * (if (landscape) 0.86f else 0.60f)
+            val bottomHeight = maxHeight * (if (landscape) 0.07f else 0.10f)
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
@@ -258,7 +221,7 @@ internal fun MetroSectionMenu(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
                         verticalArrangement = Arrangement.Bottom,
                     ) {
-                        if (signature.isNotBlank()) {
+                        if (signature.isNotBlank() && !landscape) {
                             BasicText(
                                 text = signature,
                                 style = RelayType.SectionTitle.copy(
@@ -278,17 +241,7 @@ internal fun MetroSectionMenu(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(listHeight)
-                        .drawBehind {
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.08f to RelayColors.Ink.copy(alpha = 0.80f),
-                                    0.92f to RelayColors.Ink.copy(alpha = 0.80f),
-                                    1f to Color.Transparent,
-                                ),
-                            )
-                        },
+                        .height(listHeight),
                 ) {
                     sections.forEachIndexed { index, section ->
                         val isCurrent = index == currentIndex

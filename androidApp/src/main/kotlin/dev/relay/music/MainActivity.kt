@@ -1,5 +1,7 @@
 package dev.relay.music
 
+import dev.relay.music.playback.VolumeLevel
+import dev.relay.music.playback.DeviceVolume
 import android.Manifest
 import android.content.Intent
 import android.content.IntentFilter
@@ -36,7 +38,6 @@ import com.journeyapps.barcodescanner.ScanOptions
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.net.toUri
-import androidx.documentfile.provider.DocumentFile
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -44,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.relay.music.library.LocalMusicSource
+import dev.relay.music.library.DownloadDetails
 import dev.relay.music.library.DownloadsController
 import dev.relay.music.library.FavoriteTrackEntity
 import dev.relay.music.library.ListeningHistoryEntity
@@ -61,7 +63,8 @@ import dev.relay.music.SyncConflictNotice
 import dev.relay.music.library.RelayStorage
 import dev.relay.music.library.RemoteTrackDownloadClient
 import dev.relay.music.library.RemoteTrackDownloadResult
-import dev.relay.music.library.OfflineDownloadEntity
+import dev.relay.music.library.RelayArtwork
+import dev.relay.music.library.needsDetails
 import dev.relay.music.library.PlaylistEntryEntity
 import dev.relay.music.library.AutomaticBackupScheduler
 import dev.relay.music.library.BackupRestoreCoordinator
@@ -82,6 +85,8 @@ import dev.relay.music.sync.generateLanQr
 import dev.relay.music.sync.PlayTogetherCoordinator
 import dev.relay.music.sync.PlayTogetherApplyResult
 import dev.relay.music.wallpaper.AlbumWallpaperService
+import dev.relay.music.wallpaper.WallpaperAudio
+import dev.relay.music.wallpaper.withSoundReactive
 import dev.relay.music.lastfm.LastFmApi
 import dev.relay.music.lastfm.LastFmConnectionState
 import dev.relay.music.lastfm.LastFmResult
@@ -91,11 +96,14 @@ import dev.relay.music.lastfm.SessionKeyStore
 import dev.relay.music.lastfm.asListeningEvent
 import dev.relay.music.haptics.LocalRelayHaptics
 import dev.relay.music.haptics.resolveHaptic
+import dev.relay.music.metadata.ArtistPictures
+import dev.relay.music.metadata.ArtworkCache
 import dev.relay.music.metadata.MetadataRepairCoordinator
 import dev.relay.music.platform.AndroidHaptics
 import dev.relay.music.platform.DiagnosticsLog
 import dev.relay.music.platform.UserMessenger
 import dev.relay.music.metadata.MusicBrainzApi
+import dev.relay.music.model.ArtistPicture
 import dev.relay.music.metadata.AppleSearchApi
 import dev.relay.music.lyrics.LyricsApi
 import dev.relay.music.lyrics.LyricsController
@@ -110,6 +118,7 @@ import dev.relay.music.model.offlineDownloadsToEvict
 import dev.relay.music.extension.RepositoryDescriptor
 import dev.relay.music.extension.ExtensionCatalogEntry
 import dev.relay.music.extension.ThemeAssetStore
+import dev.relay.music.extension.importOwnPicture
 import dev.relay.music.extension.ThemeBackground
 import dev.relay.music.extension.ExtensionInstallCoordinator
 import dev.relay.music.extension.RepositoryCatalogClient
@@ -160,7 +169,11 @@ import dev.relay.music.model.newListeningEventsForImport
 import dev.relay.music.model.OfflineDownload
 import dev.relay.music.model.Playlist
 import dev.relay.music.model.SleepTimer
-import dev.relay.music.model.withMetadataOverride
+import dev.relay.music.model.MetadataHealth
+import dev.relay.music.model.metadataHealth
+import dev.relay.music.model.resolveEffectiveMetadata
+import dev.relay.music.settings.Appearance
+import dev.relay.music.settings.BackgroundChoice
 import dev.relay.music.settings.RelaySettings
 import dev.relay.music.settings.activeShuffleProfile
 import dev.relay.music.settings.BackupSchedule
@@ -234,9 +247,21 @@ class MainActivity : ComponentActivity() {
     private val metadataRepair by lazy {
         MetadataRepairCoordinator(applicationContext, userLibraryDao, musicBrainzApi, appleSearchApi)
     }
+    private val artistPictureFinder by lazy {
+        ArtistPictures(
+            index = File(noBackupFilesDir, "relay-artists.json"),
+            musicBrainz = musicBrainzApi::entry,
+            wikimedia = musicBrainzApi::wikimedia,
+            save = { ArtworkCache.fetch(applicationContext, it) },
+        )
+    }
+    private var volume by mutableStateOf<VolumeLevel?>(null)
+    private val deviceVolume by lazy { DeviceVolume(applicationContext) { volume = it } }
+    private var artistPictures by mutableStateOf(emptyMap<String, ArtistPicture>())
     private val userLibraryDao by lazy { UserLibraryStore.database(this).userLibraryDao() }
     private val settingsStore by lazy { RoomSettingsStore(userLibraryDao) }
     private var loadJob: Job? = null
+    private var appearanceJob: Job? = null
     private var sourceSearchJob: Job? = null
     private var tracks by mutableStateOf(emptyList<Track>())
     private var libraryState by mutableStateOf<LibraryUiState>(LibraryUiState.StorageRequired)
@@ -281,6 +306,8 @@ class MainActivity : ComponentActivity() {
     private var metadataSearchMessage by mutableStateOf<String?>(null)
     private var metadataCandidateTrackKey by mutableStateOf<String?>(null)
     private var metadataIgnoredTrackKeys by mutableStateOf(emptySet<String>())
+    private var metadataFillProgress by mutableStateOf<String?>(null)
+    private var metadataFillJob: Job? = null
     private var queueRestored = false
     private var lastHistoryTrackKey: String? = null
     private var lastQueue: List<Track>? = null
@@ -377,6 +404,8 @@ class MainActivity : ComponentActivity() {
             modifySettings = { transform -> settingsStore.save(transform(relaySettings)) },
             onLibraryChanged = ::refreshLibrary,
             messenger = messenger,
+            sources = extensionSources,
+            enabledSources = { enabledSourceEntries() },
         )
     }
 
@@ -495,6 +524,18 @@ class MainActivity : ComponentActivity() {
                     messenger.info("Theme background imported.", longLength = false)
                 },
                 onFailure = { error -> messenger.error(error.message ?: "Could not import the background image.", error) },
+            )
+        }
+    }
+
+    private val ownPictureLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@registerForActivityResult
+        activityScope.launch {
+            withContext(Dispatchers.IO) { themeAssets.importOwnPicture(this@MainActivity, uri) }.fold(
+                onSuccess = {
+                    saveAppearance(relaySettings.appearance.copy(background = BackgroundChoice.PICTURE, picture = it))
+                },
+                onFailure = { error -> messenger.error("Relay can't use that picture.", error) },
             )
         }
     }
@@ -627,12 +668,11 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            saveWallpaperSettings(relaySettings)
+            // The choice is already saved; playback only has to try the capture again.
+            WallpaperAudio.onAppShown()
         } else {
-            saveWallpaperSettings(
-                relaySettings.copy(wallpaperPreset = relaySettings.wallpaperPreset.copy(soundReactive = false)),
-            )
-            messenger.info("Sound-reactive wallpaper needs microphone permission.", longLength = true)
+            saveWallpaperSettings(relaySettings.copy(wallpaperPreset = relaySettings.wallpaperPreset.withSoundReactive(false)))
+            messenger.info("The visualizer needs microphone permission. You can allow it in Android's settings for Relay.", longLength = true)
         }
     }
 
@@ -751,6 +791,8 @@ class MainActivity : ComponentActivity() {
                     lyricsText = lyricsController.text,
                     lyricsTrackKey = lyricsController.trackKey,
                     lyricsMessage = lyricsController.message,
+                    artistPictures = artistPictures,
+                    volume = volume,
                     sleepTimer = sleepTimerController.current,
                     lastFmConnectionState = lastFmAccount.connectionState,
                     lastFmErrorMessage = lastFmAccount.errorMessage,
@@ -769,6 +811,8 @@ class MainActivity : ComponentActivity() {
                     remoteTrackDownload = remoteTrackDownload,
                     downloadedRemoteTrackKeys = downloadedRemoteTrackKeys,
                     offlineDownloads = offlineDownloads,
+                    downloadRepairProgress = downloadsController.repairProgress,
+                    metadataFillProgress = metadataFillProgress,
                     syncConflicts = syncConflicts,
                     lanSync = lanSync,
                     pairedDevices = pairedDevices,
@@ -779,6 +823,8 @@ class MainActivity : ComponentActivity() {
                     localProfile = localProfile,
                     listeningEvents = listeningEvents,
                     nowEpochMs = System.currentTimeMillis(),
+                    utcOffsetMs = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()).toLong(),
+                    wallpaperProblem = WallpaperAudio.problem.collectAsState().value,
                     albumChartSpecs = albumChartSpecs,
                 ),
                 actions = RelayAppActions(
@@ -830,6 +876,8 @@ class MainActivity : ComponentActivity() {
                     onSearchMetadata = ::searchMetadata,
                     onMetadataReviewIgnored = ::ignoreMetadataReview,
                     onLoadLyrics = lyricsController::load,
+                    onFindArtistPicture = ::findArtistPicture,
+                    onVolumeStep = deviceVolume::step,
                     onSaveLyrics = lyricsController::save,
                     onFetchLyrics = lyricsController::fetch,
                     onSelectSleepTimer = sleepTimerController::select,
@@ -860,6 +908,8 @@ class MainActivity : ComponentActivity() {
                     onSourceAccountCancel = ::handleSourceAccountCancel,
                     onRefreshExtensions = { refreshAllRepositories(announceUpdates = false) },
                     onDownloadRemoteTrack = ::downloadRemoteTrack,
+                    onFillMetadata = ::fillMetadata,
+                    onRepairDownloads = downloadsController::repairDetails,
                     onDeleteDownload = downloadsController::delete,
                     onDeleteAllDownloads = downloadsController::deleteAll,
                     onDownloadLimitChange = downloadsController::setStorageLimit,
@@ -882,6 +932,8 @@ class MainActivity : ComponentActivity() {
                     onExportDiagnostics = ::launchDiagnosticsExport,
                     onOpenExternalUrl = ::openExternalUrl,
                     onPickShuffleSeed = ::pickShuffleSeed,
+                    onAppearanceChange = ::saveAppearance,
+                    onPickOwnPicture = { ownPictureLauncher.launch(arrayOf("image/jpeg", "image/png", "image/webp")) },
                     onWallpaperSettingsChange = ::saveWallpaperSettings,
                     onOpenAlbumWallpaperPicker = ::openAlbumWallpaperPicker,
                 ),
@@ -911,7 +963,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Android lets the visualizer start only while Relay is on screen.
+        WallpaperAudio.onAppShown()
+        deviceVolume.start()
         refreshLibrary()
+    }
+
+    override fun onStop() {
+        deviceVolume.stop()
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -950,6 +1010,14 @@ class MainActivity : ComponentActivity() {
         activityScope.launch(Dispatchers.IO) {
             settingsStore.save(settings)
         }
+    }
+
+    /** Shows the choice at once and then stores it, so quick presses in a row build on each other. */
+    private fun saveAppearance(appearance: Appearance) {
+        val chosen = relaySettings.copy(appearance = appearance)
+        relaySettings = chosen
+        appearanceJob?.cancel()
+        appearanceJob = activityScope.launch { settingsStore.save(chosen) }
     }
 
     private fun saveWallpaperSettings(settings: RelaySettings) {
@@ -994,15 +1062,26 @@ class MainActivity : ComponentActivity() {
                     userLibraryDao.metadataOverrides().associateBy { it.sourceId + "\u0000" + it.trackId } to
                         userLibraryDao.metadataLookups().associateBy { it.sourceId + "\u0000" + it.trackId }
                 }
+                val downloads = withContext(Dispatchers.IO) { DownloadDetails(userLibraryDao.offlineDownloadList()) }
                 val sourceTracks = localMusicSource.tracks()
                 metadataIgnoredTrackKeys = sourceTracks.filter { track ->
                     lookups[track.key()]?.let { it.suppressed && it.sourceRevision == track.sourceRevision } == true
                 }.mapTo(mutableSetOf()) { it.key() }
                 tracks = sourceTracks.map { track ->
-                    track.withMetadataOverride(overrides[track.key()]?.asOverride())
+                    track.resolveEffectiveMetadata(
+                        userOverride = overrides[track.key()]?.asOverride(),
+                        trustedSource = downloads.layerFor(track),
+                    ).track
                 }
                 libraryState = LibraryUiState.Ready
                 restoreQueueIfAvailable()
+                withContext(Dispatchers.IO) {
+                    RelayArtwork.deleteUnused(
+                        RelayArtwork.directory(this@MainActivity),
+                        userLibraryDao.savedArtworkUris().toSet() + artistPictureFinder.savedAddresses() +
+                            (sourceTracks + tracks + playerEngine.state.value.queue).mapNotNull { it.artworkUri },
+                    )
+                }
             } catch (_: SecurityException) {
                 libraryState = LibraryUiState.Error("Relay folder access was removed. Choose it again in Settings.")
             } catch (_: Exception) {
@@ -1102,7 +1181,7 @@ class MainActivity : ComponentActivity() {
                 offlineDownloadUris = downloads.associate { "${it.sourceId}\u0000${it.trackId}" to it.documentUri }
                 offlineDownloads = downloads
                     .sortedByDescending { it.downloadedAtEpochMs }
-                    .map { OfflineDownload(it.sourceId, it.trackId, it.title ?: it.trackId, it.sizeBytes) }
+                    .map { OfflineDownload(it.sourceId, it.trackId, it.title ?: it.trackId, it.sizeBytes, it.needsDetails) }
             }
         }
         activityScope.launch {
@@ -1549,27 +1628,7 @@ class MainActivity : ComponentActivity() {
                 }
             }) {
                 is RemoteTrackDownloadResult.Success -> {
-                    withContext(Dispatchers.IO) {
-                        val previous = userLibraryDao.offlineDownload(track.sourceId, track.id)
-                        userLibraryDao.saveOfflineDownload(
-                            OfflineDownloadEntity(
-                                sourceId = track.sourceId,
-                                trackId = track.id,
-                                documentUri = result.documentUri,
-                                mimeType = result.mimeType,
-                                sizeBytes = result.sizeBytes,
-                                downloadedAtEpochMs = System.currentTimeMillis(),
-                                title = track.title,
-                            ),
-                        )
-                        previous?.documentUri
-                            ?.takeIf { it != result.documentUri }
-                            ?.let { uri ->
-                                runCatching {
-                                    DocumentFile.fromSingleUri(this@MainActivity, uri.toUri())?.delete()
-                                }
-                            }
-                    }
+                    downloadsController.save(track, result)
                      refreshLibrary()
                      val limitGb = relaySettings.downloadStorageLimitGb
                      if (relaySettings.downloadAutoCleanup && limitGb > 0) {
@@ -2532,6 +2591,33 @@ class MainActivity : ComponentActivity() {
                 }
                 is MetadataRepairCoordinator.SearchOutcome.Failure -> metadataSearchMessage = outcome.message
             }
+        }
+    }
+
+    /** Starts the bulk metadata run, or stops it when it is already running. */
+    private fun fillMetadata() {
+        if (metadataFillJob?.isActive == true) {
+            metadataFillJob?.cancel()
+            return
+        }
+        metadataFillJob = activityScope.launch {
+            try {
+                val incomplete = tracks.filter {
+                    it.metadataHealth() == MetadataHealth.NEEDS_REVIEW && it.key() !in metadataIgnoredTrackKeys
+                }
+                val result = metadataRepair.fillGaps(incomplete, tracks) { metadataFillProgress = it }
+                messenger.info(result.summary(), longLength = true)
+            } finally {
+                metadataFillProgress = null
+                refreshLibrary()
+            }
+        }
+    }
+
+    private fun findArtistPicture(key: String) {
+        if (key in artistPictures) return
+        activityScope.launch {
+            withContext(Dispatchers.IO) { artistPictureFinder.find(key) }?.let { artistPictures = artistPictures + (key to it) }
         }
     }
 

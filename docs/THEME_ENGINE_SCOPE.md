@@ -284,6 +284,13 @@ maintainable.
 
 ## 5. Proposed schema v3 (sketch)
 
+**Built in 1.4.0:** one part of v3, `layouts`, for the playing screen only. The rest of this
+section is still a sketch. `"layouts": {"player": "WHEEL"}` names one of Relay's own
+(`STANDARD`, `WHEEL`, `CASSETTE`). In place of a name, `player` can hold a `portrait` and a
+`landscape` side, each with `width`, `height` and `parts`; the fields of a part are in
+`extension/ThemeLayouts.kt` and the rules in `player/PlayerLayout.kt`. A layout that breaks a
+rule means the standard one, and the theme still applies.
+
 The recipe from 4.0 chooses the anatomy; the token sketch below styles it. A
 v3 pack carries both, with defaults for anything omitted.
 

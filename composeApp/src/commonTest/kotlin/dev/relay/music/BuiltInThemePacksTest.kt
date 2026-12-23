@@ -25,7 +25,7 @@ class BuiltInThemePacksTest {
     @Test
     fun bundledThemesAreValidAndCannotBeOverridden() {
         assertEquals(
-            setOf("relay.theme.material3", "relay.theme.zune", "relay.theme.ipod-classic"),
+            setOf("relay.theme.material3", "relay.theme.zune", "relay.theme.ipod-classic", "relay.theme.cassette"),
             builtInThemePacks.map { it.id }.toSet(),
         )
         assertTrue(builtInThemePacks.all { it.validate() == null })
@@ -50,7 +50,7 @@ class BuiltInThemePacksTest {
             assertTrue(RelayPresentation.effects.isEmpty())
             assertEquals(ThemeLibraryLayout.LIST, RelayPresentation.libraryLayout)
             assertEquals(ThemePlayerLayout.STANDARD, RelayPresentation.playerLayout)
-            assertEquals(ThemeBackground.NONE, RelayPresentation.background)
+            assertEquals(ThemeBackground.ARTWORK_BLEED, RelayPresentation.background)
         }
     }
 

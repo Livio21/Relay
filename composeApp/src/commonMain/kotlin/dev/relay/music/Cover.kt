@@ -1,0 +1,83 @@
+package dev.relay.music
+
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayType
+
+/** A round picture whose edge melts into whatever is behind it. */
+@Composable
+internal fun RoundPicture(uri: String, modifier: Modifier = Modifier, description: String? = null) = AsyncImage(
+    model = uri,
+    contentDescription = description,
+    contentScale = ContentScale.Crop,
+    // Faces are usually in the upper part of a portrait.
+    alignment = BiasAlignment(0f, -0.5f),
+    modifier = modifier
+        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            drawRect(
+                Brush.radialGradient(0.45f to Color.Black, 1f to Color.Transparent, radius = size.minDimension / 2),
+                blendMode = BlendMode.DstIn,
+            )
+        },
+)
+
+/**
+ * One album cover, wherever it is shown. Covers with the same address travel between pages;
+ * [main] marks the page's own cover, and [whole] shows all of a picture that is not square.
+ */
+@Composable
+internal fun RelayCover(
+    uri: String?,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    main: Boolean = false,
+    whole: Boolean = false,
+    emptyLabel: String = "NO ART",
+) {
+    if (uri == null) {
+        Box(modifier.background(RelayColors.Panel), contentAlignment = Alignment.Center) {
+            BasicText(emptyLabel, style = RelayType.Utility, modifier = Modifier.padding(4.dp))
+        }
+        return
+    }
+    val flow = LocalFlowSurface.current?.flow
+    var loaded by remember(uri) { mutableStateOf<Painter?>(null) }
+    // The picture that travelled here stays until this page has its own, so nothing blinks.
+    val standIn = remember(uri) { flow?.standIn(uri) }
+    val scale = if (whole) ContentScale.Fit else ContentScale.Crop
+    Box(modifier.movingCover(uri, loaded ?: standIn, main, whole)) {
+        if (loaded == null && standIn != null) Image(standIn, null, Modifier.fillMaxSize(), contentScale = scale)
+        AsyncImage(
+            model = uri,
+            contentDescription = description,
+            contentScale = scale,
+            onSuccess = { loaded = it.painter },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}

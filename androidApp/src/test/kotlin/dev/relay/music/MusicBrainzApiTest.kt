@@ -1,6 +1,9 @@
 package dev.relay.music.metadata
 
 import dev.relay.music.model.MetadataCandidate
+import dev.relay.music.model.MetadataOverride
+import dev.relay.music.model.Track
+import dev.relay.music.model.gapsFilledFrom
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.CountDownLatch
@@ -10,9 +13,12 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 class MusicBrainzApiTest {
     @Test
@@ -135,6 +141,66 @@ class MusicBrainzApiTest {
             releaseFirst.countDown()
             executor.shutdownNow()
         }
+    }
+
+    @Test
+    fun twoCreditedArtistsKeepTheWordsBetweenThem() {
+        val result = Json.parseToJsonElement(
+            """{"recordings":[{"id":"r","title":"Telephone","artist-credit":[
+                {"name":"Lady Gaga","joinphrase":" feat. ","artist":{"id":"gaga","name":"Lady Gaga"}},
+                {"name":"Beyoncé","artist":{"id":"bey","name":"Beyoncé"}}]}]}""",
+        ).jsonObject.musicBrainzCandidates().single()
+
+        assertEquals("Lady Gaga feat. Beyoncé", result.artist)
+        assertEquals("gaga", result.artistId)
+    }
+
+    @Test
+    fun appleCoverNeedsTheSameTitleAndArtist() {
+        val results = Json.parseToJsonElement(
+            """{"results":[
+                {"trackName":"Halo (Karaoke)","artistName":"Party Band","artworkUrl100":"https://a.test/wrong/100x100bb.jpg"},
+                {"trackName":"HALO","artistName":"Beyonce","artworkUrl100":"https://a.test/right/100x100bb.jpg"}]}""",
+        ).jsonObject
+
+        assertEquals("https://a.test/right/100x100bb.jpg", results.appleArtwork("Halo", "Beyoncé"))
+        assertEquals(null, results.appleArtwork("Halo", "Depeche Mode"))
+    }
+
+    @Test
+    fun aMissingLargeCoverFallsBackToTheNextSize() {
+        val sizes = coverSizes("https://coverartarchive.org/release/1234-abcd/front-250")
+        val asked = mutableListOf<String>()
+
+        val found = firstAvailable(sizes) { url ->
+            asked += url
+            check(!url.endsWith("-1200")) { "HTTP 404" }
+            url
+        }
+
+        assertEquals("https://coverartarchive.org/release/1234-abcd/front", found)
+        assertEquals(sizes.take(2), asked)
+        assertEquals(
+            listOf("https://a.test/1200x1200bb.jpg", "https://a.test/600x600bb.jpg"),
+            coverSizes("https://a.test/100x100bb.jpg"),
+        )
+        assertFailsWith<java.io.IOException> { firstAvailable(sizes) { throw java.io.IOException("offline") } }
+    }
+
+    @Test
+    fun fillingGapsLeavesWhatIsAlreadyThere() {
+        val track = Track(
+            id = "1", sourceId = "local", playbackUri = "", title = "Halo", artist = "Unknown artist", trackNumber = 7,
+        )
+        val match = candidate(title = "Other title", artist = "Beyoncé", album = "I Am", recordingId = "r")
+
+        val edits = track.gapsFilledFrom(match, MetadataOverride(album = "My album"))
+
+        assertEquals(null, edits.title)
+        assertEquals("Beyoncé", edits.artist)
+        assertEquals("My album", edits.album)
+        assertEquals(null, edits.trackNumber)
+        assertEquals(1, edits.discNumber)
     }
 
     private fun target(

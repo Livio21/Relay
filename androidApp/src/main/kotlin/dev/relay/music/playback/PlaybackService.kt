@@ -1,10 +1,6 @@
 package dev.relay.music.playback
 
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -34,6 +30,7 @@ import dev.relay.music.lastfm.LastFmStore
 import dev.relay.music.lastfm.LastFmTracker
 import dev.relay.music.lastfm.SessionKeyStore
 import dev.relay.music.library.LocalArtworkCache
+import dev.relay.music.library.RelayArtwork
 import dev.relay.music.library.RoomNowPlayingSnapshotStore
 import dev.relay.music.library.UserLibraryStore
 import dev.relay.music.playback.parseReplayGainDb
@@ -44,16 +41,19 @@ import dev.relay.music.playback.crossfadeStage
 import dev.relay.music.playback.effectiveCrossfadeMs
 import dev.relay.music.settings.RelaySettings
 import dev.relay.music.widget.NowPlayingWidget
+import dev.relay.music.metadata.ArtworkCache
 import dev.relay.music.wallpaper.AlbumWallpaperService
+import dev.relay.music.wallpaper.WallpaperAudio
 import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.channels.Channel
-import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.pow
 
 class PlaybackService : MediaSessionService() {
@@ -65,12 +65,13 @@ class PlaybackService : MediaSessionService() {
     private var wallpaperAudioVisualizer: WallpaperAudioVisualizer? = null
     private var audioSettings = RelaySettings()
     private var lastFmTracker: LastFmTracker? = null
-    private var wallpaperVisibilityReceiverRegistered = false
-    private val wallpaperVisibilityReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = updateWallpaperVisualizerEnabled()
-    }
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val snapshotScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val snapshotWrites = Channel<NowPlayingSnapshot>(Channel.CONFLATED)
+    private val snapshotWrites = Channel<PendingSnapshot>(Channel.CONFLATED)
+    private class PendingSnapshot(val snapshot: NowPlayingSnapshot, val remoteArtwork: String?)
+    private val remoteArtworkKeys = ConcurrentHashMap<String, String>()
+    @Volatile private var failedArtwork: String? = null
+    private var artworkDownload: Job? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var fadeInStartedAtMs: Long? = null
     private var transitionFadePending = false
@@ -86,7 +87,7 @@ class PlaybackService : MediaSessionService() {
     private val snapshotStore by lazy {
         RoomNowPlayingSnapshotStore(UserLibraryStore.database(this).userLibraryDao())
     }
-    private val artworkCache by lazy { LocalArtworkCache(File(cacheDir, "relay-artwork")) }
+    private val artworkCache by lazy { LocalArtworkCache(RelayArtwork.directory(this)) }
     private val snapshotTick = object : Runnable {
         override fun run() {
             val currentPlayer = player ?: return
@@ -100,17 +101,16 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         sessionPlaying = false
         snapshotScope.launch {
-            for (snapshot in snapshotWrites) {
-                snapshotStore.write(snapshot)
-                NowPlayingWidget().updateAll(this@PlaybackService)
-                sendBroadcast(Intent(AlbumWallpaperService.ACTION_SNAPSHOT_CHANGED).setPackage(packageName))
-            }
+            for (snapshot in snapshotWrites) publishSnapshot(snapshot)
         }
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory()))
             .build()
             .apply { setAudioAttributes(AudioAttributes.DEFAULT, true) }
-        registerWallpaperVisibilityReceiver()
+        // A new wallpaper on screen starts capture; Relay coming to the front retries a refused one.
+        mainScope.launch {
+            combine(WallpaperAudio.visibleEngines, WallpaperAudio.appShown) { _, _ -> }.collect { updateWallpaperVisualizer() }
+        }
         observePlaybackSettings()
         lastFmTracker = LastFmTracker(
             api = LastFmApi(BuildConfig.LASTFM_API_KEY, BuildConfig.LASTFM_SHARED_SECRET),
@@ -157,7 +157,7 @@ class PlaybackService : MediaSessionService() {
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     sessionPlaying = isPlaying
-                    updateWallpaperVisualizerEnabled()
+                    updateWallpaperVisualizer()
                     mainHandler.removeCallbacks(snapshotTick)
                     if (isPlaying) mainHandler.postDelayed(snapshotTick, SNAPSHOT_WRITE_INTERVAL_MS)
                     if (isPlaying) {
@@ -204,8 +204,7 @@ class PlaybackService : MediaSessionService() {
         snapshotScope.cancel()
         audioEffects?.release()
         wallpaperAudioVisualizer?.release()
-        if (wallpaperVisibilityReceiverRegistered) unregisterReceiver(wallpaperVisibilityReceiver)
-        wallpaperVisibilityReceiverRegistered = false
+        mainScope.cancel()
         player?.release()
         mediaSession = null
         player = null
@@ -222,7 +221,7 @@ class PlaybackService : MediaSessionService() {
                     player?.setPlaybackSpeed(settings.playbackSpeed)
                     crossfadePreloader?.setPlaybackSpeed(settings.playbackSpeed)
                     audioEffects?.apply(settings)
-                    updateWallpaperVisualizerEnabled()
+                    updateWallpaperVisualizer()
                     if (!canCrossfade()) cancelCrossfade()
                     applyVolume()
                 }
@@ -237,28 +236,19 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun attachWallpaperAudioVisualizer(audioSessionId: Int) {
+        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET) return
         wallpaperAudioVisualizer?.release()
-        wallpaperAudioVisualizer = WallpaperAudioVisualizer(this, audioSessionId).also { visualizer ->
-            visualizer.setEnabled(shouldCaptureWallpaperAudio())
-        }
+        wallpaperAudioVisualizer = WallpaperAudioVisualizer(this, audioSessionId)
+        updateWallpaperVisualizer()
     }
 
-    private fun registerWallpaperVisibilityReceiver() {
-        val filter = IntentFilter(AlbumWallpaperService.ACTION_VISIBILITY_CHANGED)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(wallpaperVisibilityReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(wallpaperVisibilityReceiver, filter)
-        }
-        wallpaperVisibilityReceiverRegistered = true
-    }
-
-    private fun shouldCaptureWallpaperAudio(): Boolean =
-        player?.isPlaying == true && audioSettings.wallpaperPreset.soundReactive && AlbumWallpaperService.hasVisibleEngine()
-
-    private fun updateWallpaperVisualizerEnabled() {
-        wallpaperAudioVisualizer?.setEnabled(shouldCaptureWallpaperAudio())
+    private fun updateWallpaperVisualizer() {
+        val preset = audioSettings.wallpaperPreset
+        val wanted = preset.soundReactive && !preset.batterySaver
+        wallpaperAudioVisualizer?.update(
+            wanted = wanted,
+            capturing = wanted && player?.isPlaying == true && WallpaperAudio.visibleEngines.value > 0,
+        )
     }
 
     private fun startTrackFadeIn() {
@@ -460,6 +450,25 @@ class PlaybackService : MediaSessionService() {
         preloaderFadeVolume = 0f
     }
 
+    /**
+     * Saves what is playing and tells the widget and wallpaper. They read only saved covers, so a
+     * streamed song's cover is downloaded once and the snapshot published again with it.
+     */
+    private suspend fun publishSnapshot(pending: PendingSnapshot) {
+        val downloaded = pending.remoteArtwork?.let(remoteArtworkKeys::get)
+        val snapshot = pending.snapshot.copy(artworkCacheKey = pending.snapshot.artworkCacheKey ?: downloaded)
+        snapshotStore.write(snapshot)
+        NowPlayingWidget().updateAll(this)
+        sendBroadcast(Intent(AlbumWallpaperService.ACTION_SNAPSHOT_CHANGED).setPackage(packageName))
+        val remote = pending.remoteArtwork?.takeIf { snapshot.artworkCacheKey == null && it != failedArtwork } ?: return
+        if (artworkDownload?.isActive == true) return
+        artworkDownload = snapshotScope.launch {
+            val key = runCatching { artworkCache.cacheKey(ArtworkCache.fetch(this@PlaybackService, remote)) }.getOrNull()
+            if (key == null) failedArtwork = remote else remoteArtworkKeys[remote] = key
+            mainHandler.post { player?.let { writeNowPlayingSnapshot(it, force = true) } }
+        }
+    }
+
     private fun writeNowPlayingSnapshot(currentPlayer: androidx.media3.common.Player, force: Boolean = false) {
         val item = currentPlayer.currentMediaItem
         val trackKey = item?.mediaId?.takeIf { it.isNotBlank() }
@@ -475,7 +484,10 @@ class PlaybackService : MediaSessionService() {
             durationMs = currentPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0,
             updatedAtEpochMs = System.currentTimeMillis(),
         )
-        if (snapshotWritePolicy.shouldWrite(snapshot, SystemClock.elapsedRealtime(), force)) snapshotWrites.trySend(snapshot)
+        if (snapshotWritePolicy.shouldWrite(snapshot, SystemClock.elapsedRealtime(), force)) {
+            val remote = metadata?.artworkUri?.toString()?.takeIf { it.startsWith("https://") }
+            snapshotWrites.trySend(PendingSnapshot(snapshot, remote))
+        }
     }
 
     companion object {

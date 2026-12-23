@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
@@ -20,9 +21,12 @@ import android.content.res.Resources
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
+import android.view.Choreographer
 import android.view.SurfaceHolder
 import dev.relay.music.library.LocalArtworkCache
+import dev.relay.music.library.RelayArtwork
 import dev.relay.music.library.RoomNowPlayingSnapshotStore
 import dev.relay.music.library.UserLibraryStore
 import dev.relay.music.playback.NowPlayingSnapshot
@@ -30,12 +34,13 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -49,17 +54,20 @@ class AlbumWallpaperService : WallpaperService() {
 
     inner class AlbumWallpaperEngine : Engine() {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        private val artworkCache = LocalArtworkCache(File(cacheDir, "relay-artwork"))
+        private val artworkCache = LocalArtworkCache(RelayArtwork.directory(this@AlbumWallpaperService))
         private val handler = Handler(Looper.getMainLooper())
         private var visible = false
         private var surfaceReady = false
         private var generation = 0
         private var artwork: Bitmap? = null
-        private var averageArtworkColor = INK
+        private var coverSample: CoverSample? = null
         private var snapshot: NowPlayingSnapshot? = null
         private var preset = WallpaperPreset()
-        private var audioLevel = 0f
-        private var audioBands = FloatArray(12)
+        private var picture: PictureKey? = null
+        private val motion = WallpaperVisualizerMotion()
+        private var audioJob: Job? = null
+        private var animating = false
+        private var lastFrameAtMs = 0L
         private var pageOffset = 0.5f
         private var receiverRegistered = false
         private val timedRedraw = object : Runnable {
@@ -71,28 +79,60 @@ class AlbumWallpaperService : WallpaperService() {
         }
         private val snapshotReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                when (intent.action) {
-                    ACTION_SNAPSHOT_CHANGED, ACTION_PRESET_CHANGED -> refresh()
-                    ACTION_AUDIO_LEVEL -> if (preset.soundReactive && !preset.batterySaver) {
-                        audioLevel = intent.getFloatExtra(EXTRA_AUDIO_LEVEL, 0f).coerceIn(0f, 1f)
-                        audioBands = intent.getFloatArrayExtra(EXTRA_AUDIO_BANDS)
-                            ?.take(24)?.map { it.coerceIn(0f, 1f) }?.toFloatArray() ?: FloatArray(12)
-                        drawFrame()
-                    }
+                refresh()
+            }
+        }
+
+        /** Follows the sound on the display's own rhythm and stops once everything is at rest. */
+        private val animationFrame: Choreographer.FrameCallback = Choreographer.FrameCallback { frameTimeNanos ->
+            if (!animating) return@FrameCallback
+            val nowMs = frameTimeNanos / 1_000_000
+            val elapsedMs = nowMs - lastFrameAtMs
+            if (elapsedMs >= MIN_FRAME_MS) {
+                lastFrameAtMs = nowMs
+                val sound = if (reactsToSound()) WallpaperAudio.frame.value else WallpaperAudioFrame.Silent
+                val moving = motion.step(sound, elapsedMs)
+                drawFrame()
+                if (!moving) {
+                    animating = false
+                    return@FrameCallback
                 }
             }
+            postAnimationFrame()
+        }
+
+        private fun reactsToSound() = preset.soundReactive && !preset.batterySaver
+
+        private fun postAnimationFrame(): Unit = Choreographer.getInstance().postFrameCallback(animationFrame)
+
+        private fun startAnimation() {
+            if (animating || !visible || !surfaceReady) return
+            animating = true
+            lastFrameAtMs = SystemClock.uptimeMillis()
+            postAnimationFrame()
+        }
+
+        private fun stopAnimation() {
+            animating = false
+            Choreographer.getInstance().removeFrameCallback(animationFrame)
+            motion.clear()
         }
 
         override fun onVisibilityChanged(isVisible: Boolean) {
             if (visible != isVisible) {
-                if (isVisible) visibleEngines.incrementAndGet() else visibleEngines.updateAndGet { (it - 1).coerceAtLeast(0) }
-                sendBroadcast(Intent(ACTION_VISIBILITY_CHANGED).setPackage(packageName))
+                WallpaperAudio.engineVisible(isVisible)
             }
             visible = isVisible
             if (isVisible) {
                 registerSnapshotReceiver()
                 refresh()
+                audioJob = audioJob ?: scope.launch(Dispatchers.Main.immediate) {
+                    WallpaperAudio.frame.collect { if (it !== WallpaperAudioFrame.Silent && reactsToSound()) startAnimation() }
+                }
             } else {
+                audioJob?.cancel()
+                audioJob = null
+                stopAnimation()
                 unregisterSnapshotReceiver()
                 generation++
                 handler.removeCallbacks(timedRedraw)
@@ -102,6 +142,11 @@ class AlbumWallpaperService : WallpaperService() {
         override fun onSurfaceCreated(holder: SurfaceHolder) {
             surfaceReady = true
             if (visible) refresh()
+        }
+
+        override fun onSurfaceDestroyed(holder: SurfaceHolder) {
+            surfaceReady = false
+            stopAnimation()
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -123,9 +168,9 @@ class AlbumWallpaperService : WallpaperService() {
         override fun onDestroy() {
             if (visible) {
                 visible = false
-                visibleEngines.updateAndGet { (it - 1).coerceAtLeast(0) }
-                sendBroadcast(Intent(ACTION_VISIBILITY_CHANGED).setPackage(packageName))
+                WallpaperAudio.engineVisible(false)
             }
+            stopAnimation()
             unregisterSnapshotReceiver()
             handler.removeCallbacks(timedRedraw)
             generation++
@@ -139,7 +184,6 @@ class AlbumWallpaperService : WallpaperService() {
             if (receiverRegistered) return
             val filter = IntentFilter(ACTION_SNAPSHOT_CHANGED).apply {
                 addAction(ACTION_PRESET_CHANGED)
-                addAction(ACTION_AUDIO_LEVEL)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 registerReceiver(snapshotReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -156,9 +200,11 @@ class AlbumWallpaperService : WallpaperService() {
             receiverRegistered = false
         }
 
+        /** Rereads what is playing, but decodes and filters the cover only when the picture changes. */
         private fun refresh() {
             if (!visible || !surfaceReady) return
             val requestGeneration = ++generation
+            val shown = picture
             val bounds = surfaceHolder.surfaceFrame
             val width = bounds.width().coerceAtLeast(1)
             val height = bounds.height().coerceAtLeast(1)
@@ -166,20 +212,24 @@ class AlbumWallpaperService : WallpaperService() {
                 val dao = UserLibraryStore.database(this@AlbumWallpaperService).userLibraryDao()
                 val nextSnapshot = RoomNowPlayingSnapshotStore(dao).read()
                 val nextPreset = dao.settingsSnapshot()?.asSettings()?.wallpaperPreset ?: WallpaperPreset()
-                val decoded = decodeArtwork(artworkCache.resolve(nextSnapshot?.artworkCacheKey), width, height)
-                val filtered = decoded?.let { applyArtworkFilters(it, nextPreset.filters) }
-                val average = filtered?.let(::averageColor) ?: INK
+                val file = artworkCache.resolve(nextSnapshot?.artworkCacheKey)
+                val nextPicture = PictureKey(file?.path, file?.lastModified() ?: 0, nextPreset.filters, width, height)
+                val pictureChanged = nextPicture != shown
+                val filtered = if (pictureChanged) decodeArtwork(file, width, height)?.let { applyArtworkFilters(it, nextPreset.filters) } else null
+                val sample = filtered?.let(::sampleOf)
                 withContext(Dispatchers.Main.immediate) {
                     if (!visible || !surfaceReady || requestGeneration != generation) {
                         filtered?.recycle()
                         return@withContext
                     }
-                    artwork?.recycle()
-                    artwork = filtered
-                    averageArtworkColor = average
+                    if (pictureChanged) {
+                        artwork?.recycle()
+                        artwork = filtered
+                        coverSample = sample
+                        picture = nextPicture
+                    }
                     snapshot = nextSnapshot
                     preset = nextPreset
-                    audioLevel = 0f
                     handler.removeCallbacks(timedRedraw)
                     drawFrame()
                     scheduleTimedRedraw()
@@ -207,33 +257,49 @@ class AlbumWallpaperService : WallpaperService() {
             if (!visible || !surfaceReady) return
             val canvas = lockCanvas() ?: return
             try {
-                val background = when (preset.canvas.background) {
-                    WallpaperCanvasBackground.SOLID -> preset.canvas.solidColorArgb.toInt()
-                    WallpaperCanvasBackground.ARTWORK_AVERAGE -> averageArtworkColor
-                }
-                canvas.drawColor(background)
+                val width = canvas.width.toFloat()
+                val height = canvas.height.toFloat()
+                drawPicture(canvas, width, height, pulse = if (reactsToSound()) motion.pulse else 0f)
                 val target = surfaceTarget()
-                val textColor = readableTextColor(background)
                 preset.elements.forEach { element ->
                     if (!element.layout.visibility.includes(target)) return@forEach
-                    val bounds = wallpaperElementBounds(element.layout, canvas.width.toFloat(), canvas.height.toFloat())
-                        .let { RectF(it.left, it.top, it.left + it.width, it.top + it.height) }
+                    val bounds = element.layout.boundsOn(width, height)
+                    val color = textColorAt(bounds, width, height)
                     when (element) {
-                        is WallpaperElement.Artwork -> artwork?.let { drawArtwork(canvas, it, bounds, preset.canvas.artworkFit, element.layout.opacity, pageShift(bounds), if (preset.soundReactive && !preset.batterySaver) audioLevel else 0f) }
-                        is WallpaperElement.Title -> if (preset.showMetadata) drawTextElement(canvas, snapshot?.title, bounds, element.layout, textColor)
-                        is WallpaperElement.Artist -> if (preset.showMetadata) drawTextElement(canvas, snapshot?.artist, bounds, element.layout, textColor)
-                        is WallpaperElement.Album -> if (preset.showMetadata) drawTextElement(canvas, snapshot?.album, bounds, element.layout, textColor)
-                        is WallpaperElement.Clock -> drawTextElement(canvas, currentClockText(), bounds, element.layout, textColor)
-                        is WallpaperElement.Progress -> drawProgress(canvas, snapshot, bounds, element.layout.opacity, textColor)
+                        is WallpaperElement.Artwork -> Unit
+                        is WallpaperElement.Title -> if (preset.showMetadata) drawTextElement(canvas, snapshot?.title, bounds, element.layout, color)
+                        is WallpaperElement.Artist -> if (preset.showMetadata) drawTextElement(canvas, snapshot?.artist, bounds, element.layout, color)
+                        is WallpaperElement.Album -> if (preset.showMetadata) drawTextElement(canvas, snapshot?.album, bounds, element.layout, color)
+                        is WallpaperElement.Clock -> drawTextElement(canvas, currentClockText(), bounds, element.layout, color)
+                        is WallpaperElement.Progress -> drawProgress(canvas, snapshot, bounds, element.layout.opacity, color)
                     }
                 }
-                if (artwork == null && preset.elements.any { it is WallpaperElement.Artwork }) drawFallback(canvas, textColor)
-                if (preset.soundReactive && !preset.batterySaver && preset.visualizer != WallpaperVisualizer.OFF) {
-                    drawVisualizer(canvas, preset.visualizer, audioLevel, audioBands)
+                val lowerEdge = textColorAt(RectF(0f, height * 0.8f, width, height), width, height)
+                if (artwork == null && preset.elements.any { it is WallpaperElement.Artwork }) drawFallback(canvas, lowerEdge)
+                when (preset.activeVisualizer) {
+                    WallpaperVisualizer.OFF -> Unit
+                    WallpaperVisualizer.BARS -> drawBars(canvas, motion.bands, lowerEdge)
+                    WallpaperVisualizer.WAVE -> drawWave(canvas, motion.wave, lowerEdge)
                 }
             } finally {
                 surfaceHolder.unlockCanvasAndPost(canvas)
             }
+        }
+
+        /** Canvas colour and cover: everything text and visualisers are drawn on top of. */
+        private fun drawPicture(canvas: Canvas, width: Float, height: Float, pulse: Float) {
+            canvas.drawColor(preset.backgroundArgb(coverSample))
+            val cover = artwork ?: return
+            val target = surfaceTarget()
+            preset.elements.filter { it is WallpaperElement.Artwork && it.layout.visibility.includes(target) }.forEach { element ->
+                val bounds = element.layout.boundsOn(width, height)
+                drawArtwork(canvas, cover, bounds, preset.canvas.artworkFit, element.layout.opacity, pageShift(bounds), pulse)
+            }
+        }
+
+        private fun textColorAt(bounds: RectF, width: Float, height: Float): Int {
+            val area = WallpaperElementBounds(bounds.left, bounds.top, bounds.width(), bounds.height())
+            return if (prefersDarkText(preset.colorBehind(area, width, height, coverSample, surfaceTarget()))) INK else Color.WHITE
         }
 
         private fun pageShift(bounds: RectF): Float = if (preset.canvas.pageOffset == WallpaperPageOffset.FOLLOW) {
@@ -258,15 +324,22 @@ class AlbumWallpaperService : WallpaperService() {
     companion object {
         const val ACTION_SNAPSHOT_CHANGED = "dev.relay.music.action.NOW_PLAYING_SNAPSHOT_CHANGED"
         const val ACTION_PRESET_CHANGED = "dev.relay.music.action.WALLPAPER_PRESET_CHANGED"
-        const val ACTION_AUDIO_LEVEL = "dev.relay.music.action.WALLPAPER_AUDIO_LEVEL"
-        const val ACTION_VISIBILITY_CHANGED = "dev.relay.music.action.WALLPAPER_VISIBILITY_CHANGED"
-        const val EXTRA_AUDIO_LEVEL = "audio_level"
-        const val EXTRA_AUDIO_BANDS = "audio_bands"
-        private val visibleEngines = AtomicInteger()
 
-        fun hasVisibleEngine(): Boolean = visibleEngines.get() > 0
+        /** Fast displays draw twice as often as the eye needs here, so frames stop at about 60. */
+        private const val MIN_FRAME_MS = 14L
     }
 }
+
+private data class PictureKey(
+    val path: String?,
+    val modifiedAt: Long,
+    val filters: List<ArtworkFilter>,
+    val width: Int,
+    val height: Int,
+)
+
+private fun WallpaperElementLayout.boundsOn(width: Float, height: Float): RectF =
+    wallpaperElementBounds(this, width, height).let { RectF(it.left, it.top, it.left + it.width, it.top + it.height) }
 
 internal fun sampleSize(width: Int, height: Int, targetWidth: Int, targetHeight: Int): Int {
     var sample = 1
@@ -290,10 +363,9 @@ internal fun applyArtworkFilters(source: Bitmap, filters: List<ArtworkFilter>): 
     var current = source
     filters.forEach { filter ->
         val next = when (filter) {
-            is ArtworkFilter.Grayscale -> colorMatrixBitmap(current, ColorMatrix().apply { setSaturation(1f - filter.amount) })
-            is ArtworkFilter.Blur -> blurBitmap(current, filter.radius)
-            is ArtworkFilter.Duotone -> colorMatrixBitmap(current, duotoneMatrix(filter))
-            is ArtworkFilter.BrightnessContrast -> colorMatrixBitmap(current, brightnessContrastMatrix(filter))
+            is ArtworkFilter.Grayscale, is ArtworkFilter.Duotone, is ArtworkFilter.BrightnessContrast ->
+                filter.colorMatrix()?.let { colorMatrixBitmap(current, ColorMatrix(it)) } ?: current
+            is ArtworkFilter.Blur -> blurBitmap(current, filter)
             is ArtworkFilter.Vignette -> vignetteBitmap(current, filter.strength)
             is ArtworkFilter.Grain -> grainBitmap(current, filter.strength, filter.seed)
         }
@@ -312,38 +384,17 @@ private fun colorMatrixBitmap(source: Bitmap, matrix: ColorMatrix): Bitmap = Bit
     })
 }
 
-private fun blurBitmap(source: Bitmap, radius: Float): Bitmap {
-    if (radius <= 0f) return source
-    val divisor = (1f + radius.coerceIn(0f, 25f) / 2.5f).toInt().coerceIn(2, 11)
-    val small = Bitmap.createScaledBitmap(source, (source.width / divisor).coerceAtLeast(1), (source.height / divisor).coerceAtLeast(1), true)
-    return Bitmap.createScaledBitmap(small, source.width, source.height, true).also { if (it !== small) small.recycle() }
-}
-
-private fun duotoneMatrix(filter: ArtworkFilter.Duotone): ColorMatrix {
-    val low = intArrayOf(Color.red(filter.shadowColorArgb.toInt()), Color.green(filter.shadowColorArgb.toInt()), Color.blue(filter.shadowColorArgb.toInt()))
-    val high = intArrayOf(Color.red(filter.highlightColorArgb.toInt()), Color.green(filter.highlightColorArgb.toInt()), Color.blue(filter.highlightColorArgb.toInt()))
-    val amount = filter.amount.coerceIn(0f, 1f)
-    val luminance = floatArrayOf(0.2126f, 0.7152f, 0.0722f)
-    val values = FloatArray(20)
-    repeat(3) { channel ->
-        repeat(3) { input ->
-            values[channel * 5 + input] = amount * luminance[input] * (high[channel] - low[channel]) + if (channel == input) 1f - amount else 0f
-        }
-        values[channel * 5 + 4] = amount * low[channel]
-    }
-    values[18] = 1f
-    return ColorMatrix(values)
-}
-
-private fun brightnessContrastMatrix(filter: ArtworkFilter.BrightnessContrast): ColorMatrix {
-    val contrast = filter.contrast.coerceIn(0.25f, 2f)
-    val offset = (1f - contrast) * 128f + filter.brightness.coerceIn(-1f, 1f) * 255f
-    return ColorMatrix(floatArrayOf(
-        contrast, 0f, 0f, 0f, offset,
-        0f, contrast, 0f, 0f, offset,
-        0f, 0f, contrast, 0f, offset,
-        0f, 0f, 0f, 1f, 0f,
-    ))
+private fun blurBitmap(source: Bitmap, filter: ArtworkFilter.Blur): Bitmap {
+    if (filter.radius <= 0f) return source
+    val width = min(BLUR_WORKING_WIDTH, source.width)
+    val height = (source.height.toLong() * width / source.width).toInt().coerceAtLeast(1)
+    val pixels = IntArray(width * height)
+    val small = Bitmap.createScaledBitmap(source, width, height, true)
+    small.getPixels(pixels, 0, width, 0, 0, width, height)
+    if (small !== source) small.recycle()
+    softBlur(pixels, width, height, blurWorkingRadius(filter))
+    val blurred = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    return Bitmap.createScaledBitmap(blurred, source.width, source.height, true).also { if (it !== blurred) blurred.recycle() }
 }
 
 private fun vignetteBitmap(source: Bitmap, strength: Float): Bitmap {
@@ -375,7 +426,7 @@ private fun grainBitmap(source: Bitmap, strength: Float, seed: Int): Bitmap {
         val light = FloatArray(count * 2)
         val dark = FloatArray(count * 2)
         val random = Random(seed)
-        for (index in 0 until count step 2) {
+        for (index in 0 until count * 2 step 2) {
             light[index] = random.nextInt(output.width).toFloat()
             light[index + 1] = random.nextInt(output.height).toFloat()
             dark[index] = random.nextInt(output.width).toFloat()
@@ -389,23 +440,11 @@ private fun grainBitmap(source: Bitmap, strength: Float, seed: Int): Bitmap {
     }
 }
 
-private fun averageColor(bitmap: Bitmap): Int {
-    val step = max(1, (bitmap.width.toLong() * bitmap.height / 4_096).toInt())
-    var red = 0L
-    var green = 0L
-    var blue = 0L
-    var count = 0L
-    var index = 0
-    val total = bitmap.width * bitmap.height
-    while (index < total) {
-        val color = bitmap.getPixel(index % bitmap.width, index / bitmap.width)
-        red += Color.red(color)
-        green += Color.green(color)
-        blue += Color.blue(color)
-        count++
-        index += step
-    }
-    return if (count == 0L) INK else Color.rgb((red / count).toInt(), (green / count).toInt(), (blue / count).toInt())
+private fun sampleOf(cover: Bitmap): CoverSample {
+    val small = Bitmap.createScaledBitmap(cover, 32, 32, true)
+    val pixels = IntArray(32 * 32).also { small.getPixels(it, 0, 32, 0, 0, 32, 32) }
+    if (small !== cover) small.recycle()
+    return CoverSample(32, 32, pixels)
 }
 
 private fun drawArtwork(
@@ -415,12 +454,13 @@ private fun drawArtwork(
     fit: WallpaperArtworkFit,
     opacity: Float,
     pageShift: Float,
-    audioLevel: Float,
+    pulse: Float,
 ) {
     val shifted = RectF(bounds).apply {
         offset(pageShift, 0f)
-        val pulse = 1f + audioLevel * 0.025f
-        inset(-width() * (pulse - 1f) / 2f, -height() * (pulse - 1f) / 2f)
+        // Slightly oversized at rest too, so moving with the music or the page never bares an edge.
+        val growth = pulse * 0.03f + abs(pageShift) * 2f / width()
+        inset(-width() * growth / 2f, -height() * growth / 2f)
     }
     val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = (opacity.coerceIn(0f, 1f) * 255).toInt() }
     canvas.save()
@@ -488,9 +528,6 @@ private fun drawProgress(canvas: Canvas, snapshot: NowPlayingSnapshot?, bounds: 
 
 private fun currentClockText(): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 
-private fun readableTextColor(background: Int): Int =
-    if (Color.red(background) * 299 + Color.green(background) * 587 + Color.blue(background) * 114 > 150_000) Color.BLACK else Color.WHITE
-
 private fun drawFallback(canvas: Canvas, color: Int) {
     canvas.drawText(
         "NO ARTWORK",
@@ -504,30 +541,26 @@ private fun drawFallback(canvas: Canvas, color: Int) {
     )
 }
 
-private fun drawVisualizer(canvas: Canvas, style: WallpaperVisualizer, level: Float, bands: FloatArray) {
-    if (style == WallpaperVisualizer.WAVE) drawWave(canvas, bands) else drawCanvasBars(canvas, bands, level)
-}
-
-private fun drawCanvasBars(canvas: Canvas, bands: FloatArray, level: Float) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; alpha = 150 }
-    val values = if (bands.isEmpty()) FloatArray(12) else bands
-    val gap = canvas.width / (values.size * 3f)
-    val width = gap * 2f
-    values.forEachIndexed { index, band ->
-        val height = (canvas.height * 0.18f * band.coerceAtLeast(level * 0.35f)).coerceAtLeast(2f)
-        val left = gap * (index * 3 + 1)
-        canvas.drawRect(left, canvas.height - height - 24f, left + width, canvas.height - 24f, paint)
+private fun drawBars(canvas: Canvas, bands: FloatArray, color: Int) {
+    val paint = Paint().apply { this.color = color; alpha = 190 }
+    visualizerBarBounds(bands, canvas.width.toFloat(), canvas.height.toFloat()).forEach {
+        canvas.drawRect(it.left, it.top, it.left + it.width, it.top + it.height, paint)
     }
 }
 
-private fun drawWave(canvas: Canvas, bands: FloatArray) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; alpha = 165; style = Paint.Style.STROKE; strokeWidth = 3f }
-    val path = android.graphics.Path()
-    val values = if (bands.isEmpty()) FloatArray(12) else bands
-    values.forEachIndexed { index, value ->
-        val x = canvas.width * index / (values.size - 1).coerceAtLeast(1).toFloat()
-        val y = canvas.height * (0.88f - value.coerceIn(0f, 1f) * 0.16f)
-        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+private fun drawWave(canvas: Canvas, wave: FloatArray, color: Int) {
+    val points = visualizerWavePoints(wave, canvas.width.toFloat(), canvas.height.toFloat())
+    val path = Path().apply {
+        moveTo(points.first().first, points.first().second)
+        // Curves through the middle of each pair of points, so the line has no corners.
+        points.zipWithNext { from, to -> quadTo(from.first, from.second, (from.first + to.first) / 2f, (from.second + to.second) / 2f) }
+        lineTo(points.last().first, points.last().second)
     }
-    canvas.drawPath(path, paint)
+    canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        alpha = 215
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f * Resources.getSystem().displayMetrics.density
+        strokeJoin = Paint.Join.ROUND
+    })
 }
