@@ -25,22 +25,6 @@ class SwipeScreensTest {
 
     private val playback = RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK)
 
-    private fun ImageComposeScene.frame(): Image {
-        settle(16)
-        return render(sceneTimeMs * 1_000_000)
-    }
-
-    /** A finger going from one place to another in [ms], one frame at a time; [each] sees every frame. */
-    private fun ImageComposeScene.swipe(from: Offset, to: Offset, ms: Int, letGo: Boolean = true, each: (Image) -> Unit = {}) {
-        sendPointerEvent(PointerEventType.Press, from, timeMillis = sceneTimeMs, type = PointerType.Touch)
-        val steps = ms / 16
-        for (step in 1..steps) {
-            each(frame())
-            sendPointerEvent(PointerEventType.Move, from + (to - from) * (step / steps.toFloat()), timeMillis = sceneTimeMs, type = PointerType.Touch)
-        }
-        if (letGo) sendPointerEvent(PointerEventType.Release, to, timeMillis = sceneTimeMs, type = PointerType.Touch)
-    }
-
     private fun still(destination: RelayDestination): Image {
         lateinit var image: Image
         screenshot("swipe/still-${destination.view}-${destination.settingsSubmenu}.png", interact = { image = settle() }) {
@@ -69,25 +53,25 @@ class SwipeScreensTest {
     fun swipingRightOnASettingsPageGoesBackToTheSettings() {
         val settings = still(RelayDestination(SETTINGS_VIEW))
         for (y in listOf(60f, 800f, 1_600f)) for (ms in listOf(96, 400)) {
-            assertSame(settings, after(playback, "back-${y.toInt()}-$ms") { _, _ -> swipe(Offset(150f, y), Offset(650f, y + 20f), ms) })
+            assertSameScreen(settings, after(playback, "back-${y.toInt()}-$ms") { _, _ -> swipe(Offset(150f, y), Offset(650f, y + 20f), ms) })
         }
     }
 
     @Test
     fun theSystemsBackOnTopOfTheSwipeIsTheSameStep() {
         val settings = still(RelayDestination(SETTINGS_VIEW))
-        assertSame(settings, after(playback, "back-twice") { back, _ -> swipe(Offset(6f, 800f), Offset(500f, 820f), 96); back() })
+        assertSameScreen(settings, after(playback, "back-twice") { back, _ -> swipe(Offset(6f, 800f), Offset(500f, 820f), 96); back() })
     }
 
     @Test
     fun aBackPullFollowsTheFingerAndCanBeTakenBack() {
         val page = still(playback)
-        assertSame(page, after(playback, "pull-cancelled") { _, pull ->
+        assertSameScreen(page, after(playback, "pull-cancelled") { _, pull ->
             for (step in 1..10) { pull(step * 30f); frame() }
             assertTrue(difference(page, frame()) > 5f, "The page didn't follow the finger")
             pull(null)
         })
-        assertSame(still(RelayDestination(SETTINGS_VIEW)), after(playback, "pull-done") { back, pull ->
+        assertSameScreen(still(RelayDestination(SETTINGS_VIEW)), after(playback, "pull-done") { back, pull ->
             for (step in 1..10) { pull(step * 30f); frame() }
             back()
         })
@@ -95,7 +79,7 @@ class SwipeScreensTest {
 
     @Test
     fun aShortSwipeLetGoComesBack() =
-        assertSame(still(playback), after(playback, "short") { _, _ -> swipe(Offset(300f, 800f), Offset(420f, 800f), 600); })
+        assertSameScreen(still(playback), after(playback, "short") { _, _ -> swipe(Offset(300f, 800f), Offset(420f, 800f), 600); })
 
     /** The background and everything on it move on without one frame that jumps. */
     @Test
@@ -135,16 +119,5 @@ class SwipeScreensTest {
         }
     }
 
-    private fun assertSame(expected: Image, actual: Image) =
-        difference(expected, actual).let { assertTrue(it < 1.5f, "The screen is another one: differs by $it") }
 
-    /** Mean difference of two pictures in steps of 0 to 255. */
-    private fun difference(one: Image, other: Image): Float {
-        fun pixels(image: Image) = Bitmap().apply { allocN32Pixels(image.width, image.height); image.readPixels(this) }.readPixels()!!
-        val a = pixels(one)
-        val b = pixels(other)
-        var sum = 0L
-        for (i in a.indices step 4) for (c in 0..2) sum += abs((a[i + c].toInt() and 255) - (b[i + c].toInt() and 255))
-        return sum / (a.size / 4 * 3f)
-    }
 }

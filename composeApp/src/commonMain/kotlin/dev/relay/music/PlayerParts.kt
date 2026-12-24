@@ -1,5 +1,8 @@
 package dev.relay.music
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -150,9 +153,7 @@ private fun Part(
                 // A compact theme keeps the standard arrangement with a smaller cover.
                 .then(if (item.stretch && RelayPresentation.playerLayout == ThemePlayerLayout.COMPACT) Modifier.padding(start = 16.dp).fillMaxSize(0.62f) else Modifier.fillMaxSize())
                 .graphicsLayer { translationX = parallax() * size.width * RelayParallax.ARTWORK }
-                .then(item.press.firstOrNull()?.let { press ->
-                    Modifier.clickable(role = Role.Button, onClickLabel = player.label(press)) { player.press(press) }
-                } ?: Modifier),
+                .coverPress(player, item.press.firstOrNull()),
             description = "Album cover for ${player.album}",
             main = true,
             // From edge to edge a picture that isn't square is cut, elsewhere it is shown whole.
@@ -233,17 +234,20 @@ private fun Modifier.turnSemantics(player: PlayerFunctions, point: TurnPoint) = 
     }
 }
 
+/** The cover: a tap does what the layout says, a hold opens what can be done with the song and its cover. */
 @Composable
-private fun ButtonPart(player: PlayerFunctions, point: PressPoint) {
-    val haptics = LocalRelayHaptics.current
+internal fun Modifier.coverPress(player: PlayerFunctions, press: PressPoint?): Modifier = tapAndHold(
+    label = "Album cover for ${player.album}",
+    onTap = { press?.let(player::press) },
+    holdLabel = "Open cover options",
+    onHold = { player.showSheet(PlayerSheet.COVER) },
+    haptic = null,
+)
+
+@Composable
+private fun ButtonPart(player: PlayerFunctions, point: PressPoint, onWinding: (Boolean) -> Unit = {}) {
     BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .semantics { contentDescription = player.label(point) }
-            .clickable(role = Role.Button) {
-                haptics.perform(point.haptic)
-                player.press(point)
-            },
+        Modifier.fillMaxSize().pressPoint(player, point, onWinding = onWinding),
         contentAlignment = Alignment.Center,
     ) {
         val tint = when {
@@ -266,7 +270,14 @@ private fun Transport(player: PlayerFunctions, height: Dp) = when (RelayPresenta
             PressPoint.PLAY_PAUSE to if (player.playback.isPlaying) "PAUSE" else "PLAY",
             PressPoint.NEXT to "NEXT",
         ).forEach { (point, name) ->
-            TransportAction(name, player.label(point), true, { player.press(point) }, Modifier.weight(1f))
+            TransportAction(
+                name,
+                player.label(point),
+                true,
+                { player.press(point) },
+                Modifier.weight(1f).windsWhileHeld(player, point.winds),
+                onHold = player.heldSheet(point)?.let { { player.showSheet(it) } },
+            )
         }
     }
     ThemeTransportLayout.CENTERED_ICONS -> Row(
@@ -286,7 +297,6 @@ private fun Transport(player: PlayerFunctions, height: Dp) = when (RelayPresenta
 
 @Composable
 private fun TransportControl(player: PlayerFunctions, point: PressPoint, iconSize: Dp, size: Dp = 48.dp, filled: Boolean = false) {
-    val haptics = LocalRelayHaptics.current
     val tint = when {
         filled -> RelayColors.Ink
         point == PressPoint.PREVIOUS || point == PressPoint.NEXT -> RelayColors.Paper
@@ -298,11 +308,7 @@ private fun TransportControl(player: PlayerFunctions, point: PressPoint, iconSiz
             .size(size)
             .clip(CircleShape)
             .then(if (filled) Modifier.background(RelayColors.Signal) else Modifier)
-            .semantics { contentDescription = player.label(point) }
-            .clickable(role = Role.Button) {
-                haptics.perform(point.haptic)
-                player.press(point)
-            },
+            .pressPoint(player, point),
         contentAlignment = Alignment.Center,
     ) {
         RelayIcon(icon = point.icon(player), description = null, tint = tint, size = iconSize)
@@ -312,7 +318,6 @@ private fun TransportControl(player: PlayerFunctions, point: PressPoint, iconSiz
 /** Zune-style justified bar: one bordered container, transport spread edge to edge. */
 @Composable
 private fun SpacedBarTransport(player: PlayerFunctions) {
-    val haptics = LocalRelayHaptics.current
     Row(
         modifier = Modifier.fillMaxWidth().relayChrome().relayBorder().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -325,11 +330,7 @@ private fun SpacedBarTransport(player: PlayerFunctions) {
             Box(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .semantics { contentDescription = player.label(point) }
-                    .clickable(role = Role.Button) {
-                        haptics.perform(point.haptic)
-                        player.press(point)
-                    }
+                    .pressPoint(player, point)
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -410,60 +411,28 @@ private fun Readout(player: PlayerFunctions, point: TurnPoint) {
  */
 @Composable
 private fun KeyPart(player: PlayerFunctions, point: PressPoint, hold: HoldPoint?) {
-    val newest by rememberUpdatedState(player)
     val haptics by rememberUpdatedState(LocalRelayHaptics.current)
-    val scope = rememberCoroutineScope()
-    val move = rememberMove(player)
-    var pressed by remember { mutableStateOf(false) }
+    val interactions = remember { MutableInteractionSource() }
+    val touched by interactions.collectIsPressedAsState()
+    var winding by remember { mutableStateOf(false) }
+    LaunchedEffect(interactions) {
+        interactions.interactions.collect { touch ->
+            when (touch) {
+                is PressInteraction.Press -> haptics.perform(HapticAction.KEY_DOWN)
+                is PressInteraction.Release -> haptics.perform(HapticAction.KEY_UP)
+            }
+        }
+    }
     val stays = (point == PressPoint.PLAY || point == PressPoint.PAUSE) && player.isOn(point)
     val still = rememberRelayReduceMotion()
-    val down by animateFloatAsState(if (pressed || stays) 1f else 0f, tween(if (still) 0 else 70), label = "key")
+    val down by animateFloatAsState(if (touched || winding || stays) 1f else 0f, tween(if (still) 0 else 70), label = "key")
     val light = lightInk()
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .semantics {
-                contentDescription = player.label(point)
-                role = Role.Button
-                selected = stays
-                onClick {
-                    newest.press(point)
-                    true
-                }
-                if (hold != null) customActions = listOf(
-                    CustomAccessibilityAction(player.label(hold)) {
-                        move.begin()
-                        repeat(WINDS_FOR_SCREEN_READER) { move.wind(hold) }
-                        true
-                    },
-                )
-            }
-            .pointerInput(point, hold) {
-                detectTapGestures(onPress = {
-                    pressed = true
-                    haptics.perform(HapticAction.KEY_DOWN)
-                    var wound = false
-                    val winding = hold?.let {
-                        scope.launch {
-                            delay(HOLD_MS)
-                            wound = true
-                            move.begin()
-                            while (true) {
-                                move.wind(it)
-                                delay(WIND_EVERY_MS)
-                            }
-                        }
-                    }
-                    val released = try {
-                        tryAwaitRelease()
-                    } finally {
-                        winding?.cancel()
-                        pressed = false
-                    }
-                    haptics.perform(HapticAction.KEY_UP)
-                    if (released && !wound) newest.press(point)
-                })
-            },
+            .semantics { selected = stays }
+            // The key itself shows that it is pressed, and its haptics follow it down and up.
+            .pressPoint(player, point, hold ?: point.winds, haptic = null, interactions = interactions) { winding = it },
         contentAlignment = Alignment.Center,
     ) {
         val depth = minOf(12.dp, maxHeight * 0.1f)
@@ -485,9 +454,6 @@ private fun KeyPart(player: PlayerFunctions, point: PressPoint, hold: HoldPoint?
 }
 
 private val PLAY_SIZE = 76.dp
-private const val HOLD_MS = 350L
-private const val WIND_EVERY_MS = 110L
-private const val WINDS_FOR_SCREEN_READER = 5
 
 private fun Color.shade(by: Float) = Color(red * by, green * by, blue * by, alpha)
 
@@ -508,6 +474,8 @@ private fun WheelPart(
     val point by rememberUpdatedState(turning)
     val tick = rememberTicks(HapticAction.WHEEL_TICK, everyMs = 40)
     var angle by remember { mutableFloatStateOf(0f) }
+    // While an arrow winds, a finger that slips doesn't turn the wheel as well.
+    var winding by remember { mutableStateOf(false) }
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -526,6 +494,7 @@ private fun WheelPart(
                     var collected = 0f
                     while (true) {
                         val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == first.id } ?: break
+                        if (winding) break
                         if (!started && (change.position - first.position).getDistance() > TURN_STARTS.toPx()) started = true
                         if (started) {
                             change.consume()
@@ -561,8 +530,8 @@ private fun WheelPart(
             Modifier.align(Alignment.Center).size(whole * WHEEL_CENTRE).clip(CircleShape).background(RelayColors.Ink),
         ) { press.getOrNull(0)?.let { ButtonPart(player, it) } }
         val side = maxOf(48.dp, whole * 0.21f)
-        press.getOrNull(1)?.let { Box(Modifier.align(Alignment.CenterStart).absoluteOffset(whole * 0.07f).size(side)) { ButtonPart(player, it) } }
-        press.getOrNull(2)?.let { Box(Modifier.align(Alignment.CenterEnd).absoluteOffset(-whole * 0.07f).size(side)) { ButtonPart(player, it) } }
+        press.getOrNull(1)?.let { Box(Modifier.align(Alignment.CenterStart).absoluteOffset(whole * 0.07f).size(side)) { ButtonPart(player, it) { held -> winding = held } } }
+        press.getOrNull(2)?.let { Box(Modifier.align(Alignment.CenterEnd).absoluteOffset(-whole * 0.07f).size(side)) { ButtonPart(player, it) { held -> winding = held } } }
         val next = turns.firstOrNull { it != turning }
         val haptics = LocalRelayHaptics.current
         Box(
@@ -694,7 +663,7 @@ private fun CassettePart(player: PlayerFunctions) {
             Modifier
                 .absoluteOffset(unit * (edge + 4), unit * (edge + 4))
                 .size(unit * coverSize)
-                .clickable(role = Role.Button, onClickLabel = player.label(PressPoint.LYRICS)) { player.press(PressPoint.LYRICS) },
+                .coverPress(player, PressPoint.LYRICS),
             description = "Album cover for ${player.album}",
             main = true,
             whole = true,

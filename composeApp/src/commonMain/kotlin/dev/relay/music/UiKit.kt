@@ -55,13 +55,10 @@ internal fun TransportAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     hapticAction: HapticAction = HapticAction.TRANSPORT_PRESS,
+    onHold: (() -> Unit)? = null,
 ) {
-    val haptics = LocalRelayHaptics.current
     val actionModifier = if (enabled) {
-        Modifier.clickable(role = Role.Button) {
-            haptics.perform(hapticAction)
-            onClick()
-        }
+        Modifier.tapAndHold(description, onClick, onHold = onHold, haptic = hapticAction)
     } else {
         Modifier.semantics { disabled() }
     }

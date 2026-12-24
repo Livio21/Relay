@@ -1360,7 +1360,6 @@ private enum class AudioPicker { QUALITY, PRESET, BASS_BOOST }
 
 private val AUDIO_QUALITY_CHOICES = AudioQuality.entries.map { it.name }
 
-private val PLAYBACK_SPEEDS = listOf(0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 2f)
 private val FADE_DURATIONS = listOf(0, 250, 500, 1_000, 2_000, 4_000)
 private val EQUALIZER_PRESETS = listOf(EqualizerPreset.FLAT, EqualizerPreset.BASS, EqualizerPreset.TREBLE, EqualizerPreset.VOCAL)
 private val BASS_BOOST_STRENGTHS = listOf(0, 250, 500, 750, 1_000)

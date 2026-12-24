@@ -151,7 +151,7 @@ internal fun TrackList(
         pickerTrack?.let { track ->
             CloseOnBack { pickerTrack = null }
             PlaylistPickerOverlay(
-                track = track,
+                what = track.title,
                 playlists = playlists,
                 onPick = { playlistId -> onAddToPlaylist(playlistId, track); pickerTrack = null },
                 onCreateAndAdd = { name -> onCreateAndAddToPlaylist(name, track); pickerTrack = null },

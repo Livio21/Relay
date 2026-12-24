@@ -27,6 +27,7 @@ import dev.relay.music.model.SleepTimer
 import dev.relay.music.model.Track
 import dev.relay.music.model.TrackFlags
 import dev.relay.music.playback.PlaybackState
+import dev.relay.music.player.HoldPoint
 import dev.relay.music.playback.RepeatMode
 import dev.relay.music.settings.BackupSchedule
 import dev.relay.music.settings.RelaySettings
@@ -108,6 +109,8 @@ data class RelayAppState(
     val albumChartSpecs: List<AlbumChartSpec> = emptyList(),
     /** Active sleep timer choice; hosts fulfil the actual pause. */
     val sleepTimer: SleepTimer = SleepTimer.OFF,
+    /** How long until a timed sleep timer pauses; null without one. */
+    val sleepLeftMs: Long? = null,
 )
 
 /** A persisted notice that an incoming sync value was kept separate from this device's value. */
@@ -239,6 +242,10 @@ data class RelayAppActions(
     val onRemoveQueueIndex: (Int) -> Unit = {},
     val onMoveQueueIndex: (Int, Int) -> Unit = { _, _ -> },
     val onClearQueue: () -> Unit = {},
+    /** Keeps the queue as a playlist with this name. */
+    val onSaveQueue: ((String) -> Unit)? = null,
+    /** Winds the song while an arrow is held; null lets go. Without it, winding seeks in steps. */
+    val onWind: ((HoldPoint?) -> Unit)? = null,
     val onPlayNext: (Track) -> Unit = {},
     val onEnqueue: (Track) -> Unit = {},
     val onPickShuffleSeed: ((String) -> Unit)? = null,

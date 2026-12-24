@@ -1,5 +1,8 @@
 package dev.relay.music
 
+import org.jetbrains.skia.Bitmap
+import kotlin.math.abs
+import androidx.compose.ui.input.pointer.PointerType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlin.coroutines.CoroutineContext
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -169,4 +172,35 @@ internal fun write(image: Image, name: String) {
     val output = File("build/screenshots/$name")
     output.parentFile.mkdirs()
     output.writeBytes(data.bytes)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun ImageComposeScene.frame(): Image {
+    settle(16)
+    return render(sceneTimeMs * 1_000_000)
+}
+
+/** A finger going from one place to another in [ms], one frame at a time; [each] sees every frame. */
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun ImageComposeScene.swipe(from: Offset, to: Offset, ms: Int, letGo: Boolean = true, each: (Image) -> Unit = {}) {
+    sendPointerEvent(PointerEventType.Press, from, timeMillis = sceneTimeMs, type = PointerType.Touch)
+    val steps = ms / 16
+    for (step in 1..steps) {
+        each(frame())
+        sendPointerEvent(PointerEventType.Move, from + (to - from) * (step / steps.toFloat()), timeMillis = sceneTimeMs, type = PointerType.Touch)
+    }
+    if (letGo) sendPointerEvent(PointerEventType.Release, to, timeMillis = sceneTimeMs, type = PointerType.Touch)
+}
+
+internal fun assertSameScreen(expected: Image, actual: Image) =
+    difference(expected, actual).let { assertTrue(it < 1.5f, "The screen is another one: differs by $it") }
+
+/** Mean difference of two pictures in steps of 0 to 255. */
+internal fun difference(one: Image, other: Image): Float {
+    fun pixels(image: Image) = Bitmap().apply { allocN32Pixels(image.width, image.height); image.readPixels(this) }.readPixels()!!
+    val a = pixels(one)
+    val b = pixels(other)
+    var sum = 0L
+    for (i in a.indices step 4) for (c in 0..2) sum += abs((a[i + c].toInt() and 255) - (b[i + c].toInt() and 255))
+    return sum / (a.size / 4 * 3f)
 }

@@ -12,8 +12,17 @@ internal const val SETTINGS_VIEW = 5
 /** What opened a playing page: the small player it grows out of, or a song on the page below. */
 internal enum class PlayerEntry { SMALL_PLAYER, SONG }
 
-/** The submenus that push the player up. */
-internal enum class PlayerSheet { QUEUE, OPTIONS }
+/** The submenus that push the player up. All but the first two open by holding their control. */
+internal enum class PlayerSheet(val title: String) {
+    QUEUE("QUEUE"),
+    OPTIONS("PLAYER OPTIONS"),
+    COVER("COVER OPTIONS"),
+    SHUFFLE("SHUFFLE OPTIONS"),
+    REPEAT("REPEAT OPTIONS"),
+    PLAYLISTS("ADD TO PLAYLIST"),
+    QUEUE_OPTIONS("QUEUE OPTIONS"),
+    SLEEP("SLEEP TIMER"),
+}
 
 internal data class RelayDestination(
     val view: Int,

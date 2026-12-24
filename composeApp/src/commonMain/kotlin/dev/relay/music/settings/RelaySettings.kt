@@ -102,3 +102,18 @@ interface SettingsStore {
     val settings: StateFlow<RelaySettings>
     suspend fun save(settings: RelaySettings)
 }
+
+/** The equaliser in one word, "off" while it is switched off. */
+val RelaySettings.equalizerName: String get() = if (equalizerEnabled) equalizerPreset.name.lowercase() else "off"
+
+/**
+ * Off, then each preset in turn. Bands the listener set themselves are only switched on and off,
+ * because choosing a preset writes over them.
+ */
+fun RelaySettings.withNextEqualizer(): RelaySettings {
+    if (equalizerPreset == EqualizerPreset.CUSTOM) return copy(equalizerEnabled = !equalizerEnabled)
+    val steps = listOf(EqualizerPreset.BASS, EqualizerPreset.TREBLE, EqualizerPreset.VOCAL)
+    val next = steps.getOrNull(if (equalizerEnabled) steps.indexOf(equalizerPreset) + 1 else 0)
+        ?: return copy(equalizerEnabled = false)
+    return copy(equalizerEnabled = true, equalizerPreset = next, equalizerBandLevels = equalizerPresetLevels(next))
+}

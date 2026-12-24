@@ -52,6 +52,9 @@ import dev.relay.music.model.artistPictureKey
 import dev.relay.music.model.metadataHealth
 import dev.relay.music.playback.PLAY_ALL
 import dev.relay.music.player.PressPoint
+import dev.relay.music.settings.equalizerName
+import dev.relay.music.settings.withActiveShuffleProfileId
+import dev.relay.music.settings.withNextEqualizer
 import dev.relay.music.settings.LandscapeChoice
 import dev.relay.music.settings.activeShuffleProfile
 import dev.relay.music.ui.CoverAccent
@@ -144,6 +147,10 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     val playingAlbumKey = remember(state.playback.currentTrack, allAlbums) {
         val playingKey = state.playback.currentTrack?.let(::trackKey) ?: return@remember null
         allAlbums.firstOrNull { album -> album.tracks.any { trackKey(it) == playingKey } }?.key
+    }
+    val playingArtistKey = remember(state.playback.currentTrack, allArtists) {
+        val playingKey = state.playback.currentTrack?.let(::trackKey)
+        allArtists.firstOrNull { artist -> artist.tracks.any { trackKey(it) == playingKey } }?.key
     }
     val incompleteTrackCount = remember(visibleTracks, state.metadataIgnoredTrackKeys) {
         visibleTracks.count {
@@ -299,15 +306,26 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
         fun playerOnly(page: RelayDestination) = landscape && page.showsPlayer
         val coversFirst = state.settings.appearance.landscape == LandscapeChoice.COVER_FLOW
         fun showsCovers(page: RelayDestination) = playerOnly(page) && (page.coversOpen ?: coversFirst) && !destination.isLyrics
-        fun openPlayer() = navigateTo(
-            destination.copy(playerFrom = PlayerEntry.SMALL_PLAYER, queueOpen = false, lyricsOpen = false, lyricsEditorOpen = false),
+        fun openPlayer(sheet: PlayerSheet? = null) = navigateTo(
+            destination.copy(
+                playerFrom = PlayerEntry.SMALL_PLAYER,
+                playerSheet = sheet,
+                queueOpen = false,
+                lyricsOpen = false,
+                lyricsEditorOpen = false,
+            ),
         )
         fun playerFor(page: RelayDestination): PlayerFunctions {
             val track = state.playback.currentTrack
             val lyrics = state.lyricsText.takeIf { track?.let(::trackKey) == state.lyricsTrackKey }
-            // From the lyrics this goes back to the player, with the submenu open under it.
-            fun toggle(sheet: PlayerSheet) =
-                navigateTo(page.copy(lyricsOpen = false, playerSheet = sheet.takeIf { it != page.playerSheet }))
+            val settings = state.settings
+            // From the lyrics this goes back to the player, and from the small player to the player over the page.
+            fun openSheet(sheet: PlayerSheet?) = when {
+                page.showsPlayer || page.isLyrics -> navigateTo(page.copy(lyricsOpen = false, playerSheet = sheet))
+                sheet != null -> openPlayer(sheet)
+                else -> Unit
+            }
+            fun toggle(sheet: PlayerSheet) = openSheet(sheet.takeIf { it != page.playerSheet })
             return PlayerFunctions(
                 playback = state.playback,
                 favourite = track?.let(::trackKey) in state.favoriteTrackKeys,
@@ -320,6 +338,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 options = PlayerOptions(
                     shuffleProfileName = state.settings.activeShuffleProfile().name,
                     sleepTimer = state.sleepTimer,
+                    sleepLeftMs = state.sleepLeftMs,
                     onShuffleEnabledChange = actions.onShuffleEnabledChange,
                     onRepeatModeChange = actions.onRepeatModeChange,
                     onReshuffle = actions.onShuffleQueue,
@@ -331,6 +350,28 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     onImportLyricsFile = actions.onImportLyricsFile,
                     onExportLyricsFile = actions.onExportLyricsFile,
                     onSelectSleepTimer = actions.onSelectSleepTimer,
+                ),
+                held = HeldOptions(
+                    shuffleProfiles = settings.shuffleProfiles,
+                    shuffleProfileId = settings.activeShuffleProfile().id,
+                    onShuffleProfile = { actions.onAudioSettingsChange?.invoke(settings.withActiveShuffleProfileId(it)) },
+                    playlists = state.playlists,
+                    onAddToPlaylist = actions.onAddToPlaylist,
+                    onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
+                    onSaveQueue = actions.onSaveQueue,
+                    onClearQueue = actions.onClearQueue,
+                    visualizer = settings.appearance.visualizer,
+                    onVisualizer = { actions.onAppearanceChange(settings.appearance.copy(visualizer = it)) },
+                    visualizerFills = settings.appearance.visualizerFills,
+                    onVisualizerFills = { actions.onAppearanceChange(settings.appearance.copy(visualizerFills = it)) },
+                    speed = settings.playbackSpeed,
+                    onSpeed = actions.onAudioSettingsChange?.let { change -> { change(settings.copy(playbackSpeed = it)) } },
+                    equalizer = settings.equalizerName,
+                    onNextEqualizer = actions.onAudioSettingsChange?.let { change -> { change(settings.withNextEqualizer()) } },
+                    onOpenSound = { navigateTo(RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.AUDIO)) },
+                    onOpenAlbum = playingAlbumKey?.let { { navigateTo(RelayDestination(LIBRARY_VIEW, albumKey = it)) } },
+                    onOpenArtist = playingArtistKey?.let { { navigateTo(RelayDestination(LIBRARY_VIEW, artistKey = it)) } },
+                    onEditDetails = track?.let { { navigateTo(RelayDestination(LIBRARY_VIEW, reviewTrack = it)) } },
                 ),
                 presses = mapOf<PressPoint, () -> Unit>(
                     PressPoint.PLAY_PAUSE to actions.onPlayPause,
@@ -359,6 +400,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 onLoadLyrics = actions.onLoadLyrics,
                 volume = state.volume,
                 onVolumeStep = actions.onVolumeStep,
+                onWind = actions.onWind,
+                onSheet = ::openSheet,
             )
         }
         val playerPage: @Composable (RelayDestination, Dp) -> Unit = { page, titleHeight ->
@@ -385,12 +428,12 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                         close()
                     },
                     onBack = close,
-                    modifier = Modifier.padding(top = titleHeight),
+                    modifier = Modifier.pullsDown(sectionMenu).padding(top = titleHeight),
                 )
             } else if (lyricsPage != null) {
                 LyricsPage(playerFor(lyricsPage), Modifier.padding(top = titleHeight))
             } else {
-                PlayingScreen(playerFor(page), titleHeight = titleHeight)
+                PlayingScreen(playerFor(page), titleHeight = titleHeight, sectionMenu = sectionMenu)
             }
         }
         // Every list of songs has the same rows; a page only says which songs and what a tap does.
@@ -876,7 +919,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 flow = flow,
                 shown = { flow.blend { index -> if (index == 0) rootBar() else if (flow.shown.getOrNull(index)?.hasSmallPlayer == true) 1f else 0f } },
                 modifier = Modifier.align(Alignment.BottomCenter),
-            ) { SmallPlayer(playerFor(destination), onOpen = ::openPlayer) }
+            ) { SmallPlayer(playerFor(destination), onOpen = { openPlayer() }) }
             PageFlowOverlay(flow, croppedTitles = !landscape)
         }
         if (sectionMenu.shown) MetroSectionMenu(

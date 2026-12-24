@@ -13,6 +13,8 @@ enum class HapticAction {
     WHEEL_TICK,
     KEY_DOWN,
     KEY_UP,
+    /** A control was held long enough for its second function. */
+    HOLD,
 }
 
 /**
@@ -31,6 +33,7 @@ fun HapticAction.defaultPattern(): HapticPattern = when (this) {
     HapticAction.SEEK_TICK, HapticAction.TAB_CHANGE, HapticAction.WHEEL_TICK -> HapticPattern.TICK
     HapticAction.QUEUE_REORDER, HapticAction.KEY_UP -> HapticPattern.SOFT
     HapticAction.FAVORITE -> HapticPattern.DOUBLE_CLICK
+    HapticAction.HOLD -> HapticPattern.THUD
 }
 
 private const val AMPLITUDE_SUBTLE = 112

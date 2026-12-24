@@ -67,7 +67,7 @@ internal data class MetroSection(
 /** How much of the next section's name shows at the right edge. */
 private val NEXT_TITLE_PEEK = 56.dp
 /** Pulling the title this far down opens the section menu whole. */
-private val PULL_RANGE = 220.dp
+internal val PULL_RANGE = 220.dp
 /** Pushing the open menu up over this part of the screen closes it whole. */
 private const val MENU_PUSH_RANGE = 0.6f
 

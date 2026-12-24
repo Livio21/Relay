@@ -24,6 +24,9 @@ enum class LandscapeChoice { PLAYER, COVER_FLOW }
 
 enum class LibraryDensity(val label: String) { THREE("3-UP"), TWO("2-UP"), LIST("LIST") }
 
+/** What moves with the music on now playing. */
+enum class VisualizerChoice(val label: String) { OFF("off"), FLOW("flow"), BARS("bars"), WAVE("wave") }
+
 enum class LyricsSize(val sp: Int) { SMALL(26), MEDIUM(32), LARGE(40) }
 
 /** The user's own choices, applied on top of the theme. The defaults change nothing. */
@@ -42,6 +45,11 @@ data class Appearance(
     val artistPicture: Boolean = true,
     val reducedMotion: Boolean = false,
     val libraryView: LibraryDensity = LibraryDensity.THREE,
+    val visualizer: VisualizerChoice = VisualizerChoice.OFF,
+    /** Behind the whole player instead of on the cover. */
+    val visualizerFills: Boolean = false,
+    /** A quiet line of bars behind the page title. */
+    val titleVisualizer: Boolean = false,
 )
 
 val TEXT_SIZE_PERCENT = 85..125

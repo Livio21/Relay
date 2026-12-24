@@ -374,13 +374,13 @@ private fun BoxScope.PlaylistOptionsMenu(
 /** Bottom overlay used anywhere a track can be added to a playlist. */
 @Composable
 internal fun BoxScope.PlaylistPickerOverlay(
-    track: Track,
+    /** What gets added: a track's title, or how many tracks. */
+    what: String,
     playlists: List<Playlist>,
     onPick: (Long) -> Unit,
     onCreateAndAdd: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var newName by remember(track) { mutableStateOf("") }
     CloseOnBack(onDismiss)
     Column(
         modifier = Modifier
@@ -392,50 +392,66 @@ internal fun BoxScope.PlaylistPickerOverlay(
     ) {
         BasicText("ADD TO PLAYLIST", style = RelayType.Utility.copy(color = RelayColors.Muted))
         BasicText(
-            track.title,
+            what,
             style = RelayType.Track,
             modifier = Modifier.padding(top = 4.dp),
         )
-        Column(modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
-            if (playlists.isEmpty()) {
-                BasicText("No playlists yet — create one below.", style = RelayType.Metadata)
-            }
-            playlists.forEach { playlist ->
-                BasicText(
-                    playlist.name,
-                    style = RelayType.Track,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .border(1.dp, RelayColors.Line)
-                        .semantics { contentDescription = "Add to ${playlist.name}" }
-                        .clickable(role = Role.Button) { onPick(playlist.id) }
-                        .padding(horizontal = 12.dp, vertical = 14.dp),
-                )
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RelayTextField(
-                value = newName,
-                onValueChange = { newName = it },
-                textStyle = RelayType.Track.copy(color = RelayColors.Paper),
-                modifier = Modifier
-                    .weight(1f)
-                    .border(1.dp, RelayColors.Line)
-                    .padding(horizontal = 12.dp, vertical = 14.dp)
-                    .semantics { contentDescription = "New playlist name" },
-            )
-            TransportAction(
-                label = "CREATE + ADD",
-                description = "Create playlist and add ${track.title}",
-                enabled = newName.isNotBlank(),
-                onClick = { onCreateAndAdd(newName) },
-            )
-        }
+        PlaylistChoices(what, playlists, onPick, onCreateAndAdd, listHeight = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
         TransportAction("CLOSE", "Close playlist picker", true, onDismiss, Modifier.fillMaxWidth().padding(top = 8.dp))
     }
 }
 
+/** The playlists to add to, and a field for a new one. */
+@Composable
+internal fun PlaylistChoices(
+    what: String,
+    playlists: List<Playlist>,
+    onPick: (Long) -> Unit,
+    onCreateAndAdd: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    listHeight: Modifier = Modifier,
+) = Column(modifier) {
+    var newName by remember(what) { mutableStateOf("") }
+    Column(modifier = listHeight.padding(top = 8.dp)) {
+        if (playlists.isEmpty()) BasicText("No playlists yet. Name one below.", style = RelayType.Metadata)
+        playlists.forEach { playlist ->
+            BasicText(
+                playlist.name,
+                style = RelayType.Track,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .border(1.dp, RelayColors.Line)
+                    .semantics { contentDescription = "Add to ${playlist.name}" }
+                    .clickable(role = Role.Button) { onPick(playlist.id) }
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
+            )
+        }
+    }
+    NewPlaylistField(newName, { newName = it }, "CREATE + ADD", "Create playlist and add $what", { onCreateAndAdd(newName) })
+}
+
+@Composable
+internal fun NewPlaylistField(
+    name: String,
+    onName: (String) -> Unit,
+    action: String,
+    description: String,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+) = Row(modifier = modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    RelayTextField(
+        value = name,
+        onValueChange = onName,
+        textStyle = RelayType.Track.copy(color = RelayColors.Paper),
+        modifier = Modifier
+            .weight(1f)
+            .border(1.dp, RelayColors.Line)
+            .padding(horizontal = 12.dp, vertical = 14.dp)
+            .semantics { contentDescription = "New playlist name" },
+    )
+    TransportAction(label = action, description = description, enabled = name.isNotBlank(), onClick = onAction)
+}
 
 /** Case-insensitive playlist search that keeps each track's original index for edits. */
 internal fun filteredPlaylistEntries(tracks: List<Track>, query: String): List<IndexedValue<Track>> {

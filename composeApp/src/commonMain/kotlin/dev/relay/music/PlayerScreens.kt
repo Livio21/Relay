@@ -1,5 +1,6 @@
 package dev.relay.music
 
+import dev.relay.music.ui.RelayIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -132,15 +133,9 @@ internal fun PressIcon(
     tint: Color = RelayColors.Paper,
     size: Dp = 24.dp,
 ) {
-    RelayIconButton(
-        icon = point.icon(player),
-        description = player.label(point),
-        onClick = { player.press(point) },
-        modifier = modifier,
-        tint = tint,
-        size = size,
-        hapticAction = point.haptic,
-    )
+    Box(modifier.size(48.dp).pressPoint(player, point), contentAlignment = Alignment.Center) {
+        RelayIcon(point.icon(player), description = null, tint = tint, size = size)
+    }
 }
 
 internal fun PressPoint.icon(player: PlayerFunctions): ImageVector = when (this) {
@@ -185,9 +180,15 @@ internal fun PlayerError(player: PlayerFunctions) {
  * The queue and the options open under it and push it up, behind the title in the top [titleHeight].
  */
 @Composable
-internal fun PlayingScreen(player: PlayerFunctions, modifier: Modifier = Modifier, titleHeight: Dp = 0.dp) {
+internal fun PlayingScreen(
+    player: PlayerFunctions,
+    modifier: Modifier = Modifier,
+    titleHeight: Dp = 0.dp,
+    /** The menu of the main sections, which a pull down anywhere on the player opens. */
+    sectionMenu: Pull? = null,
+) {
     if (player.track == null) {
-        Box(modifier.fillMaxSize().padding(top = titleHeight), contentAlignment = Alignment.Center) {
+        Box(modifier.fillMaxSize().then(if (sectionMenu != null) Modifier.pullsDown(sectionMenu) else Modifier).padding(top = titleHeight), contentAlignment = Alignment.Center) {
             BasicText("Nothing is playing. Choose a track from your library.", style = RelayType.Metadata)
         }
         return
@@ -195,25 +196,47 @@ internal fun PlayingScreen(player: PlayerFunctions, modifier: Modifier = Modifie
     val layout = RelayPresentation.layout
     val landscape = LocalLandscape.current
     val side = if (landscape) layout.landscape else layout.portrait
-    val sheetPress = if (player.sheet == PlayerSheet.QUEUE) PressPoint.QUEUE else PressPoint.OPTIONS
     WithSubmenu(
         menu = player.sheet,
         titleHeight = titleHeight,
-        closeLabel = player.label(sheetPress),
-        onClose = { player.press(sheetPress) },
+        closeLabel = "Close " + (player.sheet ?: PlayerSheet.OPTIONS).title.lowercase(),
+        onClose = { player.onSheet(null) },
         heading = { sheet -> SheetHeading(player, sheet) },
         items = { sheet ->
             when (sheet) {
                 PlayerSheet.QUEUE -> QueueList(player)
                 PlayerSheet.OPTIONS -> PlayerOptionsMenu(player, side.pressPoints)
+                else -> HeldSheet(player, sheet)
             }
         },
         modifier = modifier,
+        pulledUp = PlayerSheet.OPTIONS,
+        onOpen = player.onSheet,
+        above = sectionMenu,
         // A wheel beside the cover has its buttons in the middle of the screen, and they stay in view.
         pushLimit = { if (landscape && side.parts.any { part -> part.part == PlayerPart.WHEEL }) it / 2 - titleHeight / 2 - 52.dp else it },
     ) {
-        PlayerLayoutScreen(player, side, Modifier.padding(top = titleHeight))
+        Box(Modifier.padding(top = titleHeight)) {
+            PlayerLayoutScreen(player, side)
+            SleepTag(player, Modifier.align(Alignment.TopEnd))
+        }
     }
+}
+
+/** Shows that the sleep timer runs, on every layout. A tap opens it, to change it or turn it off. */
+@Composable
+private fun SleepTag(player: PlayerFunctions, modifier: Modifier) {
+    if (player.options.sleepTimer == SleepTimer.OFF) return
+    BasicText(
+        "SLEEP · ${player.options.sleepValue.uppercase()}",
+        style = RelayType.Kicker.copy(color = RelayColors.Signal),
+        modifier = modifier
+            .tapAndHold("Sleep timer, ${player.options.sleepValue}", { player.onSheet(PlayerSheet.SLEEP) })
+            .heightIn(min = 48.dp)
+            .wrapContentHeight()
+            .background(RelayColors.Ink.copy(alpha = 0.72f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 @Composable
@@ -221,7 +244,7 @@ private fun RowScope.SheetHeading(player: PlayerFunctions, sheet: PlayerSheet) {
     val queued = player.playback.queue.size
     BasicText(
         buildAnnotatedString {
-            withStyle(SpanStyle(color = RelayColors.Signal)) { append(if (sheet == PlayerSheet.QUEUE) "QUEUE" else "PLAYER OPTIONS") }
+            withStyle(SpanStyle(color = RelayColors.Signal)) { append(sheet.title) }
             if (sheet == PlayerSheet.QUEUE && queued > 0) append(" · ${trackCountLabel(queued).uppercase()}")
         },
         style = RelayType.Kicker.copy(color = RelayColors.Muted),
@@ -312,13 +335,7 @@ private fun PlayerOptionsMenu(player: PlayerFunctions, shown: Set<PressPoint>) {
             OptionRow("reshuffle", "Apply the selected shuffle profile to this queue", it, value = "", enabled = playback.queue.size > 1)
         }
         options.onSelectSleepTimer?.let {
-            OptionRow(
-                "sleep timer",
-                "Choose when playback should pause. " +
-                    if (options.sleepTimer == SleepTimer.END_OF_TRACK) "Pauses after this track finishes" else "Tap to change",
-                { it(options.sleepTimer.nextSleepTimer) },
-                value = options.sleepTimer.label.lowercase(),
-            )
+            OptionRow("sleep timer", "Choose when playback should pause", { player.onSheet(PlayerSheet.SLEEP) }, value = options.sleepValue)
         }
         options.onEditLyrics?.let { OptionRow("edit lyrics", "Edit local lyrics", it) }
         OptionRow("fetch lyrics", FETCH_LYRICS_LABEL, { player.fetchLyrics?.invoke() }, value = "", enabled = player.fetchLyrics != null)

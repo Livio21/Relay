@@ -26,6 +26,7 @@ internal class PlayerFunctions(
     val lyricsText: String? = null,
     val lyricsMessage: String? = null,
     val options: PlayerOptions = PlayerOptions(),
+    val held: HeldOptions = HeldOptions(),
     /** What the round artist picture shows; null when the picture is switched off. */
     val artistPicture: String? = null,
     private val presses: Map<PressPoint, () -> Unit>,
@@ -37,6 +38,10 @@ internal class PlayerFunctions(
     /** The device's media volume; null where Relay can't change it. */
     private val volume: VolumeLevel? = null,
     private val onVolumeStep: (Int) -> Unit = {},
+    /** Winds the song as long as an arrow is held, and stops with null. Without it, winding seeks in steps. */
+    val onWind: ((HoldPoint?) -> Unit)? = null,
+    /** Opens a submenu under the player, from wherever the control is; null closes it. */
+    val onSheet: (PlayerSheet?) -> Unit = {},
 ) {
     val track: Track? = playback.currentTrack
     private val shown = track?.resolveEffectiveMetadata()
@@ -50,6 +55,18 @@ internal class PlayerFunctions(
     fun press(point: PressPoint) {
         presses[point]?.invoke()
     }
+
+    fun showSheet(sheet: PlayerSheet) = onSheet(sheet)
+
+    /** The options a held control opens, or null where holding does nothing. */
+    fun heldSheet(point: PressPoint): PlayerSheet? = when (point) {
+        PressPoint.SHUFFLE -> PlayerSheet.SHUFFLE
+        PressPoint.REPEAT -> PlayerSheet.REPEAT
+        PressPoint.FAVOURITE -> PlayerSheet.PLAYLISTS
+        PressPoint.QUEUE -> PlayerSheet.QUEUE_OPTIONS
+        PressPoint.PLAY_PAUSE, PressPoint.PLAY, PressPoint.PAUSE -> PlayerSheet.SLEEP.takeIf { options.onSelectSleepTimer != null }
+        else -> null
+    }?.takeIf { track != null }
 
     fun has(point: TurnPoint) = when (point) {
         TurnPoint.VOLUME -> volume != null
@@ -156,6 +173,8 @@ private const val WIND_STEP_MS = 3_000L
 internal class PlayerOptions(
     val shuffleProfileName: String = "DEFAULT",
     val sleepTimer: SleepTimer = SleepTimer.OFF,
+    /** Counts down while a timed choice runs. */
+    val sleepLeftMs: Long? = null,
     val onShuffleEnabledChange: ((Boolean) -> Unit)? = null,
     val onRepeatModeChange: ((RepeatMode) -> Unit)? = null,
     val onReshuffle: (() -> Unit)? = null,
@@ -165,4 +184,7 @@ internal class PlayerOptions(
     val onImportLyricsFile: (() -> Unit)? = null,
     val onExportLyricsFile: (() -> Unit)? = null,
     val onSelectSleepTimer: ((SleepTimer) -> Unit)? = null,
-)
+) {
+    /** The timer in a few words: how long is left, or the choice itself. */
+    val sleepValue: String get() = sleepLeftMs?.takeIf { sleepTimer.durationMs != null }?.let(::sleepLeft) ?: sleepTimer.label.lowercase()
+}
