@@ -1,11 +1,9 @@
 package dev.relay.music
 
-import dev.relay.music.extension.ThemePlayerLayout
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -75,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import dev.relay.music.extension.ThemePlayerLayout
 import dev.relay.music.extension.ThemeTransportLayout
 import dev.relay.music.haptics.HapticAction
 import dev.relay.music.haptics.LocalRelayHaptics
@@ -113,17 +112,15 @@ internal fun PlayerLayoutScreen(player: PlayerFunctions, side: LayoutSide, modif
     val turns = side.parts.firstOrNull { it.part == PlayerPart.WHEEL }?.turn.orEmpty().filter(player::has)
     var chosen by rememberSaveable { mutableStateOf(TurnPoint.VOLUME) }
     val turning = chosen.takeIf { it in turns } ?: turns.firstOrNull()
-    WithPlayerOptions(player, side.pressPoints, modifier) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val fit = remember(side, maxWidth, maxHeight, textScale) { side.fit(maxWidth.value, maxHeight.value, textScale) }
-            side.parts.forEachIndexed { index, item ->
-                val place = fit.places[index]
-                Box(Modifier.absoluteOffset(place.x.dp, place.y.dp).size(place.width.dp, place.height.dp)) {
-                    Part(player, item, place, fit.scale, textScale, turns, turning, onTurning = { chosen = it }, alone = side.parts.none { it.part == PlayerPart.COVER })
-                }
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val fit = remember(side, maxWidth, maxHeight, textScale) { side.fit(maxWidth.value, maxHeight.value, textScale) }
+        side.parts.forEachIndexed { index, item ->
+            val place = fit.places[index]
+            Box(Modifier.absoluteOffset(place.x.dp, place.y.dp).size(place.width.dp, place.height.dp)) {
+                Part(player, item, place, fit.scale, textScale, turns, turning, onTurning = { chosen = it }, alone = side.parts.none { it.part == PlayerPart.COVER }, edgeToEdge = item.x == 0 && item.width == side.width)
             }
-            PlayerError(player)
         }
+        PlayerError(player)
     }
 }
 
@@ -138,6 +135,7 @@ private fun Part(
     turning: TurnPoint?,
     onTurning: (TurnPoint) -> Unit,
     alone: Boolean,
+    edgeToEdge: Boolean,
 ) {
     val parallax = LocalPlayerParallax.current
     val moves = Modifier.graphicsLayer { translationX = parallax() * size.width * RelayParallax.IDENTITY }
@@ -150,14 +148,15 @@ private fun Part(
             player.cover,
             Modifier
                 // A compact theme keeps the standard arrangement with a smaller cover.
-                .fillMaxSize(if (item.stretch && RelayPresentation.playerLayout == ThemePlayerLayout.COMPACT) 0.62f else 1f)
+                .then(if (item.stretch && RelayPresentation.playerLayout == ThemePlayerLayout.COMPACT) Modifier.padding(start = 16.dp).fillMaxSize(0.62f) else Modifier.fillMaxSize())
                 .graphicsLayer { translationX = parallax() * size.width * RelayParallax.ARTWORK }
                 .then(item.press.firstOrNull()?.let { press ->
                     Modifier.clickable(role = Role.Button, onClickLabel = player.label(press)) { player.press(press) }
                 } ?: Modifier),
             description = "Album cover for ${player.album}",
             main = true,
-            whole = true,
+            // From edge to edge a picture that isn't square is cut, elsewhere it is shown whole.
+            whole = !edgeToEdge,
             emptyLabel = "NO ARTWORK",
         )
         PlayerPart.TITLE -> {
@@ -185,7 +184,7 @@ private fun Part(
             RelayType.Track.copy(color = RelayColors.Muted, textAlign = TextAlign.Center),
             textSize,
         )
-        PlayerPart.TRANSPORT -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Transport(player) }
+        PlayerPart.TRANSPORT -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Transport(player, place.height.dp) }
         PlayerPart.BUTTON -> item.press.firstOrNull()?.takeIf { player.has(it) }?.let { ButtonPart(player, it) }
         PlayerPart.KEY -> item.press.firstOrNull()?.let { KeyPart(player, it, item.hold.firstOrNull()) }
         PlayerPart.WHEEL -> turning?.let { WheelPart(player, item.press, turns, it, onTurning) }
@@ -263,7 +262,7 @@ private val TRANSPORT = setOf(PressPoint.PREVIOUS, PressPoint.PLAY_PAUSE, PressP
 
 /** The theme picks the arrangement of the button row, the functions never change. */
 @Composable
-private fun Transport(player: PlayerFunctions) = when (RelayPresentation.transportLayout) {
+private fun Transport(player: PlayerFunctions, height: Dp) = when (RelayPresentation.transportLayout) {
     ThemeTransportLayout.TEXT_ROW -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(
             PressPoint.PREVIOUS to "PREV",
@@ -278,17 +277,18 @@ private fun Transport(player: PlayerFunctions) = when (RelayPresentation.transpo
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        CircleControl(player, PressPoint.SHUFFLE, iconSize = 20.dp)
-        CircleControl(player, PressPoint.PREVIOUS)
-        CircleControl(player, PressPoint.PLAY_PAUSE, size = 56.dp, iconSize = 32.dp, filled = true)
-        CircleControl(player, PressPoint.NEXT)
-        CircleControl(player, PressPoint.REPEAT, iconSize = 20.dp)
+        TransportControl(player, PressPoint.SHUFFLE, iconSize = 22.dp)
+        TransportControl(player, PressPoint.PREVIOUS, iconSize = 32.dp)
+        // A layout of someone's own may give the row less height.
+        TransportControl(player, PressPoint.PLAY_PAUSE, size = PLAY_SIZE.coerceAtMost(height), iconSize = 40.dp, filled = true)
+        TransportControl(player, PressPoint.NEXT, iconSize = 32.dp)
+        TransportControl(player, PressPoint.REPEAT, iconSize = 22.dp)
     }
     ThemeTransportLayout.SPACED_BAR -> SpacedBarTransport(player)
 }
 
 @Composable
-private fun CircleControl(player: PlayerFunctions, point: PressPoint, size: Dp = 48.dp, iconSize: Dp = 24.dp, filled: Boolean = false) {
+private fun TransportControl(player: PlayerFunctions, point: PressPoint, iconSize: Dp, size: Dp = 48.dp, filled: Boolean = false) {
     val haptics = LocalRelayHaptics.current
     val tint = when {
         filled -> RelayColors.Ink
@@ -299,7 +299,8 @@ private fun CircleControl(player: PlayerFunctions, point: PressPoint, size: Dp =
     Box(
         modifier = Modifier
             .size(size)
-            .then(if (filled) Modifier.background(RelayColors.Signal, CircleShape) else Modifier.border(1.dp, RelayColors.Line, CircleShape))
+            .clip(CircleShape)
+            .then(if (filled) Modifier.background(RelayColors.Signal) else Modifier)
             .semantics { contentDescription = player.label(point) }
             .clickable(role = Role.Button) {
                 haptics.perform(point.haptic)
@@ -486,6 +487,7 @@ private fun KeyPart(player: PlayerFunctions, point: PressPoint, hold: HoldPoint?
     }
 }
 
+private val PLAY_SIZE = 76.dp
 private const val HOLD_MS = 350L
 private const val WIND_EVERY_MS = 110L
 private const val WINDS_FOR_SCREEN_READER = 5

@@ -1,57 +1,63 @@
 package dev.relay.music
 
-import androidx.compose.ui.text.TextStyle
-import dev.relay.music.ui.RelayMarqueeText
-import dev.relay.music.ui.asThemedTitle
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
-import dev.relay.music.haptics.HapticAction
 import dev.relay.music.ui.RelayBackdrop
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIcon
 import dev.relay.music.ui.RelayIcons
+import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.TintPlace
+import dev.relay.music.ui.asThemedTitle
+import kotlin.math.abs
 
 internal data class MetroSection(
     val title: String,
@@ -59,114 +65,113 @@ internal data class MetroSection(
     val icon: ImageVector,
 )
 
-/**
- * Metro hub: the current section title is the menu trigger; only a 64dp slice of the next
- * section's title peeks in at the right edge. The page itself stays full width.
- */
-private data class HubState(
-    val title: String,
-    val nextTitle: String,
-    val sectionIndex: Int,
-)
+/** How much of the next section's name shows at the right edge. */
+private val NEXT_TITLE_PEEK = 56.dp
+/** Pulling the title this far down opens the section menu whole. */
+private val PULL_RANGE = 220.dp
+/** Pushing the open menu up over this part of the screen closes it whole. */
+private const val MENU_PUSH_RANGE = 0.6f
 
-private const val HUB_SECTION_COUNT = 6
+@Composable
+internal fun titleBandHeight(): Dp = if (LocalLandscape.current) 48.dp else 64.dp
 
 /**
- * One persistent hub above the pager.
+ * The names of all sections on one band above the pager. The band is only ever drawn where the
+ * pager is, so names and pages move together under the finger. Dragging it sideways turns the
+ * page, pulling it down or tapping the name in view opens the section menu.
  *
- * It holds the giant lowercase title with a menu chevron and a sliver of the next section's
- * title. The content swaps in place, in the direction of the section. Pushed pages have no hub:
- * the page flow draws the name of the page below at their top edge.
+ * [hiddenAt] is a section whose page has no heading; the band leaves upwards on the way there.
  */
 @Composable
-internal fun MetroPageHeading(
-    title: String,
-    nextTitle: String,
-    onOpenSections: () -> Unit,
-    onNext: () -> Unit,
+internal fun SectionTitleBand(
+    pager: PagerState,
+    titles: List<String>,
+    menu: Pull,
+    dragEnabled: Boolean,
+    onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    sectionIndex: Int = 0,
-    titleMoves: Boolean = true,
+    hiddenAt: Int? = null,
+    /** Says whether a section's name travels to the next page's edge. */
+    titleMoves: (Int) -> Boolean = { true },
 ) {
-    val height = if (LocalLandscape.current) 48.dp else 64.dp
-    val style = RelayType.SectionTitle.let {
-        if (LocalLandscape.current) it.copy(fontSize = it.fontSize * 0.75f, lineHeight = it.lineHeight * 0.75f) else it
-    }
-    Box(
-        modifier = modifier
+    val height = titleBandHeight()
+    val large = RelayType.SectionTitle
+    val base = if (LocalLandscape.current) large.copy(fontSize = large.fontSize * 0.75f, lineHeight = large.lineHeight * 0.75f) else large
+    val pullRange = with(LocalDensity.current) { PULL_RANGE.toPx() }
+    BoxWithConstraints(
+        modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                if (hiddenAt == null) return@graphicsLayer
+                val away = abs(pagerPageDelta(pager.currentPage % titles.size, hiddenAt) - pager.currentPageOffsetFraction)
+                translationY = -size.height * (1f - away).coerceIn(0f, 1f)
+                alpha = away.coerceIn(0f, 1f)
+            }
             .height(height)
-            .zIndex(1f),
-    ) {
-        AnimatedContent(
-            targetState = HubState(
-                title = title.lowercase(),
-                nextTitle = nextTitle.lowercase(),
-                sectionIndex = sectionIndex,
+            .clipToBounds()
+            .draggable(
+                rememberDraggableState { menu.dragBy(it / pullRange) },
+                Orientation.Vertical,
+                onDragStopped = { speed -> menu.release(speed / pullRange) },
+            )
+            .scrollable(
+                state = pager,
+                orientation = Orientation.Horizontal,
+                enabled = dragEnabled,
+                reverseDirection = true,
+                flingBehavior = PagerDefaults.flingBehavior(pager),
             ),
-            transitionSpec = {
-                if (initialState.sectionIndex == targetState.sectionIndex) {
-                    fadeIn(tween(180)) togetherWith fadeOut(tween(120))
-                } else {
-                    val delta = (targetState.sectionIndex - initialState.sectionIndex + HUB_SECTION_COUNT) % HUB_SECTION_COUNT
-                    val direction = if (delta in 1..HUB_SECTION_COUNT / 2) 1 else -1
-                    (slideInHorizontally(tween(220)) { width -> direction * width / 16 } + fadeIn(tween(140)))
-                        .togetherWith(slideOutHorizontally(tween(180)) { width -> -direction * width / 16 } + fadeOut(tween(110)))
-                }
-            },
-            label = "hub",
-            modifier = Modifier.matchParentSize(),
-        ) { state ->
-            Box(modifier = Modifier.fillMaxSize()) {
-                Row(
+    ) {
+        val block = maxWidth - NEXT_TITLE_PEEK
+        // With large text the longest name still ends before the arrow.
+        val style = fitWidth(titles.maxBy { it.length }, base, block - 48.dp)
+        val current = pager.currentPage
+        for (page in current - 1..current + 2) key(page) {
+            val section = page % titles.size
+            val title = titles[section].lowercase()
+            val away = { (page - pager.currentPage) - pager.currentPageOffsetFraction }
+            Row(
+                Modifier
+                    .width(block)
+                    .fillMaxHeight()
+                    .graphicsLayer { translationX = away() * size.width }
+                    .clickable(role = Role.Button) { if (page == current) menu.settle(true) else onSelect(section) }
+                    .semantics { contentDescription = if (page == current) "Open sections" else "Go to $title" }
+                    .padding(start = 12.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                BasicText(
+                    text = title,
+                    style = style,
+                    color = { lerp(RelayColors.Paper, RelayColors.Muted, abs(away()).coerceAtMost(1f)) },
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(end = 64.dp)
-                        .padding(start = 12.dp)
-                        .clickable(role = Role.Button) { onOpenSections() }
-                        .semantics { contentDescription = "Open sections" },
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    BasicText(
-                        text = state.title,
-                        style = style.copy(color = RelayColors.Paper),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(if (titleMoves) Modifier.movingTitle(state.title, style.fontSize, main = true) else Modifier),
-                    )
-                    RelayIcon(
-                        icon = RelayIcons.ChevronDown,
-                        description = null,
-                        tint = RelayColors.Signal,
-                        size = 20.dp,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
-                    )
-                }
-                Box(
+                        .weight(1f)
+                        .then(if (page == current && titleMoves(section)) Modifier.movingTitle(title, style.fontSize, main = true) else Modifier),
+                )
+                RelayIcon(
+                    icon = RelayIcons.ChevronDown,
+                    description = null,
+                    tint = RelayColors.Signal,
+                    size = 20.dp,
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .width(64.dp)
-                        .height(height)
-                        .clipToBounds()
-                        .clickable(role = Role.Button) { onNext() }
-                        .semantics { contentDescription = "Go to ${state.nextTitle}" }
-                        .padding(start = 8.dp),
-                    contentAlignment = Alignment.BottomStart,
-                ) {
-                    BasicText(
-                        text = state.nextTitle,
-                        style = style.copy(color = RelayColors.Muted),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                    )
-                }
+                        .padding(start = 4.dp, end = 8.dp, bottom = 7.dp)
+                        .graphicsLayer { alpha = (1f - abs(away()) * 2f).coerceAtLeast(0f) },
+                )
             }
         }
     }
+}
+
+/** [style], made smaller when [text] would be wider than [width]. */
+@Composable
+private fun fitWidth(text: String, style: TextStyle, width: Dp): TextStyle {
+    val measurer = rememberTextMeasurer()
+    val room = with(LocalDensity.current) { width.toPx() }
+    val taken = remember(text, style) { measurer.measure(text.lowercase(), style, softWrap = false, maxLines = 1).size.width }
+    return if (taken <= room) style else style.copy(fontSize = style.fontSize * (room / taken))
 }
 
 /** A name in a list that grows into the title of the page it opens. */
@@ -185,18 +190,33 @@ internal fun PageTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Full-screen, dark section chooser. The host owns the overlay; no pack-provided UI. */
+/** Full-screen, dark section chooser that comes down with [pull] and can be pushed back up. */
 @Composable
 internal fun MetroSectionMenu(
+    pull: Pull,
     sections: List<MetroSection>,
     currentIndex: Int,
     artworkUri: String?,
     signature: String,
     onSelect: (Int) -> Unit,
-    onClose: () -> Unit,
 ) {
     val dismissInteraction = remember { MutableInteractionSource() }
-    Box(modifier = Modifier.fillMaxSize()) {
+    val onClose = { pull.settle(false) }
+    var height by remember { mutableIntStateOf(1) }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = pull.progress
+                translationY = -(1f - pull.progress) * size.height / 3f
+            }
+            .onSizeChanged { height = it.height.coerceAtLeast(1) }
+            .draggable(
+                rememberDraggableState { pull.dragBy(it / (height * MENU_PUSH_RANGE)) },
+                Orientation.Vertical,
+                onDragStopped = { speed -> pull.release(speed / (height * MENU_PUSH_RANGE)) },
+            ),
+    ) {
         RelayBackdrop(artworkUri, { TintPlace.LYRICS.strength(RelayPresentation.tintStrength) }, Modifier.matchParentSize())
         BoxWithConstraints(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
             // Sideways the sections need nearly all of the height.

@@ -65,7 +65,7 @@ class DefaultViewScreenshotTest {
                 artworkUri = null,
                 signature = "Filan Fisteku",
                 onSelect = {},
-                onClose = {},
+                pull = rememberPull(open = true),
             )
         }
         write(image, "relay-sections-menu.png")
@@ -74,7 +74,7 @@ class DefaultViewScreenshotTest {
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
     fun sectionsMenuClosesFromArtArea() {
-        var closed = false
+        var menu: Pull? = null
         val scene = ImageComposeScene(width = 780, height = 1688, density = Density(2f)) {
             MetroSectionMenu(
                 sections = METRO_SECTIONS,
@@ -82,13 +82,13 @@ class DefaultViewScreenshotTest {
                 artworkUri = null,
                 signature = "Filan Fisteku",
                 onSelect = {},
-                onClose = { closed = true },
+                pull = rememberPull(open = true).also { menu = it },
             )
         }
         scene.render()
         scene.sendPointerEvent(PointerEventType.Press, Offset(390f, 220f))
         scene.sendPointerEvent(PointerEventType.Release, Offset(390f, 220f))
-        assertTrue(closed)
+        assertTrue(menu?.open == false)
         scene.close()
     }
 
@@ -108,7 +108,7 @@ class DefaultViewScreenshotTest {
             RelayAppContent(
                 state = sampleState(),
                 actions = sampleActions(),
-                initialDestination = RelayDestination(NOW_PLAYING_VIEW, playerOptionsOpen = true),
+                initialDestination = RelayDestination(NOW_PLAYING_VIEW, playerSheet = PlayerSheet.OPTIONS),
             )
         }
         write(image, "relay-player-sheet.png")

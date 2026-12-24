@@ -413,9 +413,9 @@ internal fun PageStrip(
     }
 }
 
-/** The moving cover and the names, drawn above the pages. [topInset] is the status bar's height. */
+/** The moving cover and the names, drawn above the pages. */
 @Composable
-internal fun PageFlowOverlay(flow: PageFlow, croppedTitles: Boolean, topInset: Float) {
+internal fun PageFlowOverlay(flow: PageFlow, croppedTitles: Boolean) {
     val measurer = rememberTextMeasurer(cacheSize = 6)
     val density = LocalDensity.current
     val style = RelayType.HeroTitle.copy(
@@ -428,7 +428,7 @@ internal fun PageFlowOverlay(flow: PageFlow, croppedTitles: Boolean, topInset: F
         val left = floor(flow.position).toInt()
         val part = flow.position - left
         flow.cover?.let { drawTravelling(it, part) }
-        val croppedAt = Offset(CROPPED_LEFT.toPx(), CROPPED_BASELINE.toPx() - topInset)
+        val croppedAt = Offset(CROPPED_LEFT.toPx(), CROPPED_BASELINE.toPx())
         val fullSize = CROPPED_TITLE.toPx()
         fun name(text: String, at: Offset, size: Float, opacity: Float) =
             drawName(measurer, style, text, at, size / fullSize, opacity)

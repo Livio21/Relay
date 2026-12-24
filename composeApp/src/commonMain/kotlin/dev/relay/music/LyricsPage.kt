@@ -75,7 +75,7 @@ internal fun LyricsCoverSpot(player: PlayerFunctions) = BoxWithConstraints(Modif
         Modifier
             .wrapContentSize(Alignment.TopStart, unbounded = true)
             .offset((-66).dp, (-77).dp)
-            .size((maxWidth - 32.dp) * GHOST_SIZE)
+            .size(maxWidth * GHOST_SIZE)
             .movingCover(player.cover, null, main = true, whole = true, opacity = 0f),
     )
 }

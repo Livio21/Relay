@@ -255,6 +255,7 @@ internal fun OptionRow(
     label: String,
     description: String,
     onClick: () -> Unit,
+    /** The setting as it is now. Without one an arrow shows that something opens; empty is for what is done on the spot. */
     value: String? = null,
     enabled: Boolean = true,
 ) {
@@ -266,7 +267,7 @@ internal fun OptionRow(
             .heightIn(min = 48.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = description
-                value?.let { stateDescription = it }
+                if (!value.isNullOrEmpty()) stateDescription = value
                 if (!enabled) disabled()
             }
             .clickable(enabled = enabled, role = Role.Button) {

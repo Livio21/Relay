@@ -175,7 +175,8 @@ fun LayoutSide.fit(screenWidth: Float, screenHeight: Float, textScale: Float = 1
         var partHeight = item.height + growth(item)
         if (item === stretching) {
             partHeight = stretched
-            if (item.part == PlayerPart.COVER) partWidth = stretched
+            // A cover from edge to edge stays that wide and loses height only.
+            if (item.part == PlayerPart.COVER && item.width < width) partWidth = stretched
         } else if (item.edge == LayoutEdge.BOTTOM) {
             y += spare
         } else if (stretching != null && item.y + item.height > stretching.y + stretching.height) {

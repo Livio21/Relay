@@ -16,7 +16,7 @@ class RelayDestinationTest {
         assertFalse(RelayDestination(NOW_PLAYING_VIEW).pageOpen)
         // A playlist id only counts in its own section.
         assertFalse(RelayDestination(LIBRARY_VIEW, selectedPlaylistId = 5).pageOpen)
-        assertFalse(RelayDestination(NOW_PLAYING_VIEW, playerOptionsOpen = true).pageOpen)
+        assertFalse(RelayDestination(NOW_PLAYING_VIEW, playerSheet = PlayerSheet.OPTIONS).pageOpen)
     }
 
     @Test
@@ -70,13 +70,28 @@ class RelayDestinationTest {
     @Test
     fun theOptionsSheetClosesBeforeItsPage() {
         val playing = RelayDestination(NOW_PLAYING_VIEW)
-        val sheet = RelayNavigationState(playing).open(playing.copy(playerOptionsOpen = true))
+        val sheet = RelayNavigationState(playing).open(playing.copy(playerSheet = PlayerSheet.OPTIONS))
         assertEquals(1, sheet.pages.size)
         assertTrue(sheet.canGoBack)
         assertEquals(playing, sheet.back()!!.destination)
         // Opening a page from the sheet closes the sheet underneath it.
-        val queue = sheet.open(sheet.destination.copy(queueOpen = true))
-        assertEquals(listOf(playing, playing.copy(queueOpen = true)), queue.pages)
+        val lyrics = sheet.open(sheet.destination.copy(lyricsOpen = true))
+        assertEquals(listOf(playing, playing.copy(lyricsOpen = true)), lyrics.pages)
+    }
+
+    @Test
+    fun editingTheQueueGoesBackToTheQueueUnderThePlayer() {
+        val queue = RelayDestination(NOW_PLAYING_VIEW, playerSheet = PlayerSheet.QUEUE)
+        val editing = RelayNavigationState(queue).open(queue.copy(queueOpen = true))
+        assertNull(editing.destination.playerSheet)
+        assertEquals(queue, editing.back()!!.destination)
+    }
+
+    @Test
+    fun aSubmenuOpenedFromTheLyricsOpensUnderThePlayer() {
+        val playing = library.copy(playerFrom = PlayerEntry.SMALL_PLAYER)
+        val lyrics = RelayNavigationState(library).open(playing).open(playing.copy(lyricsOpen = true))
+        assertEquals(listOf(library, playing.copy(playerSheet = PlayerSheet.QUEUE)), lyrics.open(playing.copy(playerSheet = PlayerSheet.QUEUE)).pages)
     }
 
     @Test

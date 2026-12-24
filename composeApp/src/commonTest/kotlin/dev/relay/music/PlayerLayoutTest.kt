@@ -40,6 +40,17 @@ class PlayerLayoutTest {
         }
     }
 
+    @Test
+    fun theStandardCoverIsAsWideAsTheScreen() {
+        listOf(360f to 520f, 390f to 700f, 412f to 780f, 430f to 860f).forEach { (width, height) ->
+            val cover = StandardLayout.portrait.parts.indexOfFirst { it.part == PlayerPart.COVER }
+            val place = StandardLayout.portrait.fit(width, height).places[cover]
+            assertEquals(0f, place.x, 0.5f)
+            assertEquals(width, place.width, 0.5f, "$width x $height")
+            assertTrue(place.height <= width + 0.5f)
+        }
+    }
+
     private fun LayoutSide.staysIn(width: Float, height: Float, name: String) {
         val fit = fit(width, height)
         parts.zip(fit.places).forEach { (item, place) ->

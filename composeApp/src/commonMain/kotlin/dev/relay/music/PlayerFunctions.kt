@@ -21,7 +21,8 @@ internal class PlayerFunctions(
     val playback: PlaybackState,
     val favourite: Boolean = false,
     val lyricsOpen: Boolean = false,
-    val optionsOpen: Boolean = false,
+    /** The submenu that is open under the player. */
+    val sheet: PlayerSheet? = null,
     val lyricsText: String? = null,
     val lyricsMessage: String? = null,
     val options: PlayerOptions = PlayerOptions(),
@@ -29,6 +30,9 @@ internal class PlayerFunctions(
     val artistPicture: String? = null,
     private val presses: Map<PressPoint, () -> Unit>,
     val onSeekTo: (Long) -> Unit,
+    val onPlayQueueIndex: (Int) -> Unit = {},
+    /** Opens the page for changing the queue. */
+    val onEditQueue: () -> Unit = {},
     val onLoadLyrics: ((Track) -> Unit)? = null,
     /** The device's media volume; null where Relay can't change it. */
     private val volume: VolumeLevel? = null,
@@ -122,8 +126,9 @@ internal class PlayerFunctions(
         PressPoint.REPEAT -> playback.repeatMode != RepeatMode.OFF
         PressPoint.FAVOURITE -> favourite
         PressPoint.LYRICS -> lyricsOpen
-        PressPoint.OPTIONS -> optionsOpen
-        PressPoint.PREVIOUS, PressPoint.NEXT, PressPoint.COVERS, PressPoint.QUEUE, PressPoint.BACK -> false
+        PressPoint.OPTIONS -> sheet == PlayerSheet.OPTIONS
+        PressPoint.QUEUE -> sheet == PlayerSheet.QUEUE
+        PressPoint.PREVIOUS, PressPoint.NEXT, PressPoint.COVERS, PressPoint.BACK -> false
     }
 
     /** What a screen reader says for the function. */
@@ -138,8 +143,8 @@ internal class PlayerFunctions(
         PressPoint.FAVOURITE -> if (favourite) "Remove from liked songs" else "Add to liked songs"
         PressPoint.LYRICS -> if (lyricsOpen) "Close lyrics" else "Open lyrics"
         PressPoint.COVERS -> "Browse covers"
-        PressPoint.QUEUE -> "Open the play queue"
-        PressPoint.OPTIONS -> if (optionsOpen) "Close player options" else "Open player options"
+        PressPoint.QUEUE -> if (isOn(point)) "Close the queue" else "Open the play queue"
+        PressPoint.OPTIONS -> if (isOn(point)) "Close player options" else "Open player options"
         PressPoint.BACK -> "Back"
     }
 }

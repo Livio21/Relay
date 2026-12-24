@@ -1,68 +1,58 @@
 package dev.relay.music
 
-import androidx.compose.foundation.layout.offset
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInParent
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.unit.dp
+import dev.relay.music.haptics.HapticAction
 import dev.relay.music.model.SleepTimer
-import dev.relay.music.model.TimedLyrics
 import dev.relay.music.model.Track
 import dev.relay.music.model.adjustLrcOffset
 import dev.relay.music.model.currentLrcOffset
@@ -72,6 +62,7 @@ import dev.relay.music.model.parseLrc
 import dev.relay.music.model.prepareLrcForSave
 import dev.relay.music.model.stampLrcLine
 import dev.relay.music.playback.PlaybackState
+import dev.relay.music.player.PlayerPart
 import dev.relay.music.player.PressPoint
 import dev.relay.music.ui.RelayBackdrop
 import dev.relay.music.ui.RelayColors
@@ -82,8 +73,6 @@ import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.TintPlace
 import dev.relay.music.ui.asThemedTitle
-import dev.relay.music.haptics.HapticAction
-import dev.relay.music.ui.relayButtonBorder
 import kotlin.time.Duration.Companion.milliseconds
 
 /** The bar at the bottom of every page that is not about the song playing. */
@@ -171,7 +160,7 @@ internal fun PressPoint.icon(player: PlayerFunctions): ImageVector = when (this)
 }
 
 private fun PressPoint.shortName(player: PlayerFunctions): String =
-    if (this == PressPoint.FAVOURITE) (if (player.isOn(this)) "UNLIKE" else "LIKE") else name
+    if (this == PressPoint.FAVOURITE) (if (player.isOn(this)) "unlike" else "like") else name.lowercase()
 
 internal val PressPoint.haptic: HapticAction
     get() = when (this) {
@@ -191,57 +180,96 @@ internal fun PlayerError(player: PlayerFunctions) {
     }
 }
 
-/** The playing screen: the layout the listener or the theme picked, for the way the screen is held. */
+/**
+ * The playing screen: the layout the listener or the theme picked, for the way the screen is held.
+ * The queue and the options open under it and push it up, behind the title in the top [titleHeight].
+ */
 @Composable
-internal fun PlayingScreen(player: PlayerFunctions, modifier: Modifier = Modifier) {
+internal fun PlayingScreen(player: PlayerFunctions, modifier: Modifier = Modifier, titleHeight: Dp = 0.dp) {
     if (player.track == null) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(modifier.fillMaxSize().padding(top = titleHeight), contentAlignment = Alignment.Center) {
             BasicText("Nothing is playing. Choose a track from your library.", style = RelayType.Metadata)
         }
         return
     }
     val layout = RelayPresentation.layout
-    PlayerLayoutScreen(player, if (LocalLandscape.current) layout.landscape else layout.portrait, modifier)
+    val landscape = LocalLandscape.current
+    val side = if (landscape) layout.landscape else layout.portrait
+    val sheetPress = if (player.sheet == PlayerSheet.QUEUE) PressPoint.QUEUE else PressPoint.OPTIONS
+    WithSubmenu(
+        menu = player.sheet,
+        titleHeight = titleHeight,
+        closeLabel = player.label(sheetPress),
+        onClose = { player.press(sheetPress) },
+        heading = { sheet -> SheetHeading(player, sheet) },
+        items = { sheet ->
+            when (sheet) {
+                PlayerSheet.QUEUE -> QueueList(player)
+                PlayerSheet.OPTIONS -> PlayerOptionsMenu(player, side.pressPoints)
+            }
+        },
+        modifier = modifier,
+        // A wheel beside the cover has its buttons in the middle of the screen, and they stay in view.
+        pushLimit = { if (landscape && side.parts.any { part -> part.part == PlayerPart.WHEEL }) it / 2 - titleHeight / 2 - 52.dp else it },
+    ) {
+        PlayerLayoutScreen(player, side, Modifier.padding(top = titleHeight))
+    }
 }
 
-/** Puts the player options over the bottom of a playing screen, which moves up to make room. */
 @Composable
-internal fun WithPlayerOptions(
-    player: PlayerFunctions,
-    /** What the layout has a control for. The menu offers the rest. */
-    shown: Set<PressPoint>,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    var drawerHeight by remember { mutableIntStateOf(0) }
-    val offset by animateFloatAsState(if (player.optionsOpen) drawerHeight.toFloat() else 0f, label = "playerOptions")
-    Box(modifier = modifier.fillMaxSize().clipToBounds()) {
-        Box(Modifier.fillMaxSize().graphicsLayer { translationY = -offset }) { content() }
-        AnimatedVisibility(
-            visible = player.optionsOpen,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { drawerHeight = it.height },
-            enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
-            exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().background(RelayColors.Panel)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BasicText("PLAYER OPTIONS", style = RelayType.Kicker.copy(color = RelayColors.Signal), modifier = Modifier.weight(1f))
-                    RelayIconButton(
-                        icon = RelayIcons.Close,
-                        description = player.label(PressPoint.OPTIONS),
-                        onClick = { player.press(PressPoint.OPTIONS) },
-                        tint = RelayColors.Paper,
-                        hapticAction = HapticAction.TAB_CHANGE,
-                    )
-                }
-                Column(modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    PlayerOptionsMenu(player, shown)
-                }
-                Spacer(Modifier.height(16.dp))
-            }
+private fun RowScope.SheetHeading(player: PlayerFunctions, sheet: PlayerSheet) {
+    val queued = player.playback.queue.size
+    BasicText(
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = RelayColors.Signal)) { append(if (sheet == PlayerSheet.QUEUE) "QUEUE" else "PLAYER OPTIONS") }
+            if (sheet == PlayerSheet.QUEUE && queued > 0) append(" · ${trackCountLabel(queued).uppercase()}")
+        },
+        style = RelayType.Kicker.copy(color = RelayColors.Muted),
+        modifier = Modifier.weight(1f),
+    )
+    if (sheet == PlayerSheet.QUEUE && queued > 0) {
+        BasicText(
+            "EDIT",
+            style = RelayType.Kicker.copy(color = RelayColors.Signal),
+            modifier = Modifier
+                .clickable(role = Role.Button, onClick = player.onEditQueue)
+                .semantics { contentDescription = "Reorder or remove queued tracks" }
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 16.dp)
+                .wrapContentHeight(),
+        )
+    }
+}
+
+/** What plays next, in order. It opens at the song playing and stays with it. */
+@Composable
+private fun QueueList(player: PlayerFunctions) {
+    val queue = player.playback.queue
+    val playing = player.playback.currentIndex
+    if (queue.isEmpty()) {
+        BasicText("The queue is empty.", style = RelayType.Metadata, modifier = Modifier.padding(16.dp))
+        return
+    }
+    val list = rememberLazyListState((playing - 1).coerceIn(queue.indices))
+    LaunchedEffect(playing) {
+        val seen = list.layoutInfo.visibleItemsInfo
+        if (playing in queue.indices && seen.isNotEmpty() && playing !in seen.first().index..seen.last().index) {
+            list.animateScrollToItem((playing - 1).coerceAtLeast(0))
+        }
+    }
+    LazyColumn(state = list, modifier = Modifier.fillMaxWidth()) {
+        itemsIndexed(queue, key = { index, track -> "$index-${track.sourceId}-${track.id}" }) { index, track ->
+            TrackOrderRow(
+                index = index,
+                track = track,
+                active = index == playing,
+                editing = false,
+                isFirst = index == 0,
+                isLast = index == queue.lastIndex,
+                onPlay = { player.onPlayQueueIndex(index) },
+                onRemove = {},
+                onMove = {},
+            )
         }
     }
 }
@@ -251,90 +279,67 @@ internal fun WithPlayerOptions(
 private fun PlayerOptionsMenu(player: PlayerFunctions, shown: Set<PressPoint>) {
     val playback = player.playback
     val options = player.options
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(12.dp),
-    ) {
-        val hidden = listOf(PressPoint.LYRICS, PressPoint.QUEUE, PressPoint.COVERS, PressPoint.FAVOURITE)
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+        // What the layout has no control for.
+        listOf(PressPoint.QUEUE, PressPoint.LYRICS, PressPoint.COVERS, PressPoint.FAVOURITE)
             .filter { it !in shown && player.has(it) }
-        if (hidden.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                hidden.forEach { point ->
-                    TransportAction(point.shortName(player), player.label(point), true, { player.press(point) }, Modifier.weight(1f))
-                }
+            .forEach { point ->
+                val here = point == PressPoint.FAVOURITE
+                OptionRow(point.shortName(player), player.label(point), { player.press(point) }, value = if (here) "" else null)
             }
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.onRepeatModeChange?.let {
-                TransportAction(
-                    repeatLabel(playback.repeatMode),
-                    "Change repeat mode; current setting ${repeatLabel(playback.repeatMode).lowercase()}",
-                    playback.queue.isNotEmpty(),
-                    { it(playback.repeatMode.next()) },
-                    Modifier.weight(1f),
-                )
-            }
-            options.onShuffleEnabledChange?.let {
-                TransportAction(
-                    "SHUFFLE ${if (playback.shuffleEnabled) "ON" else "OFF"}",
-                    "Turn playback shuffle ${if (playback.shuffleEnabled) "off" else "on"}",
-                    playback.queue.size > 1,
-                    { it(!playback.shuffleEnabled) },
-                    Modifier.weight(1f),
-                )
-            }
-        }
-        if (options.onReshuffle != null || options.onOpenShuffleSettings != null) {
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.onReshuffle?.let {
-                    TransportAction("RESHUFFLE", "Apply the selected shuffle profile to this queue", playback.queue.size > 1, it, Modifier.weight(1f))
-                }
-                options.onOpenShuffleSettings?.let {
-                    TransportAction("MODE: ${options.shuffleProfileName}", "Choose how Relay reshuffles the queue", true, it, Modifier.weight(1f))
-                }
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.onEditLyrics?.let {
-                TransportAction("EDIT LOCAL", "Edit local lyrics", true, it, Modifier.weight(1f))
-            }
-            FetchLyricsAction(player, Modifier.weight(1f))
-        }
-        if (options.onImportLyricsFile != null || options.onExportLyricsFile != null) {
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.onImportLyricsFile?.let {
-                    TransportAction("IMPORT .LRC", "Import an .lrc file for this track", true, it, Modifier.weight(1f))
-                }
-                options.onExportLyricsFile?.let {
-                    TransportAction("EXPORT .LRC", "Save this track's lyrics as an .lrc file", true, it, Modifier.weight(1f))
-                }
-            }
-        }
-        options.onSelectSleepTimer?.let {
-            TransportAction(
-                label = "SLEEP: ${options.sleepTimer.label}",
-                description = "Choose when playback should pause; currently ${options.sleepTimer.label.lowercase()}. " +
-                    if (options.sleepTimer == SleepTimer.END_OF_TRACK) "Pauses after this track finishes" else "Tap to change",
-                enabled = true,
-                onClick = { it(options.sleepTimer.nextSleepTimer) },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        options.onRepeatModeChange?.let {
+            OptionRow(
+                "repeat",
+                "Change repeat mode",
+                { it(playback.repeatMode.next()) },
+                value = repeatValue(playback.repeatMode),
+                enabled = playback.queue.isNotEmpty(),
             )
         }
+        options.onShuffleEnabledChange?.let {
+            OptionRow(
+                "shuffle",
+                "Turn playback shuffle ${if (playback.shuffleEnabled) "off" else "on"}",
+                { it(!playback.shuffleEnabled) },
+                value = if (playback.shuffleEnabled) "on" else "off",
+                enabled = playback.queue.size > 1,
+            )
+        }
+        options.onOpenShuffleSettings?.let {
+            OptionRow("shuffle mode", "Choose how Relay reshuffles the queue", it, value = options.shuffleProfileName.lowercase())
+        }
+        options.onReshuffle?.let {
+            OptionRow("reshuffle", "Apply the selected shuffle profile to this queue", it, value = "", enabled = playback.queue.size > 1)
+        }
+        options.onSelectSleepTimer?.let {
+            OptionRow(
+                "sleep timer",
+                "Choose when playback should pause. " +
+                    if (options.sleepTimer == SleepTimer.END_OF_TRACK) "Pauses after this track finishes" else "Tap to change",
+                { it(options.sleepTimer.nextSleepTimer) },
+                value = options.sleepTimer.label.lowercase(),
+            )
+        }
+        options.onEditLyrics?.let { OptionRow("edit lyrics", "Edit local lyrics", it) }
+        OptionRow("fetch lyrics", FETCH_LYRICS_LABEL, { player.fetchLyrics?.invoke() }, value = "", enabled = player.fetchLyrics != null)
+        options.onImportLyricsFile?.let { OptionRow("import lyrics file", "Import an .lrc file for this track", it) }
+        options.onExportLyricsFile?.let { OptionRow("export lyrics file", "Save this track's lyrics as an .lrc file", it) }
     }
 }
 
+private const val FETCH_LYRICS_LABEL = "Fetch lyrics using confirmed metadata"
+
+/** Null while there is nothing to look the song up by. */
+private val PlayerFunctions.fetchLyrics: (() -> Unit)?
+    get() {
+        val fetch = options.onFetchLyrics ?: return null
+        return track?.takeIf { it.title.isNotBlank() && it.artist.isNotBlank() }?.let { { fetch(it) } }
+    }
+
 @Composable
 internal fun FetchLyricsAction(player: PlayerFunctions, modifier: Modifier = Modifier) {
-    val track = player.track ?: return
-    val fetch = player.options.onFetchLyrics
-    TransportAction(
-        "FETCH LYRICS",
-        "Fetch lyrics using confirmed metadata",
-        fetch != null && track.title.isNotBlank() && track.artist.isNotBlank(),
-        { fetch?.invoke(track) },
-        modifier,
-    )
+    val fetch = player.fetchLyrics
+    TransportAction("FETCH LYRICS", FETCH_LYRICS_LABEL, fetch != null, { fetch?.invoke() }, modifier)
 }
 
 @Composable

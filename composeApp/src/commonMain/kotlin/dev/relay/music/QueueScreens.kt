@@ -33,7 +33,7 @@ internal fun QueueScreen(
     onOpenShuffleSettings: () -> Unit,
     onClear: () -> Unit,
 ) {
-    var editing by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(playbackState.queue.isNotEmpty()) }
     val queue = playbackState.queue
     HeaderAndList(
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
@@ -138,6 +138,9 @@ internal fun RepeatMode.next(): RepeatMode = when (this) {
     RepeatMode.ALL -> RepeatMode.ONE
     RepeatMode.ONE -> RepeatMode.OFF
 }
+
+/** The setting alone, for a row that already says "repeat". */
+internal fun repeatValue(mode: RepeatMode): String = repeatLabel(mode).removePrefix("REPEAT ").lowercase()
 
 internal fun repeatLabel(mode: RepeatMode): String = when (mode) {
     RepeatMode.OFF -> "REPEAT OFF"

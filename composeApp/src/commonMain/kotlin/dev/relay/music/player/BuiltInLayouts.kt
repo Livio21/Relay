@@ -32,11 +32,11 @@ private fun key(point: PressPoint, x: Int, y: Int, width: Int, height: Int, hold
 
 /** Progress, transport and page buttons. The playing screen and the lyrics page share them. */
 private val STANDARD_CONTROLS = listOf(
-    PlacedPart(PROGRESS, 16, 463, 358, 48, turn = POSITION, edge = BOTTOM),
-    PlacedPart(TRANSPORT, 16, 515, 358, 64, press = TRANSPORT_POINTS, edge = BOTTOM),
-    button(PressPoint.QUEUE, 38, 583, edge = BOTTOM),
-    button(PressPoint.LYRICS, 171, 583, edge = BOTTOM),
-    button(PressPoint.OPTIONS, 304, 583, edge = BOTTOM),
+    PlacedPart(PROGRESS, 16, 495, 358, 48, turn = POSITION, edge = BOTTOM),
+    PlacedPart(TRANSPORT, 16, 547, 358, 80, press = TRANSPORT_POINTS, edge = BOTTOM),
+    button(PressPoint.QUEUE, 38, 633, edge = BOTTOM),
+    button(PressPoint.LYRICS, 171, 633, edge = BOTTOM),
+    button(PressPoint.OPTIONS, 304, 633, edge = BOTTOM),
 )
 
 private val STANDARD_LANDSCAPE = LayoutSide(
@@ -63,13 +63,13 @@ val StandardLayout = PlayerLayout(
     name = "STANDARD",
     portrait = LayoutSide(
         390,
-        639,
+        687,
         listOf(
-            PlacedPart(COVER, 16, 0, 358, 358, press = listOf(PressPoint.LYRICS), stretch = true),
-            PlacedPart(TITLE, 16, 370, 250, 40, textSize = 40),
-            PlacedPart(ARTIST, 16, 413, 250, 28, textSize = 25),
-            PlacedPart(ALBUM, 16, 446, 250, 12, textSize = 9),
-            PlacedPart(PICTURE, 278, 341, 96, 96),
+            PlacedPart(COVER, 0, 0, 390, 390, press = listOf(PressPoint.LYRICS), stretch = true),
+            PlacedPart(TITLE, 16, 402, 250, 40, textSize = 40),
+            PlacedPart(ARTIST, 16, 445, 250, 28, textSize = 25),
+            PlacedPart(ALBUM, 16, 478, 250, 12, textSize = 9),
+            PlacedPart(PICTURE, 278, 373, 96, 96),
         ) + STANDARD_CONTROLS,
     ),
     landscape = STANDARD_LANDSCAPE,
@@ -78,7 +78,7 @@ val StandardLayout = PlayerLayout(
 /** The lyrics page keeps the standard controls: the words take the place of the cover and the names. */
 internal val LyricsLayout = PlayerLayout(
     name = "LYRICS",
-    portrait = LayoutSide(390, 639, listOf(PlacedPart(LYRICS, 0, 0, 390, 458, stretch = true)) + STANDARD_CONTROLS),
+    portrait = LayoutSide(390, 687, listOf(PlacedPart(LYRICS, 0, 0, 390, 490, stretch = true)) + STANDARD_CONTROLS),
     landscape = STANDARD_LANDSCAPE.copy(
         parts = STANDARD_LANDSCAPE.parts.filterNot { it.part in setOf(TITLE, ARTIST, PICTURE) } +
             PlacedPart(LYRICS, 376, 64, 424, 156),

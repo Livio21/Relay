@@ -148,7 +148,7 @@ internal fun ImageComposeScene.tap(x: Float, y: Float) {
     sendPointerEvent(PointerEventType.Release, Offset(x, y))
 }
 
-private var sceneTimeMs = 0L
+internal var sceneTimeMs = 0L
 
 /** Runs the screen's own work between two frames, as the app's main thread does, and never during one. */
 private object SceneThread : CoroutineDispatcher() {

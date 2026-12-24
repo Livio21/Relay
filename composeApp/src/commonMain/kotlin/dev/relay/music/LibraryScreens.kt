@@ -183,8 +183,8 @@ internal fun TrackOptions(
         RelayTabs(TRACK_OPTION_TABS, tab, { tab = it }, small = true) { "Show $it options for $title" }
         when (tab) {
             0 -> {
-                OptionRow("play next", "Play $title after the current track", choose(onPlayNext))
-                OptionRow("add to queue", "Add $title to the end of the queue", choose(onEnqueue))
+                OptionRow("play next", "Play $title after the current track", choose(onPlayNext), value = "")
+                OptionRow("add to queue", "Add $title to the end of the queue", choose(onEnqueue), value = "")
             }
             1 -> {
                 OptionRow("add to playlist", "Add $title to a playlist", choose(onAddToPlaylist))

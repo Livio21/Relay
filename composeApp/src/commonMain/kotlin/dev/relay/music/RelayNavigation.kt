@@ -12,6 +12,9 @@ internal const val SETTINGS_VIEW = 5
 /** What opened a playing page: the small player it grows out of, or a song on the page below. */
 internal enum class PlayerEntry { SMALL_PLAYER, SONG }
 
+/** The submenus that push the player up. */
+internal enum class PlayerSheet { QUEUE, OPTIONS }
+
 internal data class RelayDestination(
     val view: Int,
     val reviewTrack: Track? = null,
@@ -26,10 +29,11 @@ internal data class RelayDestination(
     val browsedRepositoryId: String? = null,
     val selectedCatalogExtension: CatalogExtension? = null,
     val browsedExtensionId: String? = null,
+    /** The page for changing the queue. Looking at the queue is a submenu of the player. */
     val queueOpen: Boolean = false,
     /** Now playing opened over another page. Null on the now playing section itself. */
     val playerFrom: PlayerEntry? = null,
-    val playerOptionsOpen: Boolean = false,
+    val playerSheet: PlayerSheet? = null,
     val lyricsOpen: Boolean = false,
     val lyricsEditorOpen: Boolean = false,
     val wallpaperEditorOpen: Boolean = false,
@@ -70,7 +74,7 @@ internal data class RelayDestination(
 }
 
 /**
- * Fields that make a destination a page of its own. Tabs, the player options sheet and the covers
+ * Fields that make a destination a page of its own. Tabs, the player's submenus and the covers
  * change state in place and never create a back entry.
  */
 internal fun RelayDestination.pageIdentity(): List<Any?> = listOf(
@@ -103,7 +107,7 @@ internal data class RelayNavigationState(
     val root: RelayDestination get() = backStack.firstOrNull() ?: destination
 
     val canGoBack: Boolean
-        get() = backStack.isNotEmpty() || destination.playerOptionsOpen || destination.coversOpen == true
+        get() = backStack.isNotEmpty() || destination.playerSheet != null || destination.coversOpen == true
 
     /**
      * Opens [next]: a page that is already open is returned to, a new page goes on top, another
@@ -114,13 +118,14 @@ internal data class RelayNavigationState(
         return when {
             same == pages.lastIndex -> copy(destination = next.copy(playerFrom = destination.playerFrom))
             same >= 0 -> RelayNavigationState(
-                if (next.showsPlayer) pages[same].copy(coversOpen = next.coversOpen) else pages[same],
+                if (next.showsPlayer) pages[same].copy(coversOpen = next.coversOpen, playerSheet = next.playerSheet) else pages[same],
                 pages.take(same),
             )
             next.pageOpen -> RelayNavigationState(
-                destination = next.copy(playerOptionsOpen = false),
+                destination = next.copy(playerSheet = null),
+                // Editing the queue goes back to the submenu it was opened from.
                 // Keeps the root: every other page can be opened again from it.
-                backStack = (backStack + destination.copy(playerOptionsOpen = false)).let {
+                backStack = (backStack + if (next.queueOpen) destination else destination.copy(playerSheet = null)).let {
                     if (it.size > MAX_RELAY_BACK_STACK) listOf(it.first()) + it.takeLast(MAX_RELAY_BACK_STACK - 1) else it
                 },
             )
@@ -128,9 +133,9 @@ internal data class RelayNavigationState(
         }
     }
 
-    /** One back press: closes the options sheet or the covers, or leaves the page on top. */
+    /** One back press: closes the submenu or the covers, or leaves the page on top. */
     fun back(): RelayNavigationState? = when {
-        destination.playerOptionsOpen -> copy(destination = destination.copy(playerOptionsOpen = false))
+        destination.playerSheet != null -> copy(destination = destination.copy(playerSheet = null))
         destination.coversOpen == true -> copy(destination = destination.copy(coversOpen = false))
         backStack.isNotEmpty() -> RelayNavigationState(backStack.last(), backStack.dropLast(1))
         else -> null

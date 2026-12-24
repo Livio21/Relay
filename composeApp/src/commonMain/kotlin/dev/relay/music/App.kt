@@ -1,25 +1,22 @@
 package dev.relay.music
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.BasicText
@@ -36,7 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -67,6 +66,7 @@ import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.RelayTheme
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.TintPlace
+import dev.relay.music.ui.blurIsDrawn
 import dev.relay.music.ui.pagerParallaxOffset
 import dev.relay.music.ui.rememberRelayReduceMotion
 import dev.relay.music.wallpaper.WallpaperEditorScreen
@@ -131,7 +131,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     var libraryQuery by remember { mutableStateOf("") }
     var librarySort by remember { mutableStateOf(LibrarySort.TITLE) }
     var libraryBrowse by remember { mutableStateOf(LibraryBrowseMode.ALBUMS) }
-    var sectionMenuOpen by remember { mutableStateOf(false) }
+    val sectionMenu = rememberPull()
     // Keyed so playback position ticks and other unrelated recompositions never re-sort the library.
     val visibleTracks = remember(state.tracks, state.trackFlags) {
         libraryView(state.tracks, state.trackFlags)
@@ -187,7 +187,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
         movePagerTo(after.root.view, animated = before.backStack.isEmpty() && !reduceMotion)
     }
     fun navigateTo(next: RelayDestination) {
-        sectionMenuOpen = false
+        sectionMenu.settle(false)
         if (next != navigation.destination) show(navigation.open(next))
     }
     fun goBack() {
@@ -225,11 +225,16 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
             )
         }
     }
+    // Read here, so a menu or a song's options opening brings the back action up to date.
+    val closeNewest = layers.closeNewest
+    val menuOpen = sectionMenu.open
+    val canGoBack = navigation.canGoBack
     SideEffect {
         actions.onBackActionChanged(
-            layers.closeNewest ?: when {
-                sectionMenuOpen -> ({ sectionMenuOpen = false })
-                navigation.canGoBack -> ::goBack
+            when {
+                closeNewest != null -> closeNewest
+                menuOpen -> ({ sectionMenu.settle(false) })
+                canGoBack -> ::goBack
                 else -> null
             },
         )
@@ -277,6 +282,9 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
         }
         val density = LocalDensity.current
         val topInset = with(density) { WindowInsets.safeDrawing.getTop(this).toDp() }
+        // Pages start at the very top, so what moves up behind a title is blurred there too.
+        val rootHeading = topInset + titleBandHeight()
+        val openHeading = if (landscape) topInset + 48.dp else maxOf(BACK_AREA, topInset + 48.dp)
         // Sideways the player fills the screen, without a heading.
         fun playerOnly(page: RelayDestination) = landscape && page.showsPlayer
         val coversFirst = state.settings.appearance.landscape == LandscapeChoice.COVER_FLOW
@@ -287,11 +295,14 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
         fun playerFor(page: RelayDestination): PlayerFunctions {
             val track = state.playback.currentTrack
             val lyrics = state.lyricsText.takeIf { track?.let(::trackKey) == state.lyricsTrackKey }
+            // From the lyrics this goes back to the player, with the submenu open under it.
+            fun toggle(sheet: PlayerSheet) =
+                navigateTo(page.copy(lyricsOpen = false, playerSheet = sheet.takeIf { it != page.playerSheet }))
             return PlayerFunctions(
                 playback = state.playback,
                 favourite = track?.let(::trackKey) in state.favoriteTrackKeys,
                 lyricsOpen = page.lyricsOpen,
-                optionsOpen = page.playerOptionsOpen,
+                sheet = page.playerSheet,
                 lyricsText = lyrics,
                 lyricsMessage = state.lyricsMessage,
                 artistPicture = track?.takeIf { state.settings.appearance.artistPicture }
@@ -320,10 +331,10 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     PressPoint.SHUFFLE to { actions.onShuffleEnabledChange(!state.playback.shuffleEnabled) },
                     PressPoint.REPEAT to { actions.onRepeatModeChange(state.playback.repeatMode.next()) },
                     PressPoint.FAVOURITE to { track?.let(actions.onFavoriteToggle) },
-                    PressPoint.LYRICS to { if (page.lyricsOpen) goBack() else navigateTo(page.copy(lyricsOpen = true, playerOptionsOpen = false)) },
-                    PressPoint.COVERS to { navigateTo(page.copy(lyricsOpen = false, playerOptionsOpen = false, coversOpen = true)) },
-                    PressPoint.QUEUE to { navigateTo(page.copy(queueOpen = true, lyricsOpen = false, playerOptionsOpen = false)) },
-                    PressPoint.OPTIONS to { navigateTo(page.copy(playerOptionsOpen = !page.playerOptionsOpen)) },
+                    PressPoint.LYRICS to { if (page.lyricsOpen) goBack() else navigateTo(page.copy(lyricsOpen = true, playerSheet = null)) },
+                    PressPoint.COVERS to { navigateTo(page.copy(lyricsOpen = false, playerSheet = null, coversOpen = true)) },
+                    PressPoint.QUEUE to { toggle(PlayerSheet.QUEUE) },
+                    PressPoint.OPTIONS to { toggle(PlayerSheet.OPTIONS) },
                     PressPoint.BACK to ::goBack,
                 ).filterKeys {
                     when (it) {
@@ -333,12 +344,14 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     }
                 },
                 onSeekTo = actions.onSeekTo,
+                onPlayQueueIndex = actions.onPlayQueueIndex,
+                onEditQueue = { navigateTo(page.copy(queueOpen = true, lyricsOpen = false)) },
                 onLoadLyrics = actions.onLoadLyrics,
                 volume = state.volume,
                 onVolumeStep = actions.onVolumeStep,
             )
         }
-        val playerPage: @Composable (RelayDestination) -> Unit = { page ->
+        val playerPage: @Composable (RelayDestination, Dp) -> Unit = { page, titleHeight ->
             val lyricsPage = pages.lastOrNull { it.isLyrics }.takeIf { landscape }
             if (showsCovers(page)) {
                 val playingQueue = state.playback.queue
@@ -362,11 +375,12 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                         close()
                     },
                     onBack = close,
+                    modifier = Modifier.padding(top = titleHeight),
                 )
             } else if (lyricsPage != null) {
-                LyricsPage(playerFor(lyricsPage))
+                LyricsPage(playerFor(lyricsPage), Modifier.padding(top = titleHeight))
             } else {
-                PlayingScreen(playerFor(page))
+                PlayingScreen(playerFor(page), titleHeight = titleHeight)
             }
         }
         // Every list of songs has the same rows; a page only says which songs and what a tap does.
@@ -497,7 +511,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     }
                 }
                 }
-                NOW_PLAYING_VIEW -> playerPage(page)
+                NOW_PLAYING_VIEW -> playerPage(page, if (landscape) topInset else rootHeading)
                 PLAYLISTS_VIEW -> {
                     val openPlaylist = state.playlists.firstOrNull { it.id == page.selectedPlaylistId }
                     if (page.likedOpen) {
@@ -759,7 +773,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     },
                     onClear = actions.onClearQueue,
                 )
-                page.playerFrom != null -> playerPage(page)
+                page.playerFrom != null -> playerPage(page, if (landscape) topInset else openHeading)
                 page.reviewTrack != null -> {
                     val reviewTrack = page.reviewTrack
                     val searched = trackKey(reviewTrack) == state.metadataCandidateTrackKey
@@ -785,14 +799,17 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .safeDrawingPadding()
-                .then(if (sectionMenuOpen) Modifier.blur(18.dp) else Modifier),
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                .graphicsLayer {
+                    val radius = sectionMenu.progress * MENU_BLUR.toPx()
+                    renderEffect = if (blurIsDrawn && radius > 0f) BlurEffect(radius, radius, TileMode.Clamp) else null
+                },
         ) {
             PageStrip(
                 flow = flow,
                 pages = stripPages,
                 ahead = destination.copy(lyricsOpen = true).takeIf { !landscape && destination.pageOpen && destination.showsPlayer },
-                swipeEnabled = !destination.playerOptionsOpen && !(landscape && destination.isLyrics) && !showsCovers(destination),
+                swipeEnabled = destination.playerSheet == null && !(landscape && destination.isLyrics) && !showsCovers(destination),
                 states = pageStates,
                 onBack = ::goBack,
                 onAhead = { navigateTo(destination.copy(lyricsOpen = true)) },
@@ -801,30 +818,17 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     OpenedPage(
                         backTo = flow.shown.getOrNull(index - 1)?.name.orEmpty(),
                         onBack = ::goBack,
-                        heading = !playerOnly(page),
+                        height = openHeading.takeIf { !playerOnly(page) },
                         topInset = topInset,
+                        // The player goes on behind its title, to be blurred there.
+                        behind = page.showsPlayer && !page.lyricsOpen && !page.queueOpen && !page.lyricsEditorOpen,
                         smallPlayer = page.hasSmallPlayer,
                     ) { CompositionLocalProvider(LocalPlayerParallax provides { 0f }) { Box(if (page.showsPlayer || page.queueOpen || page.view == LIBRARY_VIEW) Modifier else Modifier.listWidth()) { openPage(page) } } }
-                } else Column(Modifier.fillMaxSize()) {
-                    if (!(landscape && currentView == NOW_PLAYING_VIEW)) {
-                        MetroPageHeading(
-                            title = when (currentView) {
-                                NOW_PLAYING_VIEW -> "PLAYING"
-                                EXTENSIONS_VIEW -> "SOURCES"
-                                else -> PAGE_TITLES[currentView]
-                            },
-                            nextTitle = PAGE_TITLES[(currentView + 1) % PAGE_TITLES.size],
-                            onOpenSections = { sectionMenuOpen = true },
-                            onNext = { navigateTo(RelayDestination((currentView + 1) % PAGE_TITLES.size)) },
-                            sectionIndex = currentView,
-                            // On now playing the song's name is the title that travels.
-                            titleMoves = currentView != NOW_PLAYING_VIEW,
-                        )
-                        if (currentView != NOW_PLAYING_VIEW) Rule()
-                    }
+                } else Box(Modifier.fillMaxSize()) {
+                    val turnable = navigation.backStack.isEmpty() && destination.playerSheet == null && !showsCovers(destination)
                     HorizontalPager(
                         state = pagerState,
-                        userScrollEnabled = navigation.backStack.isEmpty() && !destination.playerOptionsOpen && !showsCovers(destination),
+                        userScrollEnabled = turnable,
                         modifier = Modifier.fillMaxSize(),
                     ) { pagerPage ->
                         val pageParallax = remember(pagerPage, pagerState) {
@@ -833,11 +837,25 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                         val view = pagerPage % PAGE_TITLES.size
                         val shownPage = if (view == page.view) page else RelayDestination(view)
                         CompositionLocalProvider(LocalPlayerParallax provides pageParallax) {
-                            Box(Modifier.fillMaxSize().padding(bottom = if (shownPage.hasSmallPlayer) smallPlayerHeight() else 0.dp)) {
-                                Box(if (view == LIBRARY_VIEW || view == NOW_PLAYING_VIEW) Modifier else Modifier.listWidth()) { section(shownPage) }
+                            // The player places itself under the title, because it moves up behind it.
+                            if (view == NOW_PLAYING_VIEW) section(shownPage)
+                            else Column(Modifier.fillMaxSize().padding(top = rootHeading, bottom = smallPlayerHeight())) {
+                                Rule()
+                                Box(if (view == LIBRARY_VIEW) Modifier else Modifier.listWidth()) { section(shownPage) }
                             }
                         }
                     }
+                    SectionTitleBand(
+                        pager = pagerState,
+                        titles = HEADINGS,
+                        menu = sectionMenu,
+                        dragEnabled = turnable,
+                        onSelect = { navigateTo(RelayDestination(it)) },
+                        modifier = Modifier.padding(top = topInset),
+                        hiddenAt = NOW_PLAYING_VIEW.takeIf { landscape },
+                        // On now playing the song's name is the title that travels.
+                        titleMoves = { it != NOW_PLAYING_VIEW },
+                    )
                 }
             }
             val rootBar by animateFloatAsState(
@@ -850,25 +868,16 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 shown = { flow.blend { index -> if (index == 0) rootBar else if (flow.shown.getOrNull(index)?.hasSmallPlayer == true) 1f else 0f } },
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) { SmallPlayer(playerFor(destination), onOpen = ::openPlayer) }
-            PageFlowOverlay(flow, croppedTitles = !landscape, topInset = with(density) { topInset.toPx() })
+            PageFlowOverlay(flow, croppedTitles = !landscape)
         }
-        AnimatedVisibility(
-            visible = sectionMenuOpen,
-            enter = slideInVertically(initialOffsetY = { -it / 3 }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { -it / 3 }) + fadeOut(),
-        ) {
-            MetroSectionMenu(
-                sections = METRO_SECTIONS,
-                currentIndex = currentView,
-                artworkUri = state.playback.currentTrack?.artworkUri,
-                signature = state.localProfile?.displayName.orEmpty(),
-                onSelect = { index ->
-                    sectionMenuOpen = false
-                    navigateTo(RelayDestination(index))
-                },
-                onClose = { sectionMenuOpen = false },
-            )
-        }
+        if (sectionMenu.shown) MetroSectionMenu(
+            pull = sectionMenu,
+            sections = METRO_SECTIONS,
+            currentIndex = currentView,
+            artworkUri = state.playback.currentTrack?.artworkUri,
+            signature = state.localProfile?.displayName.orEmpty(),
+            onSelect = { navigateTo(RelayDestination(it)) },
+        )
         } }
     }
 }
@@ -891,21 +900,25 @@ private val WIDEST_LIST = 640.dp
 private fun OpenedPage(
     backTo: String,
     onBack: () -> Unit,
-    heading: Boolean,
+    /** Null for a page without a heading. */
+    height: Dp?,
     topInset: Dp,
+    /** The page goes on behind the heading and keeps clear of it by itself. */
+    behind: Boolean,
     smallPlayer: Boolean,
     content: @Composable () -> Unit,
 ) {
     val landscape = LocalLandscape.current
-    Column(Modifier.fillMaxSize().padding(bottom = if (smallPlayer) smallPlayerHeight() else 0.dp)) {
-        if (heading) Row(
+    Box(Modifier.fillMaxSize().padding(bottom = if (smallPlayer) smallPlayerHeight() else 0.dp)) {
+        Box(Modifier.fillMaxSize().padding(top = if (behind) 0.dp else height ?: topInset)) { content() }
+        if (height != null) Row(
             Modifier
                 .fillMaxWidth()
                 // Upright, the large name of the page below is drawn here by the page flow.
-                .height(if (landscape) 48.dp else (BACK_AREA - topInset).coerceAtLeast(48.dp))
+                .height(height)
                 .semantics(mergeDescendants = true) { contentDescription = "Back to $backTo" }
                 .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onBack)
-                .padding(start = 16.dp, top = if (landscape) 0.dp else (39.dp - topInset).coerceAtLeast(6.dp)),
+                .padding(start = 16.dp, top = if (landscape) topInset else maxOf(39.dp, topInset + 6.dp)),
             verticalAlignment = if (landscape) Alignment.CenterVertically else Alignment.Top,
         ) {
             RelayIcon(RelayIcons.Back, description = null, tint = RelayColors.Signal, size = 20.dp)
@@ -913,7 +926,6 @@ private fun OpenedPage(
                 BasicText(backTo, style = RelayType.HeroArtist.copy(color = RelayColors.Muted, fontSize = 20.sp), maxLines = 1, modifier = Modifier.padding(start = 12.dp))
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }
 
@@ -945,6 +957,11 @@ private fun MovingSmallPlayer(flow: PageFlow, shown: () -> Float, modifier: Modi
 private val RISING_BAR = 90.dp
 
 internal val PAGE_TITLES = listOf("LIBRARY", "NOW PLAYING", "PLAYLISTS", "INSIGHTS", "SOURCES", "SETTINGS")
+
+/** The sections as the title band names them, short enough for one line. */
+private val HEADINGS = PAGE_TITLES.toMutableList().apply { this[NOW_PLAYING_VIEW] = "PLAYING" }
+
+private val MENU_BLUR = 14.dp
 
 internal val METRO_SECTIONS = listOf(
     MetroSection("Library", "albums · artists · songs", RelayIcons.Library),
