@@ -280,7 +280,10 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
         backgroundParallax = ambientParallax,
         backgroundStrength = { flow.blend(::tintOf) },
     ) {
-        CompositionLocalProvider(LocalOpenLayers provides layers) { BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        CompositionLocalProvider(
+            LocalOpenLayers provides layers,
+            LocalSound provides Sound(state.playback.isPlaying, actions.soundFrame),
+        ) { BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         if (destination.wallpaperEditorOpen) {
             WallpaperEditorScreen(
                 initial = state.settings.wallpaperPreset,
@@ -436,22 +439,35 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 PlayingScreen(playerFor(page), titleHeight = titleHeight, sectionMenu = sectionMenu)
             }
         }
+        fun songActionsOn(page: RelayDestination) = SongActions(
+            playlists = state.playlists,
+            favourites = state.favoriteTrackKeys,
+            flags = state.trackFlags,
+            onPlayNext = actions.onPlayNext,
+            onEnqueue = actions.onEnqueue,
+            onAddToPlaylist = actions.onAddToPlaylist,
+            onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
+            onLike = actions.onLikedChange,
+            onFlagsChange = actions.onTrackFlagsChange,
+            albumOf = { track ->
+                allAlbums.firstOrNull { it.tracks.any { song -> trackKey(song) == trackKey(track) } }?.key?.takeIf { it != page.albumKey }
+                    ?.let { { navigateTo(page.copy(view = LIBRARY_VIEW, albumKey = it, artistKey = null)) } }
+            },
+            artistOf = { track ->
+                allArtists.firstOrNull { it.tracks.any { song -> trackKey(song) == trackKey(track) } }?.key?.takeIf { it != page.artistKey }
+                    ?.let { { navigateTo(page.copy(view = LIBRARY_VIEW, artistKey = it, albumKey = null)) } }
+            },
+            onEditDetails = { songs -> navigateTo(page.copy(reviewTrack = songs.first())) },
+            onDelete = actions.onDeleteTracks,
+        )
         // Every list of songs has the same rows; a page only says which songs and what a tap does.
         fun songListOn(page: RelayDestination): SongList = { tracks, onSelected, emptyMessage, modifier ->
             TrackList(
                 tracks = tracks,
                 playbackState = state.playback,
-                favoriteTrackKeys = state.favoriteTrackKeys,
-                trackFlags = state.trackFlags,
+                songs = songActionsOn(page),
                 onTrackSelected = onSelected,
                 onFavoriteToggle = actions.onFavoriteToggle,
-                onTrackFlagsChange = actions.onTrackFlagsChange,
-                onMetadataReview = { navigateTo(page.copy(reviewTrack = it)) },
-                playlists = state.playlists,
-                onAddToPlaylist = actions.onAddToPlaylist,
-                onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
-                onPlayNext = actions.onPlayNext,
-                onEnqueue = actions.onEnqueue,
                 emptyMessage = emptyMessage,
                 modifier = modifier,
             )
@@ -484,6 +500,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                                 navigateTo(page.copy(playerFrom = PlayerEntry.SONG))
                             },
                             songList = songListOn(page),
+                            songs = songActionsOn(page),
                         )
                         openArtist != null -> ArtistDetail(
                             artist = openArtist,
@@ -495,6 +512,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                                 navigateTo(page.copy(view = LIBRARY_VIEW, artistKey = null, albumKey = album.key))
                             },
                             songList = songListOn(page),
+                            songs = songActionsOn(page),
                         )
                         else -> Column(modifier = Modifier.fillMaxSize()) {
                             val browseModes: @Composable (Modifier) -> Unit = { modifier ->
@@ -548,6 +566,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                                     },
                                     density = state.settings.appearance.libraryView,
                                     currentAlbumKey = playingAlbumKey,
+                                    songs = songActionsOn(page),
                                     modifier = Modifier.weight(1f),
                                 )
                                 LibraryBrowseMode.ARTISTS -> ArtistSections(
@@ -687,11 +706,13 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     downloadedRemoteTrackKeys = state.downloadedRemoteTrackKeys,
                     onRefreshExtensions = actions.onRefreshExtensions,
                     onDownloadRemoteTrack = actions.onDownloadRemoteTrack,
-                    playlists = state.playlists,
-                    onAddToPlaylist = actions.onAddToPlaylist,
-                    onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
-                    onPlayNext = actions.onPlayNext,
-                    onEnqueue = actions.onEnqueue,
+                    songs = SongActions(
+                        playlists = state.playlists,
+                        onPlayNext = actions.onPlayNext,
+                        onEnqueue = actions.onEnqueue,
+                        onAddToPlaylist = actions.onAddToPlaylist,
+                        onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
+                    ),
                     browsedExtensionId = page.browsedExtensionId,
                     onBrowseExtension = { extensionId ->
                         navigateTo(page.copy(
@@ -911,6 +932,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                         hiddenAt = NOW_PLAYING_VIEW.takeIf { landscape },
                         // On now playing the song's name is the title that travels.
                         titleMoves = { it != NOW_PLAYING_VIEW },
+                        sound = state.settings.appearance.titleVisualizer && !reduceMotion,
                     )
                 }
             }

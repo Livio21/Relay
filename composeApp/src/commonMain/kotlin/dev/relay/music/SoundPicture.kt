@@ -1,0 +1,318 @@
+package dev.relay.music
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import dev.relay.music.settings.VisualizerChoice
+import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayPresentation
+import dev.relay.music.ui.rememberRelayReduceMotion
+import dev.relay.music.ui.shaderBrush
+import dev.relay.music.wallpaper.WallpaperAudioFrame
+import dev.relay.music.wallpaper.WallpaperVisualizerMotion
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
+
+/** What is sounding now. It is asked for only while something on the screen draws it. */
+internal class Sound(val playing: Boolean, val frame: (() -> WallpaperAudioFrame)?)
+
+internal val LocalSound = staticCompositionLocalOf { Sound(playing = false, frame = null) }
+
+/**
+ * The music's movement, shared by every picture of it: the bars and the wave as they are eased,
+ * and a clock that runs faster while the music is loud. It stands still when nothing plays.
+ */
+internal class SoundMotion {
+    val sound = WallpaperVisualizerMotion()
+    /** Seconds of flow, and how far the whole picture has turned. */
+    var flow = START_AT; private set
+    var bass = 0f; private set
+    var middle = 0f; private set
+    var treble = 0f; private set
+    /** Changes with every step, so a drawing that reads it is drawn again. */
+    var tick by mutableIntStateOf(0); private set
+
+    /** Moves on by [elapsedMs]. Returns false once everything has come to rest. */
+    fun step(target: WallpaperAudioFrame, elapsedMs: Long, playing: Boolean, calm: Boolean): Boolean {
+        val moving = sound.step(if (playing && !calm) target else WallpaperAudioFrame.Silent, elapsedMs)
+        val third = sound.bands.size / 3
+        bass = average(0, third)
+        middle = average(third, 2 * third)
+        treble = average(2 * third, sound.bands.size)
+        val pace = if (calm) 0.35f else 0.55f + 1.1f * bass + 0.5f * middle
+        if (playing) flow += pace * elapsedMs.coerceIn(0, 100) / 1000f
+        tick++
+        return playing || moving
+    }
+
+    private fun average(from: Int, until: Int): Float {
+        var sum = 0f
+        for (index in from until until) sum += sound.bands[index]
+        return sum / (until - from)
+    }
+}
+
+/** Runs a [SoundMotion] while music plays and the app is in view, about 30 times a second. */
+@Composable
+internal fun rememberSoundMotion(calm: Boolean = rememberRelayReduceMotion() || RelayPresentation.reducedMotion): SoundMotion {
+    val source by rememberUpdatedState(LocalSound.current)
+    val playing = source.playing
+    val motion = remember { SoundMotion() }
+    LaunchedEffect(playing, calm) {
+        var last = withFrameMillis { it }
+        do {
+            delay(FRAME_MS)
+            // No frames come while the app is out of view, so it costs nothing there.
+            val now = withFrameMillis { it }
+            val moving = motion.step(source.frame?.invoke() ?: WallpaperAudioFrame.Silent, now - last, playing, calm)
+            last = now
+        } while (moving)
+    }
+    return motion
+}
+
+/** How far the picture of the music has faded in over the cover, from 0 to 1. */
+@Composable
+internal fun rememberPictureFade(shown: Boolean): () -> Float {
+    // It starts at nothing, so a cover that has just travelled here is seen arriving first.
+    val fade = remember { Animatable(0f) }
+    LaunchedEffect(shown) { fade.animateTo(if (shown) 1f else 0f, tween(PICTURE_FADE_MS)) }
+    return { fade.value }
+}
+
+/** The chosen picture of the music, filling its place. */
+@Composable
+internal fun SoundPicture(choice: VisualizerChoice, modifier: Modifier = Modifier) {
+    if (choice == VisualizerChoice.OFF) return
+    val motion = rememberSoundMotion()
+    val accent = RelayColors.Signal
+    val ground = RelayColors.Ink
+    if (choice == VisualizerChoice.FLOW) {
+        val brush = remember { shaderBrush(FLOW_SHADER) }
+        val colours = remember(accent, RelayPresentation.coverColor) { flowColours(accent, RelayPresentation.coverColor) }
+        if (brush != null) FlowPicture(brush, motion, colours, ground, modifier) else RibbonPicture(motion, colours, ground, modifier)
+        return
+    }
+    Canvas(modifier.clipToBounds()) {
+        motion.tick
+        drawRect(ground.copy(alpha = 0.62f))
+        if (choice == VisualizerChoice.BARS) bars(motion.sound.bands, accent, size.height * 0.8f)
+        else wave(motion.sound.wave, accent, size.height * 0.36f, size.minDimension * 0.008f)
+    }
+}
+
+/** Low bars behind a page's title: plain, in the theme's colour, and faint enough to read over. */
+@Composable
+internal fun TitleSoundPicture(modifier: Modifier = Modifier) {
+    val motion = rememberSoundMotion()
+    val accent = RelayColors.Signal
+    Canvas(modifier) {
+        motion.tick
+        bars(motion.sound.bands, accent.copy(alpha = 0.26f), size.height * 0.7f, floor = size.height)
+    }
+}
+
+private fun DrawScope.bars(bands: FloatArray, color: Color, tallest: Float, floor: Float = (size.height + tallest) / 2f) {
+    val gap = size.width / (bands.size * 4 + 1)
+    bands.forEachIndexed { index, band ->
+        val height = tallest * band.coerceIn(0f, 1f)
+        if (height > 0.5f) drawRect(color, Offset(gap * (index * 4 + 1), floor - height), Size(gap * 3f, height))
+    }
+}
+
+private fun DrawScope.wave(wave: FloatArray, color: Color, reach: Float, thickness: Float) {
+    val path = Path()
+    val step = size.width / (wave.size - 1)
+    fun height(index: Int): Float {
+        val across = index / (wave.size - 1f)
+        // Held at both edges, so the line enters and leaves level.
+        return center.y - wave[index] * reach * sin(across * PI.toFloat())
+    }
+    path.moveTo(0f, height(0))
+    for (index in 1 until wave.size) {
+        val middle = (height(index - 1) + height(index)) / 2f
+        path.quadraticTo(step * (index - 1), height(index - 1), step * (index - 0.5f), middle)
+    }
+    path.lineTo(size.width, height(wave.size - 1))
+    drawPath(path, color.copy(alpha = 0.25f), style = Stroke(thickness * 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(path, color, style = Stroke(thickness, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/**
+ * The shader is worked out for one in nine of the screen's pixels and then enlarged. The picture
+ * has no sharp edges to lose, and the phone does a ninth of the work.
+ */
+@Composable
+private fun FlowPicture(brush: (FloatArray) -> Brush, motion: SoundMotion, colours: List<Color>, ground: Color, modifier: Modifier) {
+    val numbers = remember { FloatArray(18) }
+    Canvas(
+        modifier.clipToBounds().layout { measurable, constraints ->
+            val small = measurable.measure(
+                Constraints.fixed(constraints.maxWidth / FLOW_SCALE + 1, constraints.maxHeight / FLOW_SCALE + 1),
+            )
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                small.placeWithLayer(0, 0) {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = FLOW_SCALE.toFloat()
+                    scaleY = FLOW_SCALE.toFloat()
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+            }
+        },
+    ) {
+        motion.tick
+        numbers[0] = size.width
+        numbers[1] = size.height
+        numbers[2] = motion.flow
+        numbers[3] = motion.bass
+        numbers[4] = motion.middle
+        numbers[5] = motion.treble
+        (colours + ground).forEachIndexed { index, color ->
+            numbers[6 + index * 3] = color.red
+            numbers[7 + index * 3] = color.green
+            numbers[8 + index * 3] = color.blue
+        }
+        drawRect(brush(numbers))
+    }
+}
+
+/** The same idea without a shader: a few wide, see-through ribbons that sway with the music. */
+@Composable
+private fun RibbonPicture(motion: SoundMotion, colours: List<Color>, ground: Color, modifier: Modifier) {
+    val path = remember { Path() }
+    Canvas(modifier.fillMaxSize().clipToBounds()) {
+        motion.tick
+        drawRect(ground)
+        for (ribbon in 0 until RIBBONS) {
+            val color = colours[ribbon % colours.size]
+            val lift = 0.10f + 0.16f * (if (ribbon % 2 == 0) motion.bass else motion.middle)
+            for (layer in 0 until 3) {
+                path.rewind()
+                for (point in 0..RIBBON_POINTS) {
+                    val across = point / RIBBON_POINTS.toFloat()
+                    val phase = motion.flow * (0.5f + ribbon * 0.13f) + ribbon * 1.7f + layer * 0.16f
+                    val sway = sin(across * 5f + phase) + 0.6f * cos(across * 8.3f - phase * 0.7f)
+                    val x = size.width * across
+                    val y = size.height * (0.5f + 0.13f * (ribbon - RIBBONS / 2) + sway * lift)
+                    if (point == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, color.copy(alpha = 0.16f), style = Stroke(size.minDimension * (0.02f + 0.05f * layer), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+    }
+}
+
+/** The accent, the cover's own colour and one that stands apart from both. */
+internal fun flowColours(accent: Color, cover: Color?): List<Color> {
+    val second = cover?.takeIf { distance(it, accent) > 0.35f } ?: turnHue(accent, 0.13f)
+    return listOf(accent, second, turnHue(accent, 0.55f))
+}
+
+private fun distance(one: Color, other: Color) =
+    abs(one.red - other.red) + abs(one.green - other.green) + abs(one.blue - other.blue)
+
+/** The same strength of colour, [by] of the way around the colour circle. */
+private fun turnHue(color: Color, by: Float): Color {
+    val high = max(color.red, max(color.green, color.blue))
+    val low = min(color.red, min(color.green, color.blue))
+    val range = high - low
+    val hue = when {
+        range == 0f -> 0f
+        high == color.red -> ((color.green - color.blue) / range + 6f) % 6f
+        high == color.green -> (color.blue - color.red) / range + 2f
+        else -> (color.red - color.green) / range + 4f
+    } * 60f
+    // A grey accent still gets some colour, or the picture would have none.
+    return Color.hsv((hue + by * 360f) % 360f, if (high == 0f) 0.6f else max(range / high, 0.45f), max(high, 0.7f))
+}
+
+private val FRAME_MS = 26.milliseconds
+private const val FLOW_SCALE = 3
+private const val PICTURE_FADE_MS = 700
+private const val START_AT = 20f
+private const val RIBBONS = 5
+private const val RIBBON_POINTS = 48
+
+/**
+ * Light bending through slow water: the plane is folded over itself a few times, each fold pushed
+ * by the one before, and thin bright threads are left where the folds meet. Low notes swell the
+ * middle, middle notes loosen the folds and high notes sharpen the threads.
+ */
+internal const val FLOW_SHADER = """
+uniform float v[18];
+
+half4 main(float2 at) {
+    float2 size = float2(v[0], v[1]);
+    float time = v[2];
+    float bass = v[3];
+    float middle = v[4];
+    float treble = v[5];
+    float3 one = float3(v[6], v[7], v[8]);
+    float3 two = float3(v[9], v[10], v[11]);
+    float3 three = float3(v[12], v[13], v[14]);
+    float2 p = (at - 0.5 * size) / min(size.x, size.y) * 2.0;
+
+    float away = length(p);
+    float turn = 0.13 * time + (1.1 + 0.8 * bass) * sin(0.21 * time) * exp(-0.7 * away);
+    p = float2(p.x * cos(turn) - p.y * sin(turn), p.x * sin(turn) + p.y * cos(turn));
+    p *= 1.0 - 0.34 * bass * exp(-1.4 * away * away);
+
+    float3 threads = float3(0.0);
+    float3 smoke = float3(0.0);
+    float2 q = p * 1.7;
+    for (int i = 0; i < 6; i++) {
+        float n = float(i);
+        q += (0.58 + 0.22 * middle) * float2(
+            sin(1.35 * q.y + 0.47 * time + 1.3 * n),
+            cos(1.15 * q.x - 0.39 * time + 2.1 * n));
+        float wave = sin(q.x + 0.6 * sin(1.4 * q.y + 0.3 * time));
+        float along = 0.5 + 0.5 * sin(0.9 * q.y + 0.31 * time + 1.05 * n);
+        float3 colour = mix(one, two, smoothstep(0.35, 0.65, along));
+        colour = mix(colour, three, smoothstep(0.55, 0.95, 0.5 + 0.5 * sin(0.7 * q.x - 0.23 * time + 2.1 * n)));
+        colour *= colour;
+        float thin = 0.045 - 0.022 * treble;
+        threads += colour * (0.02 + 0.04 * bass) / (abs(wave) + thin);
+        smoke += colour * pow(0.5 + 0.5 * wave, 3.0);
+    }
+    float3 light = smoke * (0.13 + 0.16 * bass) + threads * (0.75 + 0.5 * bass);
+    light *= 1.0 - 0.45 * smoothstep(0.8, 2.6, away);
+    // Mixed lights turn grey, so some of the colour is given back.
+    light = max(mix(float3((light.r + light.g + light.b) / 3.0), light, 1.45), float3(0.0));
+    light = 1.0 - exp(-1.7 * light);
+    float amount = clamp(max(light.r, max(light.g, light.b)), 0.0, 1.0);
+    float3 ground = float3(v[15], v[16], v[17]);
+    return half4(half3(mix(ground, light, smoothstep(0.0, 0.4, amount))), 1.0);
+}
+"""

@@ -52,6 +52,9 @@ import androidx.compose.runtime.setValue
 import dev.relay.music.library.LocalMusicSource
 import dev.relay.music.library.DownloadDetails
 import dev.relay.music.library.DownloadsController
+import dev.relay.music.library.deleteDocument
+import dev.relay.music.library.deleteSongs
+import dev.relay.music.library.deletionMessage
 import dev.relay.music.library.FavoriteTrackEntity
 import dev.relay.music.library.ListeningHistoryEntity
 import dev.relay.music.library.QueueEntryEntity
@@ -88,6 +91,7 @@ import dev.relay.music.sync.PlayTogetherCommand
 import dev.relay.music.sync.generateLanQr
 import dev.relay.music.sync.PlayTogetherCoordinator
 import dev.relay.music.sync.PlayTogetherApplyResult
+import dev.relay.music.wallpaper.WallpaperAudioFrame
 import dev.relay.music.wallpaper.AlbumWallpaperService
 import dev.relay.music.wallpaper.WallpaperAudio
 import dev.relay.music.wallpaper.withSoundReactive
@@ -883,7 +887,9 @@ class MainActivity : ComponentActivity() {
                     onSeekTo = playerEngine::seekTo,
                     onRetry = ::refreshLibrary,
                     onFavoriteToggle = ::toggleFavorite,
+                    onLikedChange = ::setLiked,
                     onTrackFlagsChange = ::saveTrackFlags,
+                    onDeleteTracks = ::deleteTracks,
                     onResumeQueueChange = ::setResumeQueue,
                     onChooseStorageRoot = { storageRootLauncher.launch(null) },
                     onBackupExport = ::exportBackup,
@@ -929,6 +935,7 @@ class MainActivity : ComponentActivity() {
                     onFetchLyrics = lyricsController::fetch,
                     onSelectSleepTimer = LivePlayback::setSleepTimer,
                     onWind = playerEngine::wind,
+                    soundFrame = { LivePlayback.tap?.frameNow() ?: WallpaperAudioFrame.Silent },
                     onSaveQueue = ::saveQueueAsPlaylist,
                     onImportLyricsFile = { lyricsImportLauncher.launch(arrayOf("text/plain", "application/octet-stream")) },
                     onExportLyricsFile = ::launchLyricsExport,
@@ -1344,11 +1351,45 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun saveTrackFlags(track: Track, flags: TrackFlags) {
+    private fun setLiked(songs: List<Track>, liked: Boolean) {
         activityScope.launch(Dispatchers.IO) {
-            userLibraryDao.saveTrackFlags(
-                TrackFlagsEntity(track.sourceId, track.id, flags.hidden, flags.pinned, flags.archived),
-            )
+            songs.forEach { track ->
+                if (liked) userLibraryDao.addFavorite(FavoriteTrackEntity(track.sourceId, track.id))
+                else userLibraryDao.removeFavorite(track.sourceId, track.id)
+            }
+        }
+    }
+
+    private fun saveTrackFlags(songs: List<Track>, change: (TrackFlags) -> TrackFlags) {
+        activityScope.launch(Dispatchers.IO) {
+            songs.forEach { track ->
+                val saved = userLibraryDao.trackFlags(track.sourceId, track.id)
+                val flags = change(saved?.let { TrackFlags(it.hidden, it.pinned, it.archived) } ?: TrackFlags())
+                userLibraryDao.saveTrackFlags(
+                    TrackFlagsEntity(track.sourceId, track.id, flags.hidden, flags.pinned, flags.archived),
+                )
+            }
+        }
+    }
+
+    /** Deletes files for good. The app asked first; songs Android refuses to delete stay as they were. */
+    private fun deleteTracks(songs: List<Track>) {
+        val local = songs.filter { it.sourceId == localMusicSource.id }
+        if (local.isEmpty()) return
+        activityScope.launch {
+            val gone = deleteSongs(local, userLibraryDao) { deleteDocument(this@MainActivity, it) }
+            val keys = gone.mapTo(mutableSetOf()) { "${it.sourceId}\u0000${it.trackId}" }
+            if (keys.isNotEmpty()) {
+                tracks = tracks.filterNot { it.key() in keys }
+                startedOrder = startedOrder.filterNot { it.key() in keys }
+                val state = playerEngine.state.value
+                removeAllFromQueue(state.queue, state.currentIndex, keys)?.let { edit ->
+                    applyQueueEdit(edit, state.isPlaying, state.positionMs, keepPosition = state.currentTrack?.key() !in keys)
+                }
+                playlistTracks.keys.toList().forEach { reloadPlaylistTracks(it) }
+                refreshLibrary()
+            }
+            messenger.info(deletionMessage(local.size, local.count { it.key() in keys }))
         }
     }
 
@@ -1669,7 +1710,7 @@ class MainActivity : ComponentActivity() {
         }
         activityScope.launch {
             extensionSources.preparePlayback(selected, enabledSourceEntries()).fold(
-                onSuccess = { prepared -> playerEngine.setQueue(listOf(queueableTrack(prepared) ?: prepared), 0) },
+                onSuccess = { prepared -> playerEngine.setQueue(queueableTracks(listOf(prepared)) ?: listOf(prepared), 0) },
                 onFailure = { error ->
                     messenger.info(error.message ?: "Could not start this track.", longLength = true)
                 },
@@ -2407,13 +2448,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun addToPlaylist(playlistId: Long, track: Track) {
+    private fun addToPlaylist(playlistId: Long, songs: List<Track>) {
         activityScope.launch {
-            val added = withContext(Dispatchers.IO) { userLibraryDao.appendToPlaylist(playlistId, track) }
+            val added = withContext(Dispatchers.IO) { songs.count { userLibraryDao.appendToPlaylist(playlistId, it) } }
             if (playlistTracks.containsKey(playlistId)) reloadPlaylistTracks(playlistId)
             val playlistName = playlists.firstOrNull { it.id == playlistId }?.name ?: "playlist"
             messenger.info(
-                if (added) "Added to $playlistName." else "Already in $playlistName.",
+                when {
+                    added == 0 -> "Already in $playlistName."
+                    songs.size == 1 -> "Added to $playlistName."
+                    added < songs.size -> "Added $added tracks to $playlistName. The others were already there."
+                    else -> "Added $added tracks to $playlistName."
+                },
             )
         }
     }
@@ -2433,7 +2479,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun createAndAddToPlaylist(name: String, track: Track) {
+    private fun createAndAddToPlaylist(name: String, songs: List<Track>) {
         val cleanName = name.trim().take(100)
         if (cleanName.isEmpty()) return
         activityScope.launch {
@@ -2441,11 +2487,11 @@ class MainActivity : ComponentActivity() {
                 val id = userLibraryDao.createPlaylist(
                     dev.relay.music.library.PlaylistEntity(name = cleanName, createdAtEpochMs = System.currentTimeMillis()),
                 )
-                userLibraryDao.appendToPlaylist(id, track)
+                songs.forEach { userLibraryDao.appendToPlaylist(id, it) }
                 id
             }
             if (playlistTracks.containsKey(playlistId)) reloadPlaylistTracks(playlistId)
-            messenger.info("Created \"$cleanName\" and added the track.", longLength = false)
+            messenger.info("Created \"$cleanName\" and added ${if (songs.size == 1) "the track" else "${songs.size} tracks"}.", longLength = false)
         }
     }
 
@@ -2515,16 +2561,16 @@ class MainActivity : ComponentActivity() {
         applyQueueEdit(edit, state.isPlaying, state.positionMs, keepPosition = true)
     }
 
-    private fun playNext(track: Track) {
-        val queueable = queueableTrack(track) ?: return
+    private fun playNext(songs: List<Track>) {
+        val queueable = queueableTracks(songs) ?: return
         val state = playerEngine.state.value
         val edit = playNextInQueue(state.queue, state.currentIndex, queueable)
         applyQueueEdit(edit, state.isPlaying || state.queue.isEmpty(), state.positionMs, keepPosition = true)
         messenger.info("Playing next.", longLength = false)
     }
 
-    private fun enqueue(track: Track) {
-        val queueable = queueableTrack(track) ?: return
+    private fun enqueue(songs: List<Track>) {
+        val queueable = queueableTracks(songs) ?: return
         val state = playerEngine.state.value
         val edit = appendToQueue(state.queue, state.currentIndex, queueable)
         applyQueueEdit(edit, state.isPlaying || state.queue.isEmpty(), state.positionMs, keepPosition = true)
@@ -2532,15 +2578,14 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Extension tracks without an eager stream URL queue as a placeholder the service resolves. */
-    private fun queueableTrack(track: Track): Track? {
-        offlineDownloadUris[track.key()]?.let { return track.copy(playbackUri = it) }
-        if (track.playbackUri.isNotBlank()) return track
-        val placeholder = track.extensionStreamPlaceholder()
-        if (placeholder == null) {
-            messenger.info("This track has no playable source.", longLength = true)
-            return null
+    private fun queueableTracks(songs: List<Track>): List<Track>? {
+        val playable = songs.mapNotNull { track ->
+            val uri = offlineDownloadUris[track.key()]
+                ?: track.playbackUri.ifBlank { track.extensionStreamPlaceholder() }
+            uri?.let { track.copy(playbackUri = it) }
         }
-        return track.copy(playbackUri = placeholder)
+        if (playable.isEmpty()) messenger.info("This track has no playable source.", longLength = true)
+        return playable.ifEmpty { null }
     }
 
     // ponytail: queue edits rebuild the whole queue; Media3 moveMediaItem/removeMediaItem is the

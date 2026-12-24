@@ -72,19 +72,19 @@ class QueueEditsTest {
 
     @Test
     fun playNextInsertsAfterTheCurrentTrackAndQueueAppends() {
-        val next = playNextInQueue(queue, currentIndex = 1, track = track("x"))
-        assertEquals(listOf("a", "b", "x", "c", "d"), next.queue.map { it.id })
+        val next = playNextInQueue(queue, currentIndex = 1, tracks = listOf(track("x"), track("y")))
+        assertEquals(listOf("a", "b", "x", "y", "c", "d"), next.queue.map { it.id })
         assertEquals(track("b"), next.queue[next.currentIndex])
 
-        val appended = appendToQueue(queue, currentIndex = 1, track = track("x"))
-        assertEquals(listOf("a", "b", "c", "d", "x"), appended.queue.map { it.id })
+        val appended = appendToQueue(queue, currentIndex = 1, tracks = listOf(track("x"), track("y")))
+        assertEquals(listOf("a", "b", "c", "d", "x", "y"), appended.queue.map { it.id })
         assertEquals(1, appended.currentIndex)
     }
 
     @Test
     fun queueingIntoAnEmptyQueueStartsPlayback() {
-        assertEquals(QueueOf("x", 0), playNextInQueue(emptyList(), -1, track("x")).let { QueueOf(it.queue.single().id, it.currentIndex) })
-        assertEquals(QueueOf("x", 0), appendToQueue(emptyList(), -1, track("x")).let { QueueOf(it.queue.single().id, it.currentIndex) })
+        assertEquals(QueueOf("x", 0), playNextInQueue(emptyList(), -1, listOf(track("x"))).let { QueueOf(it.queue.single().id, it.currentIndex) })
+        assertEquals(QueueOf("x", 0), appendToQueue(emptyList(), -1, listOf(track("x"))).let { QueueOf(it.queue.single().id, it.currentIndex) })
     }
 
     private data class QueueOf(val id: String, val index: Int)

@@ -107,6 +107,36 @@ class PlayerGesturesTest {
         }
     }
 
+    @Test
+    fun holdingShuffleRepeatQueueAndPlayOpensTheirOptions() {
+        val holds = mapOf(
+            PlayerSheet.SHUFFLE to Offset(96f, 1_492f),
+            PlayerSheet.REPEAT to Offset(684f, 1_492f),
+            PlayerSheet.QUEUE_OPTIONS to Offset(125f, 1_632f),
+            PlayerSheet.SLEEP to Offset(390f, 1_492f),
+        )
+        var presses = 0
+        val actions = sampleActions().copy(onPlayPause = { presses++ }, onSelectSleepTimer = {}, onSaveQueue = {})
+        for ((sheet, spot) in holds) {
+            val options = screen("$sheet-options", PlayerLayoutChoice.STANDARD, destination = playing.copy(playerSheet = sheet), actions = actions)
+            assertSameScreen(options, screen("$sheet-held", PlayerLayoutChoice.STANDARD, actions = actions) { hold(spot, 700) })
+        }
+        val sleep = screen("sleep-options", PlayerLayoutChoice.WHEEL, destination = playing.copy(playerSheet = PlayerSheet.SLEEP), actions = actions)
+        assertSameScreen(sleep, screen("play-held", PlayerLayoutChoice.WHEEL, actions = actions) { hold(Offset(390f, 1_337f), 700) })
+        assertEquals(0, presses, "Holding play also paused the music")
+    }
+
+    @Test
+    fun theSeekBarKeepsItsOwnSlides() {
+        val seeks = mutableListOf<Long>()
+        val rest = screen("rest", PlayerLayoutChoice.STANDARD)
+        val sought = screen("sought", PlayerLayoutChoice.STANDARD, actions = sampleActions().copy(onSeekTo = { seeks += it })) {
+            swipe(Offset(200f, 1_333f), Offset(600f, 1_340f), 200)
+        }
+        assertTrue(seeks.isNotEmpty() && seeks.last() > 100_000, "The seek bar didn't seek: $seeks")
+        assertTrue(difference(rest, sought) < 3f, "Seeking moved the page")
+    }
+
     private val nextButtons = mapOf(
         PlayerLayoutChoice.STANDARD to Offset(560f, 1_500f),
         PlayerLayoutChoice.WHEEL to Offset(600f, 1_335f),

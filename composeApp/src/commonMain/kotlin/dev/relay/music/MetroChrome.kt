@@ -92,6 +92,8 @@ internal fun SectionTitleBand(
     hiddenAt: Int? = null,
     /** Says whether a section's name travels to the next page's edge. */
     titleMoves: (Int) -> Boolean = { true },
+    /** Draws the music behind the names. */
+    sound: Boolean = false,
 ) {
     val height = titleBandHeight()
     val large = RelayType.SectionTitle
@@ -121,6 +123,7 @@ internal fun SectionTitleBand(
                 flingBehavior = PagerDefaults.flingBehavior(pager),
             ),
     ) {
+        if (sound) TitleSoundPicture(Modifier.matchParentSize())
         val block = maxWidth - NEXT_TITLE_PEEK
         // With large text the longest name still ends before the arrow.
         val style = fitWidth(titles.maxBy { it.length }, base, block - 48.dp)

@@ -176,11 +176,11 @@ fun main() = application {
                     applyQueueEdit(moveInQueue(playback.queue, playback.currentIndex, from, to))
                 },
                 onClearQueue = { engine.setQueue(emptyList(), -1, playWhenReady = false) },
-                onPlayNext = { track ->
-                    applyQueueEdit(playNextInQueue(playback.queue, playback.currentIndex, track))
+                onPlayNext = { songs ->
+                    applyQueueEdit(playNextInQueue(playback.queue, playback.currentIndex, songs))
                 },
-                onEnqueue = { track ->
-                    applyQueueEdit(appendToQueue(playback.queue, playback.currentIndex, track))
+                onEnqueue = { songs ->
+                    applyQueueEdit(appendToQueue(playback.queue, playback.currentIndex, songs))
                 },
                 onApplyThemePack = { id -> settings = settings.copy(activeThemePackId = id) },
                 onRemoveThemePack = { id ->

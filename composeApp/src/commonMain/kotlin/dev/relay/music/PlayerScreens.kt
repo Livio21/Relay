@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -65,6 +66,7 @@ import dev.relay.music.model.stampLrcLine
 import dev.relay.music.playback.PlaybackState
 import dev.relay.music.player.PlayerPart
 import dev.relay.music.player.PressPoint
+import dev.relay.music.settings.VisualizerChoice
 import dev.relay.music.ui.RelayBackdrop
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIconButton
@@ -175,6 +177,9 @@ internal fun PlayerError(player: PlayerFunctions) {
     }
 }
 
+/** The picture of the music is held back this much where the words and buttons lie on it. */
+private const val BEHIND_TEXT = 0.5f
+
 /**
  * The playing screen: the layout the listener or the theme picked, for the way the screen is held.
  * The queue and the options open under it and push it up, behind the title in the top [titleHeight].
@@ -216,6 +221,11 @@ internal fun PlayingScreen(
         // A wheel beside the cover has its buttons in the middle of the screen, and they stay in view.
         pushLimit = { if (landscape && side.parts.any { part -> part.part == PlayerPart.WHEEL }) it / 2 - titleHeight / 2 - 52.dp else it },
     ) {
+        // A layout without a cover has nowhere else to show the picture of the music.
+        if (player.held.visualizerFills || side.parts.none { it.part == PlayerPart.COVER }) {
+            val fade = rememberPictureFade(player.held.visualizer != VisualizerChoice.OFF)
+            SoundPicture(player.held.visualizer, Modifier.fillMaxSize().graphicsLayer { alpha = fade() * BEHIND_TEXT })
+        }
         Box(Modifier.padding(top = titleHeight)) {
             PlayerLayoutScreen(player, side)
             SleepTag(player, Modifier.align(Alignment.TopEnd))

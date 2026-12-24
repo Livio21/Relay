@@ -165,11 +165,7 @@ internal fun ExtensionsScreen(
     downloadedRemoteTrackKeys: Set<String>,
     onRefreshExtensions: () -> Unit,
     onDownloadRemoteTrack: (Track) -> Unit,
-    playlists: List<Playlist>,
-    onAddToPlaylist: (Long, Track) -> Unit,
-    onCreateAndAddToPlaylist: (String, Track) -> Unit,
-    onPlayNext: (Track) -> Unit,
-    onEnqueue: (Track) -> Unit,
+    songs: SongActions,
     browsedExtensionId: String?,
     onBrowseExtension: (String) -> Unit,
     onOpenSupportUrl: (String) -> Unit,
@@ -204,11 +200,7 @@ internal fun ExtensionsScreen(
             remoteTrackDownload = remoteTrackDownload,
             downloadedRemoteTrackKeys = downloadedRemoteTrackKeys,
             onDownloadTrack = onDownloadRemoteTrack,
-            playlists = playlists,
-            onAddToPlaylist = onAddToPlaylist,
-            onCreateAndAddToPlaylist = onCreateAndAddToPlaylist,
-            onPlayNext = onPlayNext,
-            onEnqueue = onEnqueue,
+            songs = songs,
         )
         ExtensionsSubmenu.DETAILS -> selectedExtension?.let { extension ->
             ExtensionDetailsScreen(
@@ -1046,14 +1038,9 @@ private fun SourceSearchScreen(
     remoteTrackDownload: RemoteTrackDownloadProgress?,
     downloadedRemoteTrackKeys: Set<String>,
     onDownloadTrack: (Track) -> Unit,
-    playlists: List<Playlist> = emptyList(),
-    onAddToPlaylist: (Long, Track) -> Unit = { _, _ -> },
-    onCreateAndAddToPlaylist: (String, Track) -> Unit = { _, _ -> },
-    onPlayNext: (Track) -> Unit = {},
-    onEnqueue: (Track) -> Unit = {},
+    songs: SongActions,
 ) {
     var menuTrack by remember { mutableStateOf<Track?>(null) }
-    var pickerTrack by remember { mutableStateOf<Track?>(null) }
     var query by remember { mutableStateOf("") }
     var field by remember { mutableStateOf(SourceSearchField.ALL) }
     // Selected browse listing: the extension that owns it plus the listing itself.
@@ -1223,53 +1210,10 @@ private fun SourceSearchScreen(
         }
     }
         menuTrack?.let { track ->
-            SourceTrackOptionsMenu(
-                track = track,
-                onAddToPlaylist = { pickerTrack = track; menuTrack = null },
-                onPlayNext = { onPlayNext(track); menuTrack = null },
-                onEnqueue = { onEnqueue(track); menuTrack = null },
-                onDismiss = { menuTrack = null },
-            )
-        }
-        pickerTrack?.let { track ->
-            PlaylistPickerOverlay(
-                what = track.title,
-                playlists = playlists,
-                onPick = { playlistId -> onAddToPlaylist(playlistId, track); pickerTrack = null },
-                onCreateAndAdd = { name -> onCreateAndAddToPlaylist(name, track); pickerTrack = null },
-                onDismiss = { pickerTrack = null },
-            )
+            SongOptionsPanel(listOf(track), track.title, track.artist, songs) { menuTrack = null }
         }
     }
 }
-
-@Composable
-private fun BoxScope.SourceTrackOptionsMenu(
-    track: Track,
-    onAddToPlaylist: () -> Unit,
-    onPlayNext: () -> Unit,
-    onEnqueue: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .background(RelayColors.Panel)
-            .border(1.dp, RelayColors.Line)
-            .padding(12.dp),
-    ) {
-        BasicText(track.title, style = RelayType.Track)
-        BasicText(track.artist, style = RelayType.Metadata, modifier = Modifier.padding(top = 4.dp))
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TransportAction("PLAYLIST", "Add ${track.title} to a playlist", true, onAddToPlaylist, Modifier.weight(1f))
-            TransportAction("PLAY NEXT", "Play ${track.title} after the current track", true, onPlayNext, Modifier.weight(1f))
-            TransportAction("QUEUE", "Add ${track.title} to the end of the queue", true, onEnqueue, Modifier.weight(1f))
-        }
-        TransportAction("CLOSE", "Close track options", true, onDismiss, Modifier.fillMaxWidth().padding(top = 8.dp))
-    }
-}
-
 
 @Composable
 private fun SourceAction(

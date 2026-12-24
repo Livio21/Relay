@@ -37,16 +37,16 @@ fun moveInQueue(queue: List<Track>, currentIndex: Int, from: Int, to: Int): Queu
     return QueueEdit(next, nextIndex)
 }
 
-/** Inserts directly after the playing track, so it is the next thing heard. */
-fun playNextInQueue(queue: List<Track>, currentIndex: Int, track: Track): QueueEdit {
-    if (queue.isEmpty() || currentIndex !in queue.indices) return QueueEdit(listOf(track), 0)
-    val next = queue.toMutableList().apply { add(currentIndex + 1, track) }
+/** Inserts directly after the playing track, so they are the next thing heard, in their own order. */
+fun playNextInQueue(queue: List<Track>, currentIndex: Int, tracks: List<Track>): QueueEdit {
+    if (queue.isEmpty() || currentIndex !in queue.indices) return QueueEdit(tracks, 0)
+    val next = queue.toMutableList().apply { addAll(currentIndex + 1, tracks) }
     return QueueEdit(next, currentIndex)
 }
 
-fun appendToQueue(queue: List<Track>, currentIndex: Int, track: Track): QueueEdit {
-    if (queue.isEmpty() || currentIndex !in queue.indices) return QueueEdit(listOf(track), 0)
-    return QueueEdit(queue + track, currentIndex)
+fun appendToQueue(queue: List<Track>, currentIndex: Int, tracks: List<Track>): QueueEdit {
+    if (queue.isEmpty() || currentIndex !in queue.indices) return QueueEdit(tracks, 0)
+    return QueueEdit(queue + tracks, currentIndex)
 }
 
 /** The queue without the songs in [keys], and with what plays next when the current one is among them. */

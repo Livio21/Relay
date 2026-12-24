@@ -29,8 +29,8 @@ internal class HeldOptions(
     val shuffleProfileId: String? = null,
     val onShuffleProfile: (String) -> Unit = {},
     val playlists: List<Playlist> = emptyList(),
-    val onAddToPlaylist: (Long, Track) -> Unit = { _, _ -> },
-    val onCreateAndAddToPlaylist: (String, Track) -> Unit = { _, _ -> },
+    val onAddToPlaylist: (Long, List<Track>) -> Unit = { _, _ -> },
+    val onCreateAndAddToPlaylist: (String, List<Track>) -> Unit = { _, _ -> },
     val onSaveQueue: ((String) -> Unit)? = null,
     val onClearQueue: () -> Unit = {},
     /** Null where the visualiser can't run. */
@@ -97,8 +97,8 @@ internal fun HeldSheet(player: PlayerFunctions, sheet: PlayerSheet) {
                 PlaylistChoices(
                     what = track.title,
                     playlists = held.playlists,
-                    onPick = { held.onAddToPlaylist(it, track); close() },
-                    onCreateAndAdd = { held.onCreateAndAddToPlaylist(it, track); close() },
+                    onPick = { held.onAddToPlaylist(it, listOf(track)); close() },
+                    onCreateAndAdd = { held.onCreateAndAddToPlaylist(it, listOf(track)); close() },
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }

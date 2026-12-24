@@ -70,6 +70,8 @@ import dev.relay.music.settings.LyricsSize
 import dev.relay.music.settings.PlayerLayoutChoice
 import dev.relay.music.settings.TEXT_SIZE_PERCENT
 import dev.relay.music.settings.TintStrength
+import dev.relay.music.settings.VisualizerChoice
+import dev.relay.music.wallpaper.SampleAudioFrame
 import dev.relay.music.ui.RelayBackdrop
 import dev.relay.music.ui.RelayChrome
 import dev.relay.music.ui.RelayColors
@@ -81,7 +83,7 @@ import dev.relay.music.ui.relayBorder
 import kotlin.math.roundToInt
 
 /** The part of Relay that the preview shows: always the one the last touched setting changes. */
-private enum class PreviewOf { PLAYER, SIDEWAYS, LIBRARY, LYRICS, MOTION }
+private enum class PreviewOf { PLAYER, SIDEWAYS, LIBRARY, LYRICS, MOTION, TITLE }
 
 /** The listener's own choices for how Relay looks, under a preview that stays in view. */
 @Composable
@@ -176,6 +178,23 @@ private fun AppearanceChoices(
     Setting("artist picture") {
         listOf("On" to true, "Off" to false).forEach { (label, on) ->
             Choice(label, appearance.artistPicture == on) { change(PreviewOf.PLAYER, appearance.copy(artistPicture = on)) }
+        }
+    }
+    Setting("visualiser on the playing screen") {
+        VisualizerChoice.entries.forEach {
+            Choice(it.label.replaceFirstChar(Char::uppercase), appearance.visualizer == it) { change(PreviewOf.PLAYER, appearance.copy(visualizer = it)) }
+        }
+    }
+    Setting("where it shows", enabled = appearance.visualizer != VisualizerChoice.OFF) {
+        listOf("On the cover" to false, "Whole screen" to true).forEach { (label, fills) ->
+            Choice(label, appearance.visualizerFills == fills, appearance.visualizer != VisualizerChoice.OFF) {
+                change(PreviewOf.PLAYER, appearance.copy(visualizerFills = fills))
+            }
+        }
+    }
+    Setting("visualiser behind page titles") {
+        listOf("On" to true, "Off" to false).forEach { (label, on) ->
+            Choice(label, appearance.titleVisualizer == on) { change(PreviewOf.TITLE, appearance.copy(titleVisualizer = on)) }
         }
     }
     Setting("page motion") {
@@ -287,7 +306,7 @@ private fun AppearancePreview(
     modifier: Modifier,
 ) {
     val playback = player.playback.takeIf { it.currentTrack != null } ?: SAMPLE_PLAYBACK
-    val shown = previewPlayer(playback, player.artistPicture)
+    val shown = previewPlayer(playback, player.artistPicture, appearance)
     val cover = playback.currentTrack?.artworkUri
     val library: @Composable () -> Unit = {
         AtWidth(UPRIGHT) { AlbumBrowser(albums.take(9), "Your albums show here.", {}, appearance.libraryView) }
@@ -307,13 +326,24 @@ private fun AppearancePreview(
                 PreviewOf.LYRICS -> TintPlace.LYRICS
                 else -> TintPlace.PLAYING
             }
-            CompositionLocalProvider(LocalFlowSurface provides null) {
+            val sound = LocalSound.current
+            CompositionLocalProvider(
+                LocalFlowSurface provides null,
+                // Without music a still sample shows what the pictures look like.
+                LocalSound provides if (sound.playing && sound.frame != null) sound else Sound(playing = true) { SampleAudioFrame },
+            ) {
                 RelayBackdrop(cover, { tint.strength(appearance.tintStrength) }, Modifier.matchParentSize())
                 when (shows) {
                     PreviewOf.PLAYER -> playing()
                     PreviewOf.LIBRARY -> library()
+                    PreviewOf.TITLE -> AtWidth(UPRIGHT) {
+                        Box(Modifier.fillMaxWidth().height(titleBandHeight()), contentAlignment = Alignment.BottomStart) {
+                            if (appearance.titleVisualizer) TitleSoundPicture(Modifier.matchParentSize())
+                            BasicText("library", style = RelayType.SectionTitle, modifier = Modifier.padding(start = 12.dp))
+                        }
+                    }
                     PreviewOf.LYRICS -> AtWidth(UPRIGHT) {
-                        Lyrics(previewPlayer(playback.copy(positionMs = SAMPLE_LINE_MS, isPlaying = false), null))
+                        Lyrics(previewPlayer(playback.copy(positionMs = SAMPLE_LINE_MS, isPlaying = false), null, appearance))
                     }
                     PreviewOf.SIDEWAYS -> Box(Modifier.fillMaxSize().padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
                         Box(Modifier.aspectRatio(SIDEWAYS_SHAPE).border(1.dp, RelayColors.Muted).padding(1.dp).clipToBounds()) {
@@ -350,10 +380,11 @@ private fun AtWidth(width: Dp, content: @Composable () -> Unit) = BoxWithConstra
 }
 
 /** Every control is shown and none of them does anything. */
-private fun previewPlayer(playback: PlaybackState, artistPicture: String?) = PlayerFunctions(
+private fun previewPlayer(playback: PlaybackState, artistPicture: String?, appearance: Appearance) = PlayerFunctions(
     playback = playback,
     lyricsText = SAMPLE_LYRICS,
     artistPicture = artistPicture,
+    held = HeldOptions(visualizer = appearance.visualizer, visualizerFills = appearance.visualizerFills),
     presses = PressPoint.entries.associateWith { {} },
     onSeekTo = {},
     volume = VolumeLevel(9, 15),

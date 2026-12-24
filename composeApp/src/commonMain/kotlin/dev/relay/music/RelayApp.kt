@@ -31,6 +31,7 @@ import dev.relay.music.player.HoldPoint
 import dev.relay.music.playback.RepeatMode
 import dev.relay.music.settings.BackupSchedule
 import dev.relay.music.settings.RelaySettings
+import dev.relay.music.wallpaper.WallpaperAudioFrame
 import dev.relay.music.sync.DiscoveredLanHost
 import dev.relay.music.sync.LanPairingLink
 import dev.relay.music.ui.applyAppearance
@@ -153,7 +154,11 @@ data class RelayAppActions(
     val onSeekTo: (Long) -> Unit,
     val onRetry: () -> Unit,
     val onFavoriteToggle: (Track) -> Unit,
-    val onTrackFlagsChange: (Track, TrackFlags) -> Unit,
+    val onLikedChange: (List<Track>, Boolean) -> Unit = { _, _ -> },
+    /** Changes the marks of each song, starting from the ones it has. */
+    val onTrackFlagsChange: (List<Track>, (TrackFlags) -> TrackFlags) -> Unit,
+    /** Deletes the songs' files from the device; null where Relay doesn't own the files. */
+    val onDeleteTracks: ((List<Track>) -> Unit)? = null,
     val onResumeQueueChange: (Boolean) -> Unit,
     val onChooseStorageRoot: () -> Unit,
     val onBackupExport: () -> Unit,
@@ -183,8 +188,8 @@ data class RelayAppActions(
     val onBackupScheduleChange: (BackupSchedule) -> Unit,
     val onAutoBackupExpiryChange: (Int) -> Unit,
     val onCreatePlaylist: (String) -> Unit,
-    val onAddToPlaylist: (Long, Track) -> Unit,
-    val onCreateAndAddToPlaylist: (String, Track) -> Unit = { _, _ -> },
+    val onAddToPlaylist: (Long, List<Track>) -> Unit,
+    val onCreateAndAddToPlaylist: (String, List<Track>) -> Unit = { _, _ -> },
     val onOpenPlaylist: (Long) -> Unit = {},
     val onPlayPlaylist: (Long, Int) -> Unit = { _, _ -> },
     val onRemovePlaylistEntry: (Long, Int) -> Unit = { _, _ -> },
@@ -244,10 +249,12 @@ data class RelayAppActions(
     val onClearQueue: () -> Unit = {},
     /** Keeps the queue as a playlist with this name. */
     val onSaveQueue: ((String) -> Unit)? = null,
+    /** What is sounding now, for the pictures of the music. Null where the player can't say. */
+    val soundFrame: (() -> WallpaperAudioFrame)? = null,
     /** Winds the song while an arrow is held; null lets go. Without it, winding seeks in steps. */
     val onWind: ((HoldPoint?) -> Unit)? = null,
-    val onPlayNext: (Track) -> Unit = {},
-    val onEnqueue: (Track) -> Unit = {},
+    val onPlayNext: (List<Track>) -> Unit = {},
+    val onEnqueue: (List<Track>) -> Unit = {},
     val onPickShuffleSeed: ((String) -> Unit)? = null,
     val onImportThemePack: (() -> Unit)? = null,
     val onApplyThemePack: (String?) -> Unit = {},

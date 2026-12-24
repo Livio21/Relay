@@ -88,6 +88,7 @@ import dev.relay.music.player.PlayerPart
 import dev.relay.music.player.PressPoint
 import dev.relay.music.player.TurnPoint
 import dev.relay.music.player.fit
+import dev.relay.music.settings.VisualizerChoice
 import dev.relay.music.ui.LocalPlayerParallax
 import dev.relay.music.ui.RelayChrome
 import dev.relay.music.ui.RelayColors
@@ -147,18 +148,15 @@ private fun Part(
     val point = item.turn.firstOrNull()?.takeIf(player::has)
     when (item.part) {
         PlayerPart.PANEL -> Box(Modifier.fillMaxSize().background(RelayColors.Ink.copy(alpha = 0.6f), RoundedCornerShape(8.dp)))
-        PlayerPart.COVER -> RelayCover(
-            player.cover,
+        PlayerPart.COVER -> CoverAndPicture(
+            player,
             Modifier
                 // A compact theme keeps the standard arrangement with a smaller cover.
                 .then(if (item.stretch && RelayPresentation.playerLayout == ThemePlayerLayout.COMPACT) Modifier.padding(start = 16.dp).fillMaxSize(0.62f) else Modifier.fillMaxSize())
                 .graphicsLayer { translationX = parallax() * size.width * RelayParallax.ARTWORK }
                 .coverPress(player, item.press.firstOrNull()),
-            description = "Album cover for ${player.album}",
-            main = true,
             // From edge to edge a picture that isn't square is cut, elsewhere it is shown whole.
             whole = !edgeToEdge,
-            emptyLabel = "NO ARTWORK",
         )
         PlayerPart.TITLE -> {
             PartText(player.title.asThemedTitle(), RelayType.HeroTitle, textSize, moves, main = true)
@@ -221,6 +219,23 @@ private fun rememberTicks(action: HapticAction, everyMs: Int): () -> Unit {
         }
         tick
     }
+}
+
+/** The cover, which gives way to the picture of the music when the listener has chosen one. */
+@Composable
+private fun CoverAndPicture(player: PlayerFunctions, modifier: Modifier, whole: Boolean) = Box(modifier) {
+    val choice = player.held.visualizer
+    val fade = rememberPictureFade(choice != VisualizerChoice.OFF)
+    RelayCover(
+        player.cover,
+        // Bars and a wave are drawn over the cover, the flow takes its place.
+        Modifier.fillMaxSize().graphicsLayer { alpha = if (player.held.visualizerFills || choice == VisualizerChoice.FLOW) 1f - fade() else 1f },
+        description = "Album cover for ${player.album}",
+        main = true,
+        whole = whole,
+        emptyLabel = "NO ARTWORK",
+    )
+    if (!player.held.visualizerFills) SoundPicture(choice, Modifier.fillMaxSize().graphicsLayer { alpha = fade() })
 }
 
 /** What a screen reader gets for anything that turns or slides. */

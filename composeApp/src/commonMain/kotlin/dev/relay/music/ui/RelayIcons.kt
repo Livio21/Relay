@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.relay.music.haptics.HapticAction
+import dev.relay.music.tapAndHold
 import dev.relay.music.haptics.LocalRelayHaptics
 
 /**
@@ -141,16 +142,13 @@ fun RelayIconButton(
     tint: Color = RelayColors.Paper,
     size: Dp = 24.dp,
     hapticAction: HapticAction? = HapticAction.TRANSPORT_PRESS,
+    holdLabel: String? = null,
+    onHold: (() -> Unit)? = null,
 ) {
-    val haptics = LocalRelayHaptics.current
     Box(
         modifier = modifier
             .size(48.dp)
-            .semantics { contentDescription = description }
-            .clickable(role = Role.Button) {
-                hapticAction?.let(haptics::perform)
-                onClick()
-            },
+            .tapAndHold(description, onClick, holdLabel, onHold, hapticAction),
         contentAlignment = Alignment.Center,
     ) {
         RelayIcon(icon, description = null, tint = tint, size = size)

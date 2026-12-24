@@ -32,7 +32,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -53,6 +55,7 @@ import dev.relay.music.playback.PLAY_ALL
 import dev.relay.music.settings.LibraryDensity
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIcon
+import dev.relay.music.ui.RelayIconButton
 import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayType
@@ -72,44 +75,58 @@ internal fun AlbumBrowser(
     onOpen: (AlbumGroup) -> Unit,
     density: LibraryDensity = LibraryDensity.THREE,
     currentAlbumKey: String? = null,
+    songs: SongActions? = null,
     modifier: Modifier = Modifier,
 ) {
     if (albums.isEmpty()) {
         BrowseEmpty(emptyMessage, modifier)
         return
     }
-    if (density == LibraryDensity.LIST) {
-        LazyColumn(modifier = modifier.fillMaxSize()) {
-            items(albums, key = { it.key }) { album ->
-                AlbumListRow(
-                    album = album,
-                    current = album.key == currentAlbumKey,
-                    onOpen = onOpen,
-                )
-                Rule()
+    AlbumOptions(songs, modifier.fillMaxSize()) { onHold ->
+        if (density == LibraryDensity.LIST) {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(albums, key = { it.key }) { album ->
+                    AlbumListRow(album, current = album.key == currentAlbumKey, onOpen = onOpen, onHold = onHold)
+                    Rule()
+                }
             }
+            return@AlbumOptions
         }
-        return
-    }
-    LazyVerticalGrid(
-        columns = (if (density == LibraryDensity.THREE) 3 else 2).let { across ->
-            if (LocalLandscape.current) GridCells.Adaptive(UPRIGHT_WIDTH / across) else GridCells.Fixed(across)
-        },
-        contentPadding = PaddingValues(0.dp),
-        horizontalArrangement = Arrangement.spacedBy(0.dp),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
-        modifier = modifier.fillMaxSize(),
-    ) {
-        items(albums, key = { it.key }) { album ->
-            AlbumTile(
-                album = album,
-                density = density,
-                current = album.key == currentAlbumKey,
-                onOpen = onOpen,
-            )
+        LazyVerticalGrid(
+            columns = (if (density == LibraryDensity.THREE) 3 else 2).let { across ->
+                if (LocalLandscape.current) GridCells.Adaptive(UPRIGHT_WIDTH / across) else GridCells.Fixed(across)
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            items(albums, key = { it.key }) { album ->
+                AlbumTile(album, density, current = album.key == currentAlbumKey, onOpen = onOpen, onHold = onHold)
+            }
         }
     }
 }
+
+/** Shows [content], and over it the choices for the album it asks for. */
+@Composable
+private fun AlbumOptions(songs: SongActions?, modifier: Modifier = Modifier, content: @Composable ((AlbumGroup) -> Unit) -> Unit) {
+    var held by remember { mutableStateOf<AlbumGroup?>(null) }
+    Box(modifier) {
+        content { held = it }
+        held?.let { album ->
+            if (songs != null) SongOptionsPanel(album.tracks, album.title, "${album.artist} · ${trackCountLabel(album.trackCount)}", songs) { held = null }
+        }
+    }
+}
+
+/** An album opens on a tap and shows its choices on a hold, wherever its cover is drawn. */
+@Composable
+private fun Modifier.albumTouch(album: AlbumGroup, onOpen: (AlbumGroup) -> Unit, onHold: (AlbumGroup) -> Unit): Modifier =
+    tapAndHold(
+        label = "Open album ${album.title} by ${album.artist}",
+        onTap = { onOpen(album) },
+        holdLabel = "Options for ${album.title}",
+        onHold = { onHold(album) },
+        haptic = null,
+    )
 
 /** Artist sections: a vertical list, each with a horizontal 2.5-card rail of tracks. */
 @Composable
@@ -188,12 +205,13 @@ private fun AlbumTile(
     density: LibraryDensity,
     current: Boolean,
     onOpen: (AlbumGroup) -> Unit,
+    onHold: (AlbumGroup) -> Unit,
 ) {
     val lineWidth = with(androidx.compose.ui.platform.LocalDensity.current) { 1.dp.toPx() }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button) { onOpen(album) },
+            .albumTouch(album, onOpen, onHold),
     ) {
         Box(
             modifier = Modifier
@@ -227,12 +245,13 @@ private fun AlbumListRow(
     album: AlbumGroup,
     current: Boolean,
     onOpen: (AlbumGroup) -> Unit,
+    onHold: (AlbumGroup) -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 68.dp)
-            .clickable(role = Role.Button) { onOpen(album) },
+            .albumTouch(album, onOpen, onHold),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -296,8 +315,9 @@ internal fun AlbumDetail(
     onPlay: () -> Unit,
     onOpenTrack: (Int) -> Unit,
     songList: SongList,
+    songs: SongActions,
     modifier: Modifier = Modifier,
-) {
+) = AlbumOptions(songs, modifier) { onOptions ->
     CollectionDetail(
         artworkUri = album.artworkUri,
         title = album.title,
@@ -305,7 +325,7 @@ internal fun AlbumDetail(
         meta = "${trackCountLabel(album.trackCount)} · ${formatDuration(album.durationMs)}",
         playDescription = "Play album ${album.title}",
         onPlay = onPlay,
-        modifier = modifier,
+        actions = { RelayIconButton(RelayIcons.More, "Options for ${album.title}", { onOptions(album) }) },
     ) {
         songList(album.tracks, playAtIndex(album.tracks, onOpenTrack), "", Modifier.weight(1f))
     }
@@ -321,8 +341,9 @@ internal fun ArtistDetail(
     onPlayIndex: (Int) -> Unit,
     onOpenAlbum: (AlbumGroup) -> Unit,
     songList: SongList,
+    songs: SongActions,
     modifier: Modifier = Modifier,
-) {
+) = AlbumOptions(songs, modifier) { onHold ->
     val pictureKey = remember(artist) { artist.pictureKey() }
     LaunchedEffect(pictureKey, onFindPicture != null) { pictureKey?.let { onFindPicture?.invoke(it) } }
     CollectionDetail(
@@ -332,7 +353,6 @@ internal fun ArtistDetail(
         meta = "${albumCountLabel(artist.albumCount)} · ${trackCountLabel(artist.trackCount)} · ${formatDuration(artist.durationMs)}",
         playDescription = "Play all tracks by ${artist.name}",
         onPlay = { onPlayIndex(PLAY_ALL) },
-        modifier = modifier,
     ) {
         if (picture != null) {
             BasicText(
@@ -357,7 +377,7 @@ internal fun ArtistDetail(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(artist.albums, key = { it.key }) { album ->
-                    AlbumCard(album, width = 156.dp, showArtist = false, onOpen = onOpenAlbum)
+                    AlbumCard(album, width = 156.dp, showArtist = false, onOpen = onOpenAlbum, onHold = onHold)
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -484,14 +504,12 @@ private fun AlbumCard(
     width: Dp? = null,
     showArtist: Boolean = true,
     onOpen: (AlbumGroup) -> Unit,
+    onHold: (AlbumGroup) -> Unit,
 ) {
     Column(
         modifier = Modifier
             .then(if (width == null) Modifier.fillMaxWidth() else Modifier.width(width))
-            .semantics(mergeDescendants = true) {
-                contentDescription = "Open album ${album.title} by ${album.artist}"
-            }
-            .clickable(role = Role.Button) { onOpen(album) },
+            .albumTouch(album, onOpen, onHold),
     ) {
         Artwork(album.artworkUri, album.title, Modifier.fillMaxWidth().aspectRatio(1f))
         MovingName(

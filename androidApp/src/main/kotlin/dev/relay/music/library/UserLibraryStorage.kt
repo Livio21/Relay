@@ -863,6 +863,35 @@ interface UserLibraryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveOfflineDownload(download: OfflineDownloadEntity)
 
+    @Query("DELETE FROM track_flags WHERE sourceId = :sourceId AND trackId = :trackId")
+    suspend fun removeFlags(sourceId: String, trackId: String)
+
+    @Query("DELETE FROM metadata_overrides WHERE sourceId = :sourceId AND trackId = :trackId")
+    suspend fun removeMetadataOverride(sourceId: String, trackId: String)
+
+    @Query("DELETE FROM metadata_lookup WHERE sourceId = :sourceId AND trackId = :trackId")
+    suspend fun removeMetadataLookup(sourceId: String, trackId: String)
+
+    @Query("DELETE FROM track_lyrics WHERE sourceId = :sourceId AND trackId = :trackId")
+    suspend fun removeLyrics(sourceId: String, trackId: String)
+
+    /** Drops everything kept about songs whose files were deleted. What was listened to stays in the history. */
+    @Transaction
+    suspend fun forgetSongs(songs: Set<SongId>) {
+        songs.forEach { (sourceId, trackId) ->
+            removeFavorite(sourceId, trackId)
+            removeFlags(sourceId, trackId)
+            removeMetadataOverride(sourceId, trackId)
+            removeMetadataLookup(sourceId, trackId)
+            removeLyrics(sourceId, trackId)
+            deleteOfflineDownload(sourceId, trackId)
+        }
+        playlistsWithout(playlistEntrySnapshot(), songs).forEach { (playlistId, left) ->
+            clearPlaylistEntries(playlistId)
+            savePlaylistEntries(left)
+        }
+    }
+
     @Query("DELETE FROM favorite_tracks")
     suspend fun clearFavorites()
 

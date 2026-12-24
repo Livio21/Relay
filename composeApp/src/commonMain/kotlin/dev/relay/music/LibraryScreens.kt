@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -64,169 +66,128 @@ import dev.relay.music.ui.asThemedTitle
 internal fun TrackList(
     tracks: List<Track>,
     playbackState: PlaybackState,
-    favoriteTrackKeys: Set<String>,
-    trackFlags: Map<String, TrackFlags>,
+    songs: SongActions,
     onTrackSelected: (Track) -> Unit,
     onFavoriteToggle: (Track) -> Unit,
-    onTrackFlagsChange: (Track, TrackFlags) -> Unit,
-    onMetadataReview: (Track) -> Unit,
-    playlists: List<Playlist>,
-    onAddToPlaylist: (Long, Track) -> Unit,
-    onCreateAndAddToPlaylist: (String, Track) -> Unit,
-    onPlayNext: (Track) -> Unit = {},
-    onEnqueue: (Track) -> Unit = {},
     emptyMessage: String = "No tracks match this search.",
     modifier: Modifier = Modifier,
 ) {
     var openKey by remember { mutableStateOf<String?>(null) }
-    var pickerTrack by remember { mutableStateOf<Track?>(null) }
+    var firstStep by remember { mutableStateOf(SongStep.CHOICES) }
+    val selection = remember { SongSelection() }
     val playingKey = playbackState.currentTrack?.let(::trackKey)
     val options: @Composable (Track) -> Unit = { track ->
-        TrackOptions(
-            track = track,
-            flags = trackFlags[trackKey(track)] ?: TrackFlags(),
+        SongOptions(
+            songs = listOf(track),
+            name = track.resolveEffectiveMetadata().display.title,
+            actions = songs,
             onClose = { openKey = null },
-            onMetadata = { onMetadataReview(track) },
-            onAddToPlaylist = { pickerTrack = track },
-            onPlayNext = { onPlayNext(track) },
-            onEnqueue = { onEnqueue(track) },
-            onFlagsChange = { flags -> onTrackFlagsChange(track, flags) },
+            first = firstStep,
+            onSelect = { selection.start(track) },
         )
     }
-    val toggleOptions: (Track) -> Unit = { track -> openKey = trackKey(track).takeIf { it != openKey } }
-    Box(modifier = modifier.fillMaxSize()) {
-        if (tracks.isEmpty()) {
-            BasicText(
-                text = emptyMessage,
-                style = RelayType.Metadata,
-                modifier = Modifier.padding(16.dp).semantics { contentDescription = emptyMessage },
-            )
-        }
-        when (RelayPresentation.libraryLayout) {
-            ThemeLibraryLayout.LIST -> androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(count = tracks.size, key = { trackKey(tracks[it]) }) { index ->
-                    val track = tracks[index]
-                    val key = trackKey(track)
-                    Column {
-                        TrackRow(
-                            track = track,
-                            active = playingKey == key,
-                            favorite = key in favoriteTrackKeys,
-                            progress = if (playingKey == key) playbackProgress(playbackState) else 0f,
-                            optionsOpen = openKey == key,
-                            onClick = { onTrackSelected(track) },
-                            onFavoriteToggle = { onFavoriteToggle(track) },
-                            onOptions = { toggleOptions(track) },
-                        )
-                        AnimatedVisibility(openKey == key, enter = expandVertically(), exit = shrinkVertically()) { options(track) }
-                        Rule()
+    val toggleOptions: (Track, SongStep) -> Unit = { track, step ->
+        val same = openKey == trackKey(track) && firstStep == step
+        firstStep = step
+        openKey = trackKey(track).takeIf { !same }
+    }
+    fun rowFor(track: Track): TrackRowState {
+        val key = trackKey(track)
+        return TrackRowState(
+            active = playingKey == key,
+            favorite = key in songs.favourites,
+            progress = if (playingKey == key) playbackProgress(playbackState) else 0f,
+            optionsOpen = openKey == key,
+            selected = if (selection.on) selection.has(track) else null,
+            onClick = { if (selection.on) selection.toggle(track) else onTrackSelected(track) },
+            onFavoriteToggle = { onFavoriteToggle(track) },
+            onFavoriteHold = { toggleOptions(track, SongStep.PLAYLISTS) },
+            onOptions = { if (selection.on) selection.toggle(track) else toggleOptions(track, SongStep.CHOICES) },
+        )
+    }
+    Column(modifier = modifier.fillMaxSize()) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (tracks.isEmpty()) {
+                BasicText(
+                    text = emptyMessage,
+                    style = RelayType.Metadata,
+                    modifier = Modifier.padding(16.dp).semantics { contentDescription = emptyMessage },
+                )
+            }
+            when (RelayPresentation.libraryLayout) {
+                ThemeLibraryLayout.LIST -> androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    items(count = tracks.size, key = { trackKey(tracks[it]) }) { index ->
+                        val track = tracks[index]
+                        Column {
+                            TrackRow(track, rowFor(track))
+                            AnimatedVisibility(openKey == trackKey(track), enter = expandVertically(), exit = shrinkVertically()) { options(track) }
+                            Rule()
+                        }
+                    }
+                }
+                ThemeLibraryLayout.GRID -> BoxWithConstraints {
+                    val columns = (maxWidth / 156.dp).toInt().coerceAtLeast(1)
+                    // The options take the full width under the line of covers that holds the song.
+                    val openAt = tracks.indexOfFirst { trackKey(it) == openKey }
+                    val split = if (openAt < 0) tracks.size else ((openAt / columns + 1) * columns).coerceAtMost(tracks.size)
+                    LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize()) {
+                        items(tracks.subList(0, split), key = ::trackKey) { TrackGridCard(it, rowFor(it)) }
+                        if (openAt >= 0) item(key = "options", span = { GridItemSpan(maxLineSpan) }) { options(tracks[openAt]) }
+                        items(tracks.subList(split, tracks.size), key = ::trackKey) { TrackGridCard(it, rowFor(it)) }
                     }
                 }
             }
-            ThemeLibraryLayout.GRID -> BoxWithConstraints {
-                val columns = (maxWidth / 156.dp).toInt().coerceAtLeast(1)
-                // The options take the full width under the line of covers that holds the song.
-                val openAt = tracks.indexOfFirst { trackKey(it) == openKey }
-                val split = if (openAt < 0) tracks.size else ((openAt / columns + 1) * columns).coerceAtMost(tracks.size)
-                val card: @Composable (Track) -> Unit = { track ->
-                    val key = trackKey(track)
-                    TrackGridCard(
-                        track = track,
-                        active = playingKey == key,
-                        favorite = key in favoriteTrackKeys,
-                        progress = if (playingKey == key) playbackProgress(playbackState) else 0f,
-                        optionsOpen = openKey == key,
-                        onClick = { onTrackSelected(track) },
-                        onFavoriteToggle = { onFavoriteToggle(track) },
-                        onOptions = { toggleOptions(track) },
-                    )
-                }
-                LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize()) {
-                    items(tracks.subList(0, split), key = ::trackKey) { card(it) }
-                    if (openAt >= 0) item(key = "options", span = { GridItemSpan(maxLineSpan) }) { options(tracks[openAt]) }
-                    items(tracks.subList(split, tracks.size), key = ::trackKey) { card(it) }
-                }
-            }
         }
-        pickerTrack?.let { track ->
-            CloseOnBack { pickerTrack = null }
-            PlaylistPickerOverlay(
-                what = track.title,
-                playlists = playlists,
-                onPick = { playlistId -> onAddToPlaylist(playlistId, track); pickerTrack = null },
-                onCreateAndAdd = { name -> onCreateAndAddToPlaylist(name, track); pickerTrack = null },
-                onDismiss = { pickerTrack = null },
-            )
-        }
+        if (selection.on) SelectionBar(selection, tracks, songs)
     }
 }
 
-private val TRACK_OPTION_TABS = listOf("play", "organize", "metadata")
-
-/** A song's options, opened inside its own row so the list stays in view. Each choice closes them. */
-@Composable
-internal fun TrackOptions(
-    track: Track,
-    flags: TrackFlags,
-    onClose: () -> Unit,
-    onMetadata: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onPlayNext: () -> Unit,
-    onEnqueue: () -> Unit,
-    onFlagsChange: (TrackFlags) -> Unit,
-) {
-    val title = track.resolveEffectiveMetadata().display.title
-    var tab by remember { mutableStateOf(0) }
-    CloseOnBack(onClose)
-    val choose: (() -> Unit) -> () -> Unit = { action -> { action(); onClose() } }
-    Column(modifier = Modifier.fillMaxWidth().background(RelayColors.Panel).padding(bottom = 4.dp)) {
-        RelayTabs(TRACK_OPTION_TABS, tab, { tab = it }, small = true) { "Show $it options for $title" }
-        when (tab) {
-            0 -> {
-                OptionRow("play next", "Play $title after the current track", choose(onPlayNext), value = "")
-                OptionRow("add to queue", "Add $title to the end of the queue", choose(onEnqueue), value = "")
-            }
-            1 -> {
-                OptionRow("add to playlist", "Add $title to a playlist", choose(onAddToPlaylist))
-                OptionRow(
-                    if (flags.pinned) "unpin" else "pin",
-                    if (flags.pinned) "Stop pinning $title to the top" else "Pin $title to the top",
-                    choose { onFlagsChange(flags.copy(pinned = !flags.pinned)) },
-                )
-                OptionRow(
-                    if (flags.hidden) "unhide" else "hide",
-                    if (flags.hidden) "Stop hiding $title from the library" else "Hide $title from the library",
-                    choose { onFlagsChange(flags.copy(hidden = !flags.hidden)) },
-                )
-                OptionRow(
-                    if (flags.archived) "unarchive" else "archive",
-                    if (flags.archived) "Bring $title back to the library" else "Archive $title out of the library",
-                    choose { onFlagsChange(flags.copy(archived = !flags.archived)) },
-                )
-            }
-            else -> OptionRow("edit metadata", "Edit the title, artist, album or cover of $title", choose(onMetadata))
-        }
-    }
-}
+/** How a song's row or card stands, and what touching it does. */
+internal class TrackRowState(
+    val active: Boolean = false,
+    val favorite: Boolean = false,
+    val progress: Float = 0f,
+    val optionsOpen: Boolean = false,
+    /** Null while nothing is being selected. */
+    val selected: Boolean? = null,
+    val onClick: () -> Unit,
+    val onFavoriteToggle: () -> Unit = {},
+    val onFavoriteHold: () -> Unit = {},
+    val onOptions: () -> Unit = {},
+)
 
 /** The heart and the options button that a song has in a list and in a grid. */
 @Composable
-private fun TrackButtons(title: String, favorite: Boolean, optionsOpen: Boolean, onFavoriteToggle: () -> Unit, onOptions: () -> Unit) {
+private fun TrackButtons(title: String, row: TrackRowState) {
+    row.selected?.let { selected ->
+        // The box answers for the whole row while songs are being selected.
+        Box(
+            Modifier
+                .padding(horizontal = 12.dp)
+                .size(24.dp)
+                .border(1.dp, if (selected) RelayColors.Signal else RelayColors.Muted)
+                .padding(5.dp)
+                .background(if (selected) RelayColors.Signal else RelayColors.Ink),
+        )
+        return
+    }
     RelayIconButton(
-        icon = if (favorite) RelayIcons.HeartFilled else RelayIcons.Heart,
-        description = if (favorite) "Remove $title from liked" else "Add $title to liked",
-        onClick = onFavoriteToggle,
-        tint = if (favorite) RelayColors.Signal else RelayColors.Muted,
+        icon = if (row.favorite) RelayIcons.HeartFilled else RelayIcons.Heart,
+        description = if (row.favorite) "Remove $title from liked" else "Add $title to liked",
+        onClick = row.onFavoriteToggle,
+        holdLabel = "Pick a playlist for $title",
+        onHold = row.onFavoriteHold,
+        tint = if (row.favorite) RelayColors.Signal else RelayColors.Muted,
         size = 20.dp,
         hapticAction = HapticAction.FAVORITE,
     )
     RelayIconButton(
-        icon = if (optionsOpen) RelayIcons.ChevronDown else RelayIcons.More,
-        description = if (optionsOpen) "Close options for $title" else "Options for $title",
-        onClick = onOptions,
-        tint = if (optionsOpen) RelayColors.Signal else RelayColors.Muted,
+        icon = if (row.optionsOpen) RelayIcons.ChevronDown else RelayIcons.More,
+        description = if (row.optionsOpen) "Close options for $title" else "Options for $title",
+        onClick = row.onOptions,
+        tint = if (row.optionsOpen) RelayColors.Signal else RelayColors.Muted,
         size = 20.dp,
-        modifier = if (optionsOpen) Modifier.rotate(180f) else Modifier,
+        modifier = if (row.optionsOpen) Modifier.rotate(180f) else Modifier,
     )
 }
 
@@ -250,27 +211,22 @@ private fun TrackCover(track: Track, modifier: Modifier) {
 @Composable
 private fun TrackGridCard(
     track: Track,
-    active: Boolean,
-    favorite: Boolean,
-    progress: Float,
-    optionsOpen: Boolean,
-    onClick: () -> Unit,
-    onFavoriteToggle: () -> Unit,
-    onOptions: () -> Unit,
+    row: TrackRowState,
 ) {
     val effective = track.resolveEffectiveMetadata()
     val haptics = LocalRelayHaptics.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (active) RelayColors.Panel else RelayColors.Ink)
+            .background(if (row.active || row.selected == true) RelayColors.Panel else RelayColors.Ink)
             .semantics { contentDescription = "Play ${effective.display.title} by ${effective.display.artist}" }
-            .combinedClickable(role = Role.Button, onClick = { haptics.perform(HapticAction.SELECT_TRACK); onClick() }, onLongClick = onOptions),
+            .semantics { row.selected?.let { selected = it } }
+            .combinedClickable(role = Role.Button, onClick = { haptics.perform(HapticAction.SELECT_TRACK); row.onClick() }, onLongClick = row.onOptions),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).background(RelayColors.Panel)) {
             TrackCover(track, Modifier.fillMaxSize())
-            if (active) Box(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(4.dp).background(RelayColors.Signal),
+            if (row.active) Box(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth(row.progress).height(4.dp).background(RelayColors.Signal),
             )
         }
         MovingName(
@@ -284,7 +240,7 @@ private fun TrackGridCard(
                 style = RelayType.Metadata,
                 modifier = Modifier.weight(1f).padding(start = 12.dp, bottom = 10.dp),
             )
-            TrackButtons(effective.display.title, favorite, optionsOpen, onFavoriteToggle, onOptions)
+            TrackButtons(effective.display.title, row)
         }
     }
 }
@@ -292,13 +248,7 @@ private fun TrackGridCard(
 @Composable
 internal fun TrackRow(
     track: Track,
-    active: Boolean,
-    favorite: Boolean,
-    progress: Float,
-    optionsOpen: Boolean,
-    onClick: () -> Unit,
-    onFavoriteToggle: () -> Unit,
-    onOptions: () -> Unit,
+    row: TrackRowState,
 ) {
     val effective = track.resolveEffectiveMetadata()
     val metadata = "${effective.display.artist} — ${effective.display.album}"
@@ -309,9 +259,10 @@ internal fun TrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
-            .background(if (active) RelayColors.Panel else RelayColors.Ink)
+            .background(if (row.active || row.selected == true) RelayColors.Panel else RelayColors.Ink)
             .semantics { contentDescription = "Play $title by ${effective.display.artist}" }
-            .combinedClickable(role = Role.Button, onClick = { haptics.perform(HapticAction.SELECT_TRACK); onClick() }, onLongClick = onOptions),
+            .semantics { row.selected?.let { selected = it } }
+            .combinedClickable(role = Role.Button, onClick = { haptics.perform(HapticAction.SELECT_TRACK); row.onClick() }, onLongClick = row.onOptions),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (RelayPresentation.showIndexRail) Box(
@@ -320,10 +271,10 @@ internal fun TrackRow(
                 .fillMaxHeight()
                 .background(RelayColors.Line),
         ) {
-            if (active) Box(
+            if (row.active) Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(progress)
+                    .fillMaxHeight(row.progress)
                     .background(RelayColors.Signal),
             )
         }
@@ -351,7 +302,7 @@ internal fun TrackRow(
             style = RelayType.Utility,
             modifier = Modifier.padding(start = 8.dp),
         )
-        TrackButtons(title, favorite, optionsOpen, onFavoriteToggle, onOptions)
+        TrackButtons(title, row)
     }
 }
 
