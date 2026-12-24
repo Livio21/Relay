@@ -87,7 +87,6 @@ import dev.relay.music.player.PlayerPart
 import dev.relay.music.player.PressPoint
 import dev.relay.music.player.TurnCounter
 import dev.relay.music.player.TurnPoint
-import dev.relay.music.player.WHEEL_STEP_DEGREES
 import dev.relay.music.player.fit
 import dev.relay.music.settings.VisualizerChoice
 import dev.relay.music.ui.LocalPlayerParallax
@@ -496,9 +495,9 @@ internal fun Modifier.wheelTurns(
     onBegin: () -> Unit,
     onTurned: (Float) -> Unit,
     onSteps: (steps: Int, pace: Int) -> Boolean,
-    stepDegrees: Float = WHEEL_STEP_DEGREES,
+    stepDegrees: Float = RelayPresentation.wheelStep.degrees,
 ): Modifier {
-    val tick = rememberTicks(HapticAction.WHEEL_TICK, everyMs = 25)
+    val tick = rememberTicks(HapticAction.WHEEL_TICK, everyMs = 45)
     val counter = remember(stepDegrees) { TurnCounter(stepDegrees) }
     val on by rememberUpdatedState(enabled)
     val begin by rememberUpdatedState(onBegin)
@@ -564,7 +563,7 @@ private fun WheelPart(
                 onBegin = move::begin,
                 onTurned = { angle = it },
                 onSteps = { steps, pace ->
-                    move.turn(point, steps, pace)
+                    move.turn(point, steps * RelayPresentation.wheelStep.size, pace)
                     true
                 },
             ),
@@ -580,8 +579,8 @@ private fun WheelPart(
             drawCircle(disc, size.width * WHEEL_DISC)
             rotate(angle) {
                 val ridge = size.width * WHEEL_DISC - 5.dp.toPx()
-                repeat((360 / WHEEL_STEP_DEGREES).toInt()) { index ->
-                    rotate(index * WHEEL_STEP_DEGREES) {
+                repeat((360 / RIDGE_DEGREES).toInt()) { index ->
+                    rotate(index * RIDGE_DEGREES) {
                         drawLine(line, center - Offset(0f, ridge), center - Offset(0f, ridge - 5.dp.toPx()), 1.5.dp.toPx())
                     }
                 }
@@ -650,18 +649,20 @@ private const val WHEEL_CENTRE = 0.31f
 /** Radii as shares of the wheel's width: the part that turns, and the rings round it. */
 private const val WHEEL_DISC = 0.35f
 private val RING_RADII = listOf(0.457f, 0.4f)
+private const val RIDGE_DEGREES = 12f
 /** How many degrees the rings stay away from the top on each side. */
 private const val RING_GAP = 24f
 private val TURN_STARTS = 8.dp
 
-/** A ridged strip under the finger, one step for every 13 dp. Upright, up means more. */
+/** A ridged strip under the finger, 1% or one second for every fifth of a ridge. Upright, up means more. */
 @Composable
 private fun StripPart(player: PlayerFunctions, point: TurnPoint) {
     val move = rememberMove(player)
-    val tick = rememberTicks(HapticAction.WHEEL_TICK, everyMs = 40)
+    val tick = rememberTicks(HapticAction.WHEEL_TICK, everyMs = 45)
     var shift by remember { mutableFloatStateOf(0f) }
     var collected by remember { mutableFloatStateOf(0f) }
-    val step = with(LocalDensity.current) { STRIP_STEP.toPx() }
+    val ridges = with(LocalDensity.current) { STRIP_RIDGES.toPx() }
+    val step = ridges / 5
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val upright = maxHeight > maxWidth * 0.7f
         Canvas(
@@ -671,12 +672,13 @@ private fun StripPart(player: PlayerFunctions, point: TurnPoint) {
                 .turnSemantics(player, point)
                 .draggable(
                     state = rememberDraggableState { by ->
+                        val ridge = (shift / ridges).toInt()
                         shift += by
+                        if ((shift / ridges).toInt() != ridge) tick()
                         collected += if (upright) -by else by
                         val steps = (collected / step).toInt()
                         if (steps != 0) {
                             collected -= steps * step
-                            tick()
                             move.turn(point, steps)
                         }
                     },
@@ -687,20 +689,20 @@ private fun StripPart(player: PlayerFunctions, point: TurnPoint) {
                     },
                 ),
         ) {
-            val ridge = step / 2
+            val ridge = ridges / 2
             drawRect(RelayColors.Ink)
             val along = if (upright) size.height else size.width
-            var at = shift.mod(step) - step
+            var at = shift.mod(ridges) - ridges
             while (at < along) {
                 drawRect(
                     RelayColors.Muted.copy(alpha = 0.35f),
                     if (upright) Offset(0f, at) else Offset(at, 0f),
                     if (upright) Size(size.width, ridge) else Size(ridge, size.height),
                 )
-                at += step
+                at += ridges
             }
         }
     }
 }
 
-private val STRIP_STEP = 13.dp
+private val STRIP_RIDGES = 13.dp

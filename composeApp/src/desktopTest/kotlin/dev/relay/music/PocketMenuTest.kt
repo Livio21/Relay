@@ -3,7 +3,6 @@ package dev.relay.music
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.ImageComposeScene
-import dev.relay.music.playback.VolumeLevel
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.PlayerLayoutChoice
 import dev.relay.music.ui.applyAppearance
@@ -69,9 +68,9 @@ class PocketMenuTest {
         val done = mutableListOf<String>()
         applyAppearance(Appearance(playerLayout = PlayerLayoutChoice.POCKET))
         val base = sampleState(coveredTracks())
-        val state = base.copy(volume = VolumeLevel(6, 15), settings = base.settings.copy(appearance = Appearance(playerLayout = PlayerLayoutChoice.POCKET)))
+        val state = base.copy(volume = 40, settings = base.settings.copy(appearance = Appearance(playerLayout = PlayerLayoutChoice.POCKET)))
         val actions = sampleActions().copy(
-            onVolumeStep = { done += "volume" },
+            onVolumeStep = { done += "volume $it" },
             onAppearanceChange = { done += "layout ${it.playerLayout}" },
             onPlayPause = { done += "play" },
             onSeekTo = { done += "seek" },
@@ -103,9 +102,9 @@ class PocketMenuTest {
         on("music") { turn(24); press() }
         on("songs") { turn(24); press(); turn(48); press() }
         val now = on("now") { press(); turn(60) }
-        assertTrue(now.isNotEmpty() && now.all { it == "volume" }, "$now")
+        assertTrue(now.isNotEmpty() && now.all { it == "volume 1" }, "$now")
         val seek = on("now-seek") { press(); press(); turn(60) }
-        assertTrue("seek" in seek && "volume" !in seek, "$seek")
+        assertTrue("seek" in seek && seek.none { it.startsWith("volume") }, "$seek")
         assertEquals(emptyList(), on("menu-turned") { turn(60) }, "The menu's turns reached the song")
     }
 

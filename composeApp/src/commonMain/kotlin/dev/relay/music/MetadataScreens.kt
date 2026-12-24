@@ -182,13 +182,7 @@ internal fun SongsDetails(
                             .padding(vertical = 8.dp),
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        BasicText(track.title, style = RelayType.Track, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        BasicText(
-                            matchState(finds[index], matches[index], choice),
-                            style = RelayType.Metadata,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        TwoLines(track.title, matchState(finds[index], matches[index], choice))
                     }
                     RelayIcon(RelayIcons.ChevronRight, null, tint = RelayColors.Muted, size = 18.dp)
                 }
@@ -354,15 +348,18 @@ private fun MatchRow(match: MetadataCandidate, onPick: () -> Unit) = Row(
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Column(Modifier.weight(1f)) {
-        BasicText(match.title, style = RelayType.Track, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        BasicText(
+        TwoLines(
+            match.title,
             listOfNotNull(match.artist, match.album, match.releaseDate?.take(4), match.durationMs?.let(::formatDuration)).joinToString(" · "),
-            style = RelayType.Metadata,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
     RelayIcon(RelayIcons.ChevronRight, null, tint = RelayColors.Muted, size = 18.dp)
+}
+
+@Composable
+private fun TwoLines(title: String, detail: String) {
+    BasicText(title, style = RelayType.Track, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    BasicText(detail, style = RelayType.Metadata, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable

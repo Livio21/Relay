@@ -4,7 +4,6 @@ import dev.relay.music.wallpaper.WallpaperAudioFrame
 import dev.relay.music.wallpaper.visualizerBands
 import dev.relay.music.wallpaper.visualizerWave
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin

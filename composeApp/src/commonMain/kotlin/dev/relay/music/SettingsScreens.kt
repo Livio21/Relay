@@ -73,7 +73,6 @@ import dev.relay.music.playback.ShuffleProfile
 import dev.relay.music.ui.RelayIcon
 import dev.relay.music.ui.RelayIconButton
 import dev.relay.music.ui.RelayIcons
-import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
 import dev.relay.music.playback.newShuffleProfile

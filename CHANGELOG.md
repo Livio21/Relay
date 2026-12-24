@@ -6,7 +6,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
-Tested with automated checks and rendered screens, and **not on a phone**.
+## [1.5.0] - 2026-12-24
+
+Tried on an Android phone in three preview builds. The changes made after the last preview, the finer wheel steps and the volume between the phone's own levels, were only tested with automated checks and rendered screens.
 
 ### Added
 
@@ -26,16 +28,18 @@ Tested with automated checks and rendered screens, and **not on a phone**.
 - **Rings on the Wheel layout** for volume and for the place in the song, each with a gap for its name. The ring that the wheel turns is the bright one.
 - **Details page.** What a song has now beside what was found, a tick for each detail, one button to apply and an undo. It works for one song, an album or a selection.
 
+- **Wheel steps** of 1%, 2% or 5%, under Settings → appearance when a layout with a wheel is chosen. The start is 1%.
+
 ### Changed
 
 - The cover on the Standard player is as wide as the screen, and the play button is bigger.
 - The section names move with the finger between pages.
 - **The Cassette layout looks like a cassette:** a shell with screws, a paper label, and reels that trade tape as the song plays.
-- The wheel moves in even steps with a tick each. Fast turns go further through the song, never through the volume.
+- The wheel moves in even steps with a tick each. Fast turns go further through the song, never through the volume. At 1% a step through the song is one second.
+- The volume on the Wheel, Cassette and Pocket layouts moves in whole percents. Relay fills in what lies between the phone's own levels.
 - Far less of the screen is worked out again while music plays and while pages slide.
 - The queue shows the order that will play. Turning shuffle off brings the original order back.
 - The library no longer shows the metadata notice and the recently played strip.
-
 - Sliding right goes back one page everywhere, with the page under the finger.
 - Names glide between their places as one text that changes size and weight on the way.
 - The background runs behind the status bar and the navigation bar.
@@ -49,7 +53,6 @@ Tested with automated checks and rendered screens, and **not on a phone**.
 - Winding speeds up and slows down like a tape, without a gap when it starts or ends.
 - The last song, its place, the queue, shuffle and repeat are there again when Relay is reopened, paused.
 - The background no longer jumps between pages, and the wide cover no longer shows on other pages.
-
 - With shuffle on, a newly started album or playlist plays shuffled.
 - Playlists show how many songs they hold before they are opened.
 - The metadata of any song can be edited, not only of songs that Relay flagged.

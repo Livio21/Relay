@@ -1,6 +1,5 @@
 package dev.relay.music
 
-import dev.relay.music.playback.VolumeLevel
 import dev.relay.music.playback.DeviceVolume
 import android.Manifest
 import android.content.Intent
@@ -280,8 +279,7 @@ class MainActivity : ComponentActivity() {
             save = { ArtworkCache.fetch(applicationContext, it) },
         )
     }
-    private var volume by mutableStateOf<VolumeLevel?>(null)
-    private val deviceVolume by lazy { DeviceVolume(applicationContext) { volume = it } }
+    private val deviceVolume by lazy { DeviceVolume.of(this) }
     private var artistPictures by mutableStateOf(emptyMap<String, ArtistPicture>())
     private val userLibraryDao by lazy { UserLibraryStore.database(this).userLibraryDao() }
     private val settingsStore by lazy { RoomSettingsStore(userLibraryDao) }
@@ -800,6 +798,7 @@ class MainActivity : ComponentActivity() {
                     delay(MINUTE_MS - value % MINUTE_MS)
                 }
             }
+            val volume by deviceVolume.percent.collectAsState()
             val sleep by LivePlayback.sleep.collectAsState()
             val sleepLeft = produceState(sleep.leftMs, sleep) {
                 while (sleep.endsAtMs != null) {
@@ -1049,12 +1048,12 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Android lets the visualizer start only while Relay is on screen.
         WallpaperAudio.onAppShown()
-        deviceVolume.start()
+        deviceVolume.onAppShown(true)
         refreshLibrary()
     }
 
     override fun onStop() {
-        deviceVolume.stop()
+        deviceVolume.onAppShown(false)
         super.onStop()
     }
 

@@ -371,36 +371,6 @@ private fun BoxScope.PlaylistOptionsMenu(
     }
 }
 
-/** Bottom overlay used anywhere a track can be added to a playlist. */
-@Composable
-internal fun BoxScope.PlaylistPickerOverlay(
-    /** What gets added: a track's title, or how many tracks. */
-    what: String,
-    playlists: List<Playlist>,
-    onPick: (Long) -> Unit,
-    onCreateAndAdd: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    CloseOnBack(onDismiss)
-    Column(
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .background(RelayColors.Panel)
-            .border(1.dp, RelayColors.Line)
-            .padding(12.dp),
-    ) {
-        BasicText("ADD TO PLAYLIST", style = RelayType.Utility.copy(color = RelayColors.Muted))
-        BasicText(
-            what,
-            style = RelayType.Track,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        PlaylistChoices(what, playlists, onPick, onCreateAndAdd, listHeight = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
-        TransportAction("CLOSE", "Close playlist picker", true, onDismiss, Modifier.fillMaxWidth().padding(top = 8.dp))
-    }
-}
-
 /** The playlists to add to, and a field for a new one. */
 @Composable
 internal fun PlaylistChoices(

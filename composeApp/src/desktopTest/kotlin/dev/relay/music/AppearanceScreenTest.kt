@@ -15,6 +15,7 @@ import dev.relay.music.settings.PlayerLayoutChoice
 import dev.relay.music.settings.OWN_PICTURE_PACK
 import dev.relay.music.settings.TintStrength
 import dev.relay.music.settings.VisualizerChoice
+import dev.relay.music.settings.WheelStep
 import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.applyAppearance
 import kotlin.test.Test
@@ -53,23 +54,26 @@ class AppearanceScreenTest : AppScreens() {
             assertEquals(before.expected(), appearance)
         }
         press(375f, 1141f) { copy(tintStrength = TintStrength.STRONG) }
+        // Only a layout with a wheel has steps to set.
+        press(200f, 1813f) { this }
         press(504f, 1557f) { copy(playerLayout = PlayerLayoutChoice.WHEEL) }
+        press(200f, 1813f) { copy(wheelStep = WheelStep.TWO) }
         press(120f, 1653f) { copy(playerLayout = PlayerLayoutChoice.CASSETTE) }
         press(147f, 1396f) { copy(accent = AccentChoice.COVER) }
-        press(315f, 1813f) { copy(landscape = LandscapeChoice.COVER_FLOW) }
-        press(447f, 2133f) { copy(lyricsSize = LyricsSize.LARGE) }
-        press(199f, 2293f) { copy(artistPicture = false) }
+        press(315f, 1973f) { copy(landscape = LandscapeChoice.COVER_FLOW) }
+        press(447f, 2293f) { copy(lyricsSize = LyricsSize.LARGE) }
+        press(199f, 2453f) { copy(artistPicture = false) }
         // Without a visualiser there is nothing to place.
-        press(480f, 2612f) { this }
-        press(230f, 2452f) { copy(visualizer = VisualizerChoice.FLOW) }
-        press(480f, 2612f) { copy(visualizerFills = true) }
-        press(62f, 2772f) { copy(titleVisualizer = true) }
-        press(258f, 2932f) { copy(reducedMotion = true) }
-        press(496f, 3092f) { copy(libraryView = LibraryDensity.LIST) }
+        press(480f, 2772f) { this }
+        press(230f, 2612f) { copy(visualizer = VisualizerChoice.FLOW) }
+        press(480f, 2772f) { copy(visualizerFills = true) }
+        press(62f, 2932f) { copy(titleVisualizer = true) }
+        press(258f, 3092f) { copy(reducedMotion = true) }
+        press(496f, 3252f) { copy(libraryView = LibraryDensity.LIST) }
         press(423f, 981f) { copy(background = BackgroundChoice.STILL) }
         // The strength does nothing over a still background, so it can't be pressed.
         press(50f, 1141f) { this }
-        press(740f, 1971f) { copy(textSizePercent = 125) }
+        press(740f, 2131f) { copy(textSizePercent = 125) }
         // Nothing in the preview can be pressed.
         press(400f, 620f) { this }
     }
@@ -78,7 +82,7 @@ class AppearanceScreenTest : AppScreens() {
     fun resetGoesBackToTheThemeAndKeepsThePicture() {
         val name = "0123456789abcdef01234567.jpg"
         val changed = Appearance(BackgroundChoice.STILL, name, TintStrength.LIGHT, AccentChoice.PINK, artistPicture = false, reducedMotion = true)
-        open(changed, "reset", height = TALL) { tap(184f, 3215f) }
+        open(changed, "reset", height = TALL) { tap(184f, 3375f) }
         assertEquals(Appearance(picture = name), appearance)
     }
 

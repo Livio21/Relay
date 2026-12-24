@@ -6,7 +6,6 @@ import dev.relay.music.model.Track
 import dev.relay.music.model.resolveEffectiveMetadata
 import dev.relay.music.playback.PlaybackState
 import dev.relay.music.playback.RepeatMode
-import dev.relay.music.playback.VolumeLevel
 import dev.relay.music.player.HoldPoint
 import dev.relay.music.player.PressPoint
 import dev.relay.music.player.TurnPoint
@@ -35,8 +34,8 @@ internal class PlayerFunctions(
     /** Opens the page for changing the queue. */
     val onEditQueue: () -> Unit = {},
     val onLoadLyrics: ((Track) -> Unit)? = null,
-    /** The device's media volume; null where Relay can't change it. */
-    private val volume: VolumeLevel? = null,
+    /** The media volume in percent; null where Relay can't change it. */
+    private val volume: Int? = null,
     private val onVolumeStep: (Int) -> Unit = {},
     /** Winds the song as long as an arrow is held, and stops with null. Without it, winding seeks in steps. */
     val onWind: ((HoldPoint?) -> Unit)? = null,
@@ -78,24 +77,21 @@ internal class PlayerFunctions(
         TurnPoint.POSITION -> true
     }
 
-    /** One step of a wheel or a strip: a phone with many fine levels moves several at once. */
-    private val volumeStep: Int get() = volume?.let { (it.max / VOLUME_STEPS).coerceAtLeast(1) } ?: 1
-
     /** How far the point is turned, from 0 to 1. */
     fun fraction(point: TurnPoint): Float = when (point) {
-        TurnPoint.VOLUME -> volume?.run { level.toFloat() / max } ?: 0f
+        TurnPoint.VOLUME -> (volume ?: 0) / 100f
         TurnPoint.POSITION -> playbackProgress(positionMs, playback.durationMs)
     }
 
     /** The value beside the point's name. */
     fun reading(point: TurnPoint): String = when (point) {
-        TurnPoint.VOLUME -> "${(fraction(point) * 100).roundToInt()}%"
+        TurnPoint.VOLUME -> "${volume ?: 0}%"
         TurnPoint.POSITION -> "${formatDuration(positionMs)} / ${formatDuration(playback.durationMs)}"
     }
 
     fun turnTo(point: TurnPoint, fraction: Float) {
         when (point) {
-            TurnPoint.VOLUME -> volume?.let { onVolumeStep((fraction * it.max).roundToInt() - it.level) }
+            TurnPoint.VOLUME -> volume?.let { onVolumeStep((fraction * 100).roundToInt() - it) }
             TurnPoint.POSITION -> if (playback.durationMs > 0) onSeekTo((playback.durationMs * fraction.coerceIn(0f, 1f)).toLong())
         }
     }
@@ -127,10 +123,10 @@ internal class PlayerFunctions(
             position = null
         }
 
-        /** [pace] lets a fast turn go further through a song. The volume never jumps that way. */
-        fun turn(point: TurnPoint, steps: Int, pace: Int = 1) = when (point) {
-            TurnPoint.VOLUME -> player().run { onVolumeStep(steps * volumeStep) }
-            TurnPoint.POSITION -> seekBy(steps * pace * SEEK_STEP_MS)
+        /** [by] is percents of the volume or seconds of the song. [pace] lets a fast turn go further, but only through a song. */
+        fun turn(point: TurnPoint, by: Int, pace: Int = 1) = when (point) {
+            TurnPoint.VOLUME -> player().onVolumeStep(by)
+            TurnPoint.POSITION -> seekBy(by * pace * 1_000L)
         }
 
         fun wind(point: HoldPoint) = seekBy(if (point == HoldPoint.WIND_BACK) -WIND_STEP_MS else WIND_STEP_MS)
@@ -175,8 +171,6 @@ internal class PlayerFunctions(
     }
 }
 
-private const val SEEK_STEP_MS = 4_000L
-private const val VOLUME_STEPS = 25
 private const val WIND_STEP_MS = 3_000L
 
 /** The functions that live in the player options, whatever the layout shows. */

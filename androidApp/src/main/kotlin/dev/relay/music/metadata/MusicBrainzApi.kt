@@ -340,7 +340,7 @@ internal fun rankMetadataCandidates(
     // Reissues of one album say the same thing, so they are not rivals.
     val songIsSure = top != null && sameVersion(target, top.candidate) && clearOf { it.songKey() == top.candidate.songKey() }
     val albumIsSure = songIsSure && clearOf {
-        it.songKey() == top!!.candidate.songKey() && normalizeMetadataText(it.album) == normalizeMetadataText(top.candidate.album)
+        it.songKey() == top.candidate.songKey() && normalizeMetadataText(it.album) == normalizeMetadataText(top.candidate.album)
     }
     return MetadataCandidateRanking(ranked, reviewRequired = ranked.isNotEmpty() && !albumIsSure, songIsSure = songIsSure)
 }

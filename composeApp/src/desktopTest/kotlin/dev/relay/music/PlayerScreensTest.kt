@@ -3,7 +3,6 @@ package dev.relay.music
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import dev.relay.music.model.Track
-import dev.relay.music.playback.VolumeLevel
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.LandscapeChoice
 import dev.relay.music.settings.PlayerLayoutChoice
@@ -28,7 +27,7 @@ abstract class AppScreens {
     internal val playing = RelayDestination(LIBRARY_VIEW, playerFrom = PlayerEntry.SMALL_PLAYER)
 
     internal fun state(theme: String? = null, tracks: List<Track> = coveredTracks(), appearance: Appearance = Appearance()) = sampleState(tracks).let {
-        it.copy(volume = VolumeLevel(6, 15), settings = it.settings.copy(activeThemePackId = theme, appearance = appearance))
+        it.copy(volume = 40, settings = it.settings.copy(activeThemePackId = theme, appearance = appearance))
     }
 
     private fun draw(name: String, state: RelayAppState, page: RelayDestination, width: Int, height: Int, interact: ImageComposeScene.() -> Unit = {}) {

@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,9 +46,7 @@ import coil3.compose.AsyncImage
 import dev.relay.music.extension.ThemeLibraryLayout
 import dev.relay.music.haptics.HapticAction
 import dev.relay.music.haptics.LocalRelayHaptics
-import dev.relay.music.model.Playlist
 import dev.relay.music.model.Track
-import dev.relay.music.model.TrackFlags
 import dev.relay.music.model.resolveEffectiveMetadata
 import dev.relay.music.playback.PlaybackState
 import dev.relay.music.settings.LibraryDensity

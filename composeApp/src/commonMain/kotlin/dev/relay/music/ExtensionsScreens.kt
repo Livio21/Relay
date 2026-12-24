@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -59,7 +58,6 @@ import dev.relay.music.extension.SourceSettingType
 import dev.relay.music.extension.detailCatalogEntry
 import dev.relay.music.extension.hostApiSupportLabel
 import dev.relay.music.extension.isCompatible
-import dev.relay.music.model.Playlist
 import dev.relay.music.model.Track
 import dev.relay.music.settings.RelaySettings
 import dev.relay.music.ui.RelayColors

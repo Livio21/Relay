@@ -26,6 +26,8 @@ internal class TapeWinder(
     private val tap: () -> SoundTap?,
     private val normalSpeed: () -> Float,
     private val setVolume: (Float) -> Unit,
+    /** How loud the player plays this song, so the tape is no louder. */
+    private val songVolume: () -> Float,
 ) {
     private enum class Stage { TAKE_OVER, WIND, SETTLE, MEET, BLEND }
 
@@ -73,7 +75,7 @@ internal class TapeWinder(
         fromUs = source.heardUs
         val length = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE / 4_000
         lastUs = fromUs + (length - fromMs - END_MS).coerceAtLeast(0) * 1_000
-        deck = Deck(source, fromUs, fromUs - fromMs * 1_000, lastUs, if (wasPlaying) normalSpeed() else 0f, player.audioSessionId)
+        deck = Deck(source, fromUs, fromUs - fromMs * 1_000, lastUs, if (wasPlaying) normalSpeed() else 0f, player.audioSessionId, songVolume())
             .also { it.hold(to); it.start() }
         report()
         enter(Stage.TAKE_OVER)
@@ -128,7 +130,7 @@ internal class TapeWinder(
                 }
                 Stage.BLEND -> {
                     mix(volume + BLEND_STEP)
-                    deck.level = 1f - volume
+                    deck.level = (1f - volume) * songVolume()
                     if (volume == 1f) return finish()
                 }
             }
@@ -173,13 +175,12 @@ internal class TapeWinder(
     }
 
     /** The tape on a speaker line of its own. */
-    private class Deck(private val source: SoundTap, fromUs: Long, firstUs: Long, lastUs: Long, restSpeed: Float, private val session: Int) {
+    private class Deck(private val source: SoundTap, fromUs: Long, firstUs: Long, lastUs: Long, restSpeed: Float, private val session: Int, @Volatile var level: Float) {
         private val rate = source.read { it.rate }.takeIf { it > 0 } ?: 22_050
         private val tape = source.read { TapeWind(it, fromUs, firstUs, lastUs, restSpeed) }
         @Volatile private var running = true
         @Volatile var sounding = false
             private set
-        @Volatile var level = 1f
 
         val placeUs: Long get() = source.read { tape.placeUs }
         val speed: Float get() = source.read { tape.speed }

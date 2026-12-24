@@ -18,7 +18,6 @@ import dev.relay.music.player.fit
 import dev.relay.music.player.problem
 import dev.relay.music.player.turnedDegrees
 import dev.relay.music.playback.PlaybackState
-import dev.relay.music.playback.VolumeLevel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -110,7 +109,7 @@ class PlayerLayoutTest {
             playback = PlaybackState(positionMs = 10_000, durationMs = 20_000),
             presses = emptyMap(),
             onSeekTo = seeks::add,
-            volume = VolumeLevel(5, 10),
+            volume = 50,
             onVolumeStep = steps::add,
         )
         val move = PlayerFunctions.Move { player }
@@ -118,10 +117,10 @@ class PlayerLayoutTest {
         move.turn(TurnPoint.POSITION, 1)
         move.turn(TurnPoint.POSITION, 2)
         move.wind(HoldPoint.WIND_BACK)
-        assertEquals(listOf(14_000L, 20_000L, 17_000L), seeks)
+        assertEquals(listOf(11_000L, 13_000L, 10_000L), seeks)
         move.turn(TurnPoint.VOLUME, -2)
         player.turnTo(TurnPoint.VOLUME, 0.8f)
-        assertEquals(listOf(-2, 3), steps)
+        assertEquals(listOf(-2, 30), steps)
         assertEquals("50%", player.reading(TurnPoint.VOLUME))
     }
 

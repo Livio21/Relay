@@ -344,6 +344,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 lyricsEditorOpen = false,
             ),
         )
+        val openShuffleSettings = { navigateTo(RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK)) }
         fun playerFor(page: RelayDestination): PlayerFunctions {
             val track = state.playback.currentTrack
             val lyrics = state.lyricsText.takeIf { track?.let(::trackKey) == state.lyricsTrackKey }
@@ -371,9 +372,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     onShuffleEnabledChange = actions.onShuffleEnabledChange,
                     onRepeatModeChange = actions.onRepeatModeChange,
                     onReshuffle = actions.onShuffleQueue,
-                    onOpenShuffleSettings = {
-                        navigateTo(RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK))
-                    },
+                    onOpenShuffleSettings = openShuffleSettings,
                     onEditLyrics = track?.let { { navigateTo(page.copy(lyricsEditorOpen = true)) } },
                     onFetchLyrics = actions.onFetchLyrics,
                     onImportLyricsFile = actions.onImportLyricsFile,
@@ -888,9 +887,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     onShuffleEnabledChange = actions.onShuffleEnabledChange,
                     onRepeatModeChange = actions.onRepeatModeChange,
                     onReshuffle = actions.onShuffleQueue,
-                    onOpenShuffleSettings = {
-                        navigateTo(RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK))
-                    },
+                    onOpenShuffleSettings = openShuffleSettings,
                     onClear = actions.onClearQueue,
                 )
                 page.playerFrom != null -> playerPage(page, if (landscape) topInset else openHeading)

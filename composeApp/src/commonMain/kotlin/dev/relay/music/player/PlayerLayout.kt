@@ -71,7 +71,10 @@ data class LayoutSide(val width: Int, val height: Int, val parts: List<PlacedPar
 }
 
 /** A playing layout is only data: it can move, resize and swap parts, never change what a function does. */
-data class PlayerLayout(val name: String, val portrait: LayoutSide, val landscape: LayoutSide)
+data class PlayerLayout(val name: String, val portrait: LayoutSide, val landscape: LayoutSide) {
+    val hasWheel: Boolean
+        get() = listOf(portrait, landscape).any { side -> side.parts.any { it.part == PlayerPart.WHEEL || it.part == PlayerPart.POCKET } }
+}
 
 const val CUSTOM_LAYOUT = "CUSTOM"
 private const val MAX_PARTS = 24

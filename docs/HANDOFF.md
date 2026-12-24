@@ -2,9 +2,23 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
-## Polish after the second try on a phone (2026-12-24, branch `design/branch-parts`)
+## 1.5.0 (2026-12-24)
 
-Seven points from the owner. **Not merged and not released.**
+The owner tried the third preview, approved it and asked for finer wheel steps and the release.
+The three sections below are what 1.5.0 holds.
+
+- **Wheel steps:** `WheelStep` in `Appearance.kt` holds the size and the angle: 1% every 6 degrees, 2% every 8, 5% every 12.
+  Through the song the same number is seconds. Ticks come at most every 45 ms.
+- **Fine volume:** a phone has few levels (often 16 or 30), so `FineVolume.kt` picks the level at or above the wanted percent
+  and the player plays a little softer. The volume keys or another app end that.
+- **Storage:** `wheelStep` is a field of the appearance JSON, so there is no new column. The database is version 36 with
+  the same Room identity as in 1.4.0, and a backup written by 1.4.0's code restores.
+
+**Not checked on a device:** the finer steps and ticks, and the volume between the phone's own levels.
+
+## Polish after the second try on a phone (2026-12-24)
+
+Seven points from the owner.
 
 - **Back landed on insights:** a gesture kept an old copy of the back function, which counted sections from where the app
   opened. The older tests opened the app on settings, so they missed it. `SwipeScreensTest` now goes there from now playing
@@ -17,18 +31,16 @@ Seven points from the owner. **Not merged and not released.**
   compile Relay's own code ahead. R8 stays off, since it was never tried on a phone.
 - **Cover:** it was faded out on purpose under Flow and "Whole screen". It stays now, and `EdgesTest` checks every layout.
 - **Winding:** `TapeWind.kt` eases the speed, `SoundMemory` supplies the sound, and the player is moved while it is silent.
-- **Wheel:** `TurnCounter.kt` counts even steps of 12 degrees and ignores the centre and the start point.
+- **Wheel:** `TurnCounter.kt` counts even steps and ignores the centre and the start point.
 - **Pocket:** `PocketMenu.kt` holds the menu's state and rows, `PocketPlayer.kt` draws it. It is a player layout like the others
   and lives on now playing only.
 - **Cassette:** `CassettePart.kt`. The still parts are drawn once, only the reels move.
 - Cassette and Pocket use shading and round corners inside their own drawing, because the owner asked for the materials.
   The rows on Pocket's small screen are under 48dp, since the wheel is what moves through them.
 
-**Not checked on a device:** smoothness, the sound of winding, the wheel's ticks, and heat from Flow.
+## Polish after the first try on a phone (2026-12-24)
 
-## Polish after the first try on a phone (2026-12-24, branch `design/branch-parts`)
-
-The owner tried the preview and sent fifteen points. **Not merged and not released.**
+The owner tried the preview and sent fifteen points.
 
 - **Back:** an edge swipe reached Relay both as a drag and as Android's back, so one swipe went back twice.
   `PageFlow` now owns both and one of them wins.
@@ -45,13 +57,9 @@ The owner tried the preview and sent fifteen points. **Not merged and not releas
   MusicBrainz. About one request in six was answered at the first try, the rest were 503 or dropped.
 - **Bars:** both system bars are transparent. Backgrounds and visualisers run behind them, nothing else does.
 
-**Not checked on a device:** smoothness, blur cost, heat from Flow, the sound of winding, vibration, the real system bars,
-and deleting with a real folder permission.
+## Queue under the player, hearts and playlists (2026-12-24)
 
-## Queue under the player, hearts and playlists (2026-12-24, branch `design/branch-parts`)
-
-The owner's design round from the `test` branch, rebuilt on 1.4.0 after three rounds of mockups.
-**Not merged and not released:** both wait for the owner's word after trying it. `test` itself is unchanged.
+The owner's design round from the `test` branch, rebuilt on 1.4.0 after three rounds of mockups. `test` itself is unchanged.
 
 - **Owner's choices:** the queue pushes the player up as on `test`; Edit opens 1.4.0's queue page;
   lyrics are 1.4.0's page; the cover is full width; the parallax between sections stays.
@@ -61,9 +69,6 @@ The owner's design round from the `test` branch, rebuilt on 1.4.0 after three ro
 - **Watch out:** don't build the back action in `RelayAppContent` with an elvis into a `when` that
   makes lambdas. The compiler then loses the place of everything below it, and every open page
   starts anew. `aSongsOptionsStayOpenWhileTheSongPlaysOn` guards this.
-
-**Not checked on a device:** smoothness of the blur and the dragging, Android's own back gesture
-beside the sideways swipes, vibration, and whether a change of shuffle is free of a gap in the sound.
 
 **1.4.0 release:** published 2026-12-24 as a pre-release from `58373ef`, `Relay-1.4.0.apk`.
 

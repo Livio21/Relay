@@ -1,7 +1,6 @@
 package dev.relay.music
 
 import dev.relay.music.settings.Appearance
-import dev.relay.music.playback.VolumeLevel
 import dev.relay.music.model.ArtistPicture
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -93,8 +92,8 @@ data class RelayAppState(
     val syncConflicts: List<SyncConflictNotice> = emptyList(),
     /** Pictures found so far, by artistPictureKey. */
     val artistPictures: Map<String, ArtistPicture> = emptyMap(),
-    /** The device's media volume; null where Relay can't change it. */
-    val volume: VolumeLevel? = null,
+    /** The media volume in percent; null where Relay can't change it. */
+    val volume: Int? = null,
     val lanSync: LanSyncUiState = LanSyncUiState(),
     val pairedDevices: List<PairedDeviceUi> = emptyList(),
     val playTogether: PlayTogetherUiState = PlayTogetherUiState(),

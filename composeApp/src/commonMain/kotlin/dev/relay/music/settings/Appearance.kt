@@ -20,6 +20,9 @@ enum class AccentChoice(val argb: Long? = null) {
 
 enum class PlayerLayoutChoice { THEME, STANDARD, WHEEL, CASSETTE, POCKET }
 
+/** How far one step of a wheel goes: percents of the volume, or seconds of the song. Larger steps are further apart. */
+enum class WheelStep(val size: Int, val degrees: Float) { ONE(1, 6f), TWO(2, 8f), FIVE(5, 12f) }
+
 enum class LandscapeChoice { PLAYER, COVER_FLOW }
 
 enum class LibraryDensity(val label: String) { THREE("3-UP"), TWO("2-UP"), LIST("LIST") }
@@ -38,6 +41,7 @@ data class Appearance(
     val tintStrength: TintStrength = TintStrength.SOFT,
     val accent: AccentChoice = AccentChoice.THEME,
     val playerLayout: PlayerLayoutChoice = PlayerLayoutChoice.THEME,
+    val wheelStep: WheelStep = WheelStep.ONE,
     val landscape: LandscapeChoice = LandscapeChoice.PLAYER,
     /** Null keeps the theme's text size. */
     val textSizePercent: Int? = null,

@@ -68,11 +68,11 @@ import androidx.compose.ui.unit.dp
 import dev.relay.music.haptics.HapticAction
 import dev.relay.music.player.PressPoint
 import dev.relay.music.player.TurnPoint
-import dev.relay.music.player.WHEEL_STEP_DEGREES
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIcon
 import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayMarqueeText
+import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.rememberRelayReduceMotion
 import kotlin.math.abs
@@ -326,6 +326,7 @@ private fun PocketWheel(player: PlayerFunctions, menu: PocketMenu, shown: Int, t
     val point by rememberUpdatedState(turning)
     var angle by remember { mutableFloatStateOf(0f) }
     var winding by remember { mutableStateOf(false) }
+    val step = RelayPresentation.wheelStep
     val onSong by remember(menu) { derivedStateOf { menu.spot.page == PocketPage.NOW } }
     val sought = animateFloatAsState(if (onSong && turning == TurnPoint.POSITION) 1f else 0f, tween(180), label = "seeks")
     BoxWithConstraints(
@@ -338,10 +339,10 @@ private fun PocketWheel(player: PlayerFunctions, menu: PocketMenu, shown: Int, t
                 onBegin = move::begin,
                 onTurned = { angle = it },
                 // A menu wants wider steps than the volume, or the finger runs past the line it wants.
-                stepDegrees = if (onSong) WHEEL_STEP_DEGREES else MENU_STEP_DEGREES,
+                stepDegrees = if (onSong) step.degrees else MENU_STEP_DEGREES,
                 onSteps = { steps, pace ->
                     if (menu.spot.page == PocketPage.NOW) {
-                        move.turn(point, steps, pace)
+                        move.turn(point, steps * step.size, pace)
                         true
                     } else {
                         val count = pocketRows(menu.spot, newest).size

@@ -12,7 +12,3 @@ enum class SleepTimer(val label: String, val durationMs: Long?) {
     MINUTES_30("30 MINUTES", 30 * 60_000L),
     MINUTES_60("60 MINUTES", 60 * 60_000L),
 }
-
-/** The next choice when the player's single SLEEP action is tapped repeatedly. */
-val SleepTimer.nextSleepTimer: SleepTimer
-    get() = SleepTimer.values()[(ordinal + 1) % SleepTimer.values().size]

@@ -167,7 +167,7 @@ without touching what a button does.
   falls back to Standard and never refuses the theme.
 - The listener's pick under appearance wins over the theme's.
 - The cover stays in sight under every visualiser.
-- A wheel moves in even steps with a tick for each step that changed something. On `Wheel` the bright ring is the one it turns.
+- A wheel moves in even steps with a tick for each step that changed something. `WheelStep` sets the size: 1%, 2% or 5%, or as many seconds. On `Wheel` the bright ring is the one it turns.
 - `Pocket` has a menu of its own on its small screen. Menu goes back one page, holding it goes to the first page, and "exit"
   always leaves for `Standard`.
 

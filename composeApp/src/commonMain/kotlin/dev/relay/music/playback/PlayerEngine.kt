@@ -41,9 +41,6 @@ data class PlaybackState(
         get() = queue.getOrNull(currentIndex)
 }
 
-/** The device's own media volume, in its own steps. */
-data class VolumeLevel(val level: Int, val max: Int)
-
 interface PlayerEngine {
     val state: StateFlow<PlaybackState>
 

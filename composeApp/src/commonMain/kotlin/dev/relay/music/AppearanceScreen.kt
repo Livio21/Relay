@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import dev.relay.music.model.Track
 import dev.relay.music.player.PressPoint
 import dev.relay.music.playback.PlaybackState
-import dev.relay.music.playback.VolumeLevel
 import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
@@ -71,6 +70,7 @@ import dev.relay.music.settings.PlayerLayoutChoice
 import dev.relay.music.settings.TEXT_SIZE_PERCENT
 import dev.relay.music.settings.TintStrength
 import dev.relay.music.settings.VisualizerChoice
+import dev.relay.music.settings.WheelStep
 import dev.relay.music.wallpaper.SampleAudioFrame
 import dev.relay.music.ui.RelayBackdrop
 import dev.relay.music.ui.RelayChrome
@@ -162,6 +162,12 @@ private fun AppearanceChoices(
     Setting("player layout") {
         PlayerLayoutChoice.entries.forEach {
             Choice(it.label, appearance.playerLayout == it) { change(PreviewOf.PLAYER, appearance.copy(playerLayout = it)) }
+        }
+    }
+    val wheel = RelayPresentation.layout.hasWheel
+    Setting("wheel steps", enabled = wheel) {
+        WheelStep.entries.forEach {
+            Choice("${it.size}%", appearance.wheelStep == it, wheel) { change(PreviewOf.PLAYER, appearance.copy(wheelStep = it)) }
         }
     }
     Setting("landscape opens on") {
@@ -387,7 +393,7 @@ private fun previewPlayer(playback: PlaybackState, artistPicture: String?, appea
     held = HeldOptions(visualizer = appearance.visualizer, visualizerFills = appearance.visualizerFills),
     presses = PressPoint.entries.associateWith { {} },
     onSeekTo = {},
-    volume = VolumeLevel(9, 15),
+    volume = 60,
 )
 
 private val BackgroundChoice.label

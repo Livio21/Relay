@@ -14,7 +14,6 @@ import androidx.compose.ui.input.pointer.PointerType
 import dev.relay.music.model.Track
 import dev.relay.music.settings.Appearance
 import dev.relay.music.ui.applyAppearance
-import dev.relay.music.playback.VolumeLevel
 import dev.relay.music.settings.PlayerLayoutChoice
 import kotlin.math.sin
 import kotlin.math.cos
@@ -79,7 +78,7 @@ class FrameCostTest {
         val look = Appearance(playerLayout = PlayerLayoutChoice.POCKET)
         applyAppearance(look)
         val position = mutableLongStateOf(30_000)
-        val state = sampleState(library()).let { it.copy(settings = it.settings.copy(appearance = look), volume = VolumeLevel(6, 15)) }.copy(livePositionMs = { position.longValue })
+        val state = sampleState(library()).let { it.copy(settings = it.settings.copy(appearance = look), volume = 40) }.copy(livePositionMs = { position.longValue })
         screenshot("cost/pocket.png", content = { RelayAppContent(state, sampleActions(), initialDestination = RelayDestination(NOW_PLAYING_VIEW)) }, interact = {
             fun check(move: String, cost: Cost, atMost: Int) {
                 println("COST pocket $move $cost")

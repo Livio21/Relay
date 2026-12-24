@@ -1,6 +1,7 @@
 package dev.relay.music.ui
 
 import dev.relay.music.settings.PlayerLayoutChoice
+import dev.relay.music.settings.WheelStep
 import dev.relay.music.player.PlayerLayout
 import dev.relay.music.player.PocketLayout
 import dev.relay.music.player.CassetteLayout
@@ -110,6 +111,7 @@ object RelayPresentation {
     var playerLayout by mutableStateOf(ThemePlayerLayout.STANDARD); internal set
     /** The playing screen's layout from the theme, and the listener's own pick over it. */
     var themeLayout by mutableStateOf(StandardLayout); internal set
+    var wheelStep by mutableStateOf(WheelStep.ONE); internal set
     var layoutChoice by mutableStateOf(PlayerLayoutChoice.THEME); internal set
     var transportLayout by mutableStateOf(ThemeTransportLayout.CENTERED_ICONS); internal set
     var showIndexRail by mutableStateOf(true); internal set
@@ -370,6 +372,7 @@ fun applyAppearance(appearance: Appearance) {
     RelayPresentation.backgroundChoice = appearance.background
     RelayPresentation.tintStrength = appearance.tintStrength
     RelayPresentation.layoutChoice = appearance.playerLayout
+    RelayPresentation.wheelStep = appearance.wheelStep
     RelayPresentation.lyricsSize = appearance.lyricsSize.sp
     RelayPresentation.pictureName = appearance.picture
     RelayPresentation.accentChoice = appearance.accent

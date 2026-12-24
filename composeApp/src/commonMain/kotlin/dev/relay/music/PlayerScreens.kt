@@ -40,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -59,17 +58,13 @@ import dev.relay.music.model.Track
 import dev.relay.music.model.adjustLrcOffset
 import dev.relay.music.model.currentLrcOffset
 import dev.relay.music.model.formatLrcTimestamp
-import dev.relay.music.model.nextSleepTimer
 import dev.relay.music.model.parseLrc
 import dev.relay.music.model.prepareLrcForSave
 import dev.relay.music.model.stampLrcLine
-import dev.relay.music.playback.PlaybackState
 import dev.relay.music.player.PlayerPart
 import dev.relay.music.player.PressPoint
-import dev.relay.music.settings.VisualizerChoice
 import dev.relay.music.ui.RelayBackdrop
 import dev.relay.music.ui.RelayColors
-import dev.relay.music.ui.RelayIconButton
 import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayPresentation

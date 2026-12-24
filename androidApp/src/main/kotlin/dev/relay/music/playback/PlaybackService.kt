@@ -79,10 +79,12 @@ class PlaybackService : MediaSessionService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var fadeInStartedAtMs: Long? = null
     private var transitionFadePending = false
-    /** Fade and ReplayGain both drive one player volume, so they are composed rather than set. */
+    /** Fade, ReplayGain and the fine part of the volume all drive one player volume, so they are composed rather than set. */
     private var fadeVolume = 1f
     private var windVolume = 1f
+    private var songVolume = 1f
     private var sleepVolume = 1f
+    private val deviceVolume by lazy { DeviceVolume.of(this) }
     private var winder: TapeWinder? = null
     private var preloaderFadeVolume = 0f
     private var trackGainDb: Float? = null
@@ -120,8 +122,10 @@ class PlaybackService : MediaSessionService() {
             tap = { LivePlayback.tap },
             normalSpeed = { audioSettings.playbackSpeed },
             setVolume = { windVolume = it; applyVolume() },
+            songVolume = { songVolume },
         )
         mainScope.launch { LivePlayback.wind.collect { winder?.wind(it) } }
+        mainScope.launch { deviceVolume.trim.collect { applyVolume() } }
         mainScope.launch { LivePlayback.sleep.collectLatest(::runSleepTimer) }
         // A new wallpaper on screen starts capture; Relay coming to the front retries a refused one.
         mainScope.launch {
@@ -329,9 +333,11 @@ class PlaybackService : MediaSessionService() {
         val highestBoostDb = audioSettings.equalizerBandLevels.maxOrNull()?.coerceAtLeast(0)?.div(100f) ?: 0f
         // ponytail: output headroom limits EQ boosts; add a real PCM limiter only if clipping is observed.
         val equalizerHeadroom = if (audioSettings.equalizerEnabled) 10.0.pow(-highestBoostDb / 20.0).toFloat() else 1f
-        player?.volume = (fadeVolume * windVolume * sleepVolume * gain * equalizerHeadroom).coerceIn(0f, 1f)
+        val shared = sleepVolume * deviceVolume.trim.value * equalizerHeadroom
+        songVolume = (gain * shared).coerceIn(0f, 1f)
+        player?.volume = (fadeVolume * windVolume * songVolume).coerceIn(0f, 1f)
         val preloaderGain = if (audioSettings.loudnessNormalization) preloaderGainDb?.let(::replayGainVolume) ?: 1f else 1f
-        crossfadePreloader?.volume = (preloaderFadeVolume * sleepVolume * preloaderGain * equalizerHeadroom).coerceIn(0f, 1f)
+        crossfadePreloader?.volume = (preloaderFadeVolume * preloaderGain * shared).coerceIn(0f, 1f)
     }
 
     private fun Metadata.replayGainTrackGainDb(): Float? {

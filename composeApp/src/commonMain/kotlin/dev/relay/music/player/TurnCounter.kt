@@ -9,7 +9,7 @@ import kotlin.math.atan2
  * Counts even steps while a finger goes round a wheel. Places are given from the wheel's centre.
  * Near the centre a small move is a large angle, so nothing is counted closer than [quiet].
  */
-class TurnCounter(private val stepDegrees: Float = WHEEL_STEP_DEGREES) {
+class TurnCounter(private val stepDegrees: Float) {
     private var quiet = 0f
     private var before: Offset? = null
     private var beforeMs = 0L
@@ -56,8 +56,6 @@ class TurnCounter(private val stepDegrees: Float = WHEEL_STEP_DEGREES) {
         return steps
     }
 }
-
-const val WHEEL_STEP_DEGREES = 12f
 
 /** How far a finger went round a centre, clockwise, between two points given from that centre. */
 fun turnedDegrees(from: Offset, to: Offset): Float {
