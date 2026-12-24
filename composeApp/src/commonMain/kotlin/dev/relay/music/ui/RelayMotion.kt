@@ -6,6 +6,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.MotionDurationScale
+import kotlin.math.abs
 
 /** Parallax factors, as a fraction of the layer's own width, for one page of horizontal travel. */
 internal object RelayParallax {
@@ -19,6 +20,9 @@ internal object RelayParallax {
  * It is read lazily inside graphicsLayer, so scrolling never recomposes the page.
  */
 internal val LocalPlayerParallax = compositionLocalOf<() -> Float> { { 0f } }
+
+/** How many pages the background has been passed by, so every place that draws it draws it alike. */
+internal val LocalAmbientParallax = compositionLocalOf<() -> Float> { { 0f } }
 
 /**
  * True when the platform's animator scale is zero ("Remove animations"). Parallax is decoration:
@@ -36,3 +40,10 @@ internal fun rememberRelayReduceMotion(): Boolean {
 /** The signed fraction away from rest for [page], continuous across the snap midpoint. */
 internal fun pagerParallaxOffset(pagerState: PagerState, page: Int): Float =
     (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+
+/** A value of the sections [pagerState] is between, blended by how far it has been turned. */
+internal fun PagerState.blend(value: (Int) -> Float): Float {
+    val part = currentPageOffsetFraction
+    val here = value(currentPage)
+    return if (part == 0f) here else here + (value(currentPage + if (part > 0f) 1 else -1) - here) * abs(part)
+}

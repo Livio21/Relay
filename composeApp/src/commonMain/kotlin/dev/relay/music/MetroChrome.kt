@@ -52,7 +52,6 @@ import dev.relay.music.ui.RelayBackdrop
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIcon
 import dev.relay.music.ui.RelayIcons
-import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.TintPlace
@@ -149,7 +148,7 @@ internal fun SectionTitleBand(
                     overflow = TextOverflow.Clip,
                     modifier = Modifier
                         .weight(1f)
-                        .then(if (page == current && titleMoves(section)) Modifier.movingTitle(title, style.fontSize, main = true) else Modifier),
+                        .then(if (page == current && titleMoves(section)) Modifier.movingTitle(title, style.copy(color = RelayColors.Paper), main = true) else Modifier),
                 )
                 RelayIcon(
                     icon = RelayIcons.ChevronDown,
@@ -177,17 +176,12 @@ private fun fitWidth(text: String, style: TextStyle, width: Dp): TextStyle {
 /** A name in a list that grows into the title of the page it opens. */
 @Composable
 internal fun MovingName(text: String, style: TextStyle, modifier: Modifier = Modifier) =
-    RelayMarqueeText(text, style, modifier.movingTitle(text, style.fontSize))
+    MovingText(text, style, modifier)
 
 /** The title of a pushed page. It grows out of the name that was tapped to open the page. */
 @Composable
 internal fun PageTitle(text: String, modifier: Modifier = Modifier) {
-    val title = text.asThemedTitle()
-    RelayMarqueeText(
-        text = title,
-        style = RelayType.HeroTitle,
-        modifier = modifier.fillMaxWidth().padding(bottom = 12.dp).movingTitle(title, RelayType.HeroTitle.fontSize, main = true),
-    )
+    MovingText(text.asThemedTitle(), RelayType.HeroTitle, modifier.fillMaxWidth().padding(bottom = 12.dp), main = true)
 }
 
 /** Full-screen, dark section chooser that comes down with [pull] and can be pushed back up. */

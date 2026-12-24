@@ -83,4 +83,37 @@ class QueueEditsTest {
     }
 
     private data class QueueOf(val id: String, val index: Int)
+
+    @Test
+    fun deletedSongsLeaveTheQueueAndTheNextOneTakesOver() {
+        val keys = setOf("a", "c").mapTo(mutableSetOf()) { trackKey(track(it)) }
+
+        assertEquals(QueueEdit(listOf(track("b"), track("d")), 0), removeAllFromQueue(queue, 1, keys))
+        assertEquals(QueueEdit(listOf(track("b"), track("d")), 1), removeAllFromQueue(queue, 2, keys))
+        assertEquals(QueueEdit(emptyList(), -1), removeAllFromQueue(queue, 2, queue.mapTo(mutableSetOf(), ::trackKey)))
+        assertNull(removeAllFromQueue(queue, 1, setOf("other")))
+    }
+
+    @Test
+    fun newDetailsNeverChangeWhereASongPlaysFrom() {
+        val edited = track("b").copy(title = "New name", playbackUri = "elsewhere")
+
+        assertEquals(track("b").copy(title = "New name"), queue.withDetailsFrom(listOf(edited))[1])
+        assertEquals(queue[0], queue.withDetailsFrom(listOf(edited))[0])
+    }
+
+    @Test
+    fun theLastSongComesBackWhereItWasLeft() {
+        assertEquals(SavedPlace(queue, 2, 42_000), savedPlace(listOf("a", "b", "c", "d"), 2, 42_000, ::track))
+        assertNull(savedPlace(listOf("a"), 0, 5_000) { null })
+    }
+
+    @Test
+    fun theNextSongTakesThePlaceOfALastOneThatIsGone() {
+        assertEquals(
+            SavedPlace(listOf(track("b"), track("d")), 1, 0),
+            savedPlace(listOf("a", "b", "c", "d"), 2, 42_000) { id -> track(id).takeIf { id !in setOf("a", "c") } },
+        )
+        assertEquals(1, savedPlace(listOf("a", "b", "c"), 2, 9) { id -> track(id).takeIf { id != "c" } }!!.currentIndex)
+    }
 }

@@ -2,6 +2,7 @@ package dev.relay.music
 
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.Orientation
@@ -31,12 +32,18 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.AlignmentLine
@@ -45,6 +52,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -56,20 +64,26 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.util.lerp
+import dev.relay.music.ui.MARQUEE_FADE
+import dev.relay.music.ui.MarqueeScroll
 import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayType
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.min
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /** A full page change. Shorter distances, such as finishing a swipe, take less. */
 private const val PAGE_CHANGE_MS = 520f
 private const val SHORTEST_CHANGE_MS = 180
 private const val FADE_MS = 220
+/** Stiffness of the strip once a finger lets go: it rests about a third of a second later. */
+private const val LET_GO = 260f
 /** A swipe past this part of the width finishes the page change. */
 private const val SWIPE_DONE = 0.2f
 private val FLING = 700.dp
@@ -80,7 +94,8 @@ private val CROPPED_LEFT = 40.dp
 /** Baseline of the cropped title, measured from the top edge of the screen. */
 private val CROPPED_BASELINE = 103.dp
 private const val CROPPED_OPACITY = 0.62f
-private const val LONGEST_TITLE = 28
+private const val LONGEST_TITLE = 60
+private const val WEIGHT_STEPS = 12f
 
 /** Height of the back area on a pushed page, measured from the top edge of the screen. */
 internal val BACK_AREA = 130.dp
@@ -104,7 +119,7 @@ internal data class CoverSpot(
 )
 
 /** A name on a page. */
-internal data class TitleSpot(val text: String, val anchor: Anchor, val sizePx: Float, val main: Boolean)
+internal data class TitleSpot(val text: String, val anchor: Anchor, val style: TextStyle, val main: Boolean, val scroll: MarqueeScroll?)
 
 /** The covers and names of one page, or of the small player, in that surface's own coordinates. */
 @Stable
@@ -112,6 +127,9 @@ internal class FlowSurface(internal val flow: PageFlow) {
     internal var root: LayoutCoordinates? = null
     internal val covers = mutableStateMapOf<Any, CoverSpot>()
     internal val titles = mutableStateMapOf<Any, TitleSpot>()
+
+    /** True while the page is in view and nothing slides, so its long names may scroll by. */
+    val resting: Boolean get() = !flow.moving && flow.isInView(this)
 
     internal fun mainTitle() = titles.entries.firstOrNull { it.value.main }
 
@@ -152,8 +170,14 @@ internal class PageFlow(start: Int, private val scope: CoroutineScope) {
 
     private val surfaces = mutableStateMapOf<String, FlowSurface>()
     internal val smallPlayer = FlowSurface(this)
+    /** True from a swipe back being let go until the strip rests: Android may report that same swipe again. */
+    var swipedBack by mutableStateOf(false)
+        private set
+    /** How fast the finger let go, in pages a second, so the strip carries on at the finger's speed. */
+    private var speed = 0f
     internal var shown: List<RelayDestination> by mutableStateOf(emptyList())
     internal var viewport = Size.Zero
+    internal val width: Float get() = viewport.width.coerceAtLeast(1f)
     private val origins = mutableMapOf<Int, Offset>()
     internal var lastPress = Offset.Unspecified
     private var job: Job? = null
@@ -162,6 +186,8 @@ internal class PageFlow(start: Int, private val scope: CoroutineScope) {
         surfaces.getOrPut(page.flowKey(index)) { FlowSurface(this) }
 
     private fun surfaceAt(index: Int) = shown.getOrNull(index)?.let { surfaces[it.flowKey(index)] }
+
+    internal fun isInView(surface: FlowSurface) = surface === smallPlayer || surfaceAt(floor(position).toInt()) === surface
 
     /** Moves the strip after the page stack changed from [before] to [after]. */
     fun follow(before: List<RelayDestination>, after: List<RelayDestination>, still: Boolean) {
@@ -184,9 +210,17 @@ internal class PageFlow(start: Int, private val scope: CoroutineScope) {
 
     /** Runs to page [index] from wherever the strip is now. */
     fun settle(index: Int) {
+        val pushed = speed
         stop()
         moving = true
         job = scope.launch {
+            if (pushed != 0f) {
+                val ends = minOf(position, index.toFloat())..maxOf(position, index.toFloat())
+                animate(position, index.toFloat(), pushed, spring(stiffness = LET_GO, visibilityThreshold = 0.001f)) { value, _ ->
+                    position = value.coerceIn(ends)
+                }
+                return@launch finish(index)
+            }
             val time = (PAGE_CHANGE_MS * abs(index - position)).toInt().coerceIn(SHORTEST_CHANGE_MS, PAGE_CHANGE_MS.toInt())
             animate(position, index.toFloat(), animationSpec = tween(time, easing = PageEasing)) { value, _ -> position = value }
             finish(index)
@@ -196,6 +230,7 @@ internal class PageFlow(start: Int, private val scope: CoroutineScope) {
     private fun stop() {
         job?.cancel()
         appeared = 1f
+        speed = 0f
     }
 
     /** Changes to page [index] where it stands, with a short fade in place of the slide. */
@@ -208,6 +243,7 @@ internal class PageFlow(start: Int, private val scope: CoroutineScope) {
     private fun finish(index: Int) {
         position = index.toFloat()
         moving = false
+        swipedBack = false
         beyond.forEachIndexed { offset, page ->
             surfaces.remove(page.flowKey(index + 1 + offset))
             onGone(index + 1 + offset, page)
@@ -224,6 +260,21 @@ internal class PageFlow(start: Int, private val scope: CoroutineScope) {
     fun grab() {
         stop()
         moving = true
+        swipedBack = false
+    }
+
+    /** Lets go of the strip at [pages] a second; [back] when that swipe goes to the page below. */
+    fun letGo(pages: Float, back: Boolean = false) {
+        speed = pages
+        swipedBack = back
+    }
+
+    /** Follows Android's own back gesture, which has pulled the page on [top] by [part] of its width. */
+    fun pullBack(part: Float, top: Int) {
+        if (swipedBack || top <= 0) return
+        stop()
+        moving = true
+        position = top - part.coerceIn(0f, 1f)
     }
 
     /** Follows the finger between the page below [top] and [ahead], if there is one. */
@@ -332,16 +383,45 @@ internal fun RelayDestination.flowKey(index: Int): String =
 
 internal val LocalFlowSurface = compositionLocalOf<FlowSurface?> { null }
 
-/** Shows [pages] side by side and lets a sideways swipe go back, or on to [ahead]. */
+/**
+ * The one sideways swipe under every opened page: right goes back a page with the page under the
+ * finger, left goes on to [ahead] when the swipe starts on the cover.
+ */
+@Composable
+internal fun Modifier.pageSwipe(
+    flow: PageFlow,
+    top: Int,
+    ahead: RelayDestination?,
+    enabled: Boolean,
+    onBack: () -> Unit,
+    onAhead: () -> Unit,
+): Modifier {
+    val fling = with(LocalDensity.current) { FLING.toPx() }
+    var onCover by remember { mutableStateOf(false) }
+    return draggable(
+        state = rememberDraggableState { flow.dragBy(it / flow.width, top, ahead.takeIf { onCover }) },
+        orientation = Orientation.Horizontal,
+        enabled = enabled && top > 0,
+        onDragStarted = {
+            onCover = flow.pressedCover(top)
+            flow.grab()
+        },
+        onDragStopped = { speed ->
+            val moved = flow.position - top
+            val back = moved < 0f && (speed > fling || (moved < -SWIPE_DONE && speed > -fling))
+            val on = moved > 0f && (speed < -fling || (moved > SWIPE_DONE && speed < fling))
+            flow.letGo(-speed / flow.width, back)
+            if (back) onBack() else if (on) onAhead() else flow.settle(top)
+        },
+    )
+}
+
+/** Shows [pages] side by side, where [flow] has moved them to. */
 @Composable
 internal fun PageStrip(
     flow: PageFlow,
     pages: List<RelayDestination>,
-    ahead: RelayDestination?,
-    swipeEnabled: Boolean,
     states: SaveableStateHolder,
-    onBack: () -> Unit,
-    onAhead: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable (Int, RelayDestination) -> Unit,
 ) {
@@ -349,39 +429,18 @@ internal fun PageStrip(
     val all = pages + flow.beyond
     flow.shown = all
     flow.onGone = { index, page -> states.removeState(page.flowKey(index)) }
-    val fling = with(LocalDensity.current) { FLING.toPx() }
     // The page below stays ready, so a swipe back has something to show from its first frame.
     val first by remember(top) { derivedStateOf { min(floor(flow.position).toInt(), top - 1).coerceAtLeast(0) } }
-    var width by remember { mutableFloatStateOf(1f) }
-    var onCover by remember { mutableStateOf(false) }
     Box(
         modifier
             .fillMaxSize()
             .clipToBounds()
             .onGloballyPositioned {
-                width = it.size.width.toFloat().coerceAtLeast(1f)
                 flow.viewport = Size(it.size.width.toFloat(), it.size.height.toFloat())
             }
             .pointerInput(flow) {
                 awaitEachGesture { flow.lastPress = awaitFirstDown(false, PointerEventPass.Initial).position }
-            }
-            .draggable(
-                state = rememberDraggableState { flow.dragBy(it / width, top, ahead.takeIf { onCover }) },
-                orientation = Orientation.Horizontal,
-                enabled = swipeEnabled && top > 0,
-                onDragStarted = {
-                    onCover = flow.pressedCover(top)
-                    flow.grab()
-                },
-                onDragStopped = { speed ->
-                    val moved = flow.position - top
-                    when {
-                        moved < 0f && (moved < -SWIPE_DONE || speed > fling) -> onBack()
-                        moved > 0f && (moved > SWIPE_DONE || speed < -fling) -> onAhead()
-                        else -> flow.settle(top)
-                    }
-                },
-            ),
+            },
     ) {
         for (index in first..all.lastIndex) {
             val page = all[index]
@@ -416,72 +475,131 @@ internal fun PageStrip(
 /** The moving cover and the names, drawn above the pages. */
 @Composable
 internal fun PageFlowOverlay(flow: PageFlow, croppedTitles: Boolean) {
-    val measurer = rememberTextMeasurer(cacheSize = 6)
+    val measurer = rememberTextMeasurer(cacheSize = 32)
     val density = LocalDensity.current
-    val style = RelayType.HeroTitle.copy(
+    val cropped = RelayType.HeroTitle.copy(
         fontSize = with(density) { CROPPED_TITLE.toSp() },
         lineHeight = TextUnit.Unspecified,
         letterSpacing = (-0.015).em,
         fontWeight = FontWeight.Light,
+        color = RelayColors.Paper,
     )
     Canvas(Modifier.fillMaxSize()) {
         val left = floor(flow.position).toInt()
         val part = flow.position - left
         flow.cover?.let { drawTravelling(it, part) }
-        val croppedAt = Offset(CROPPED_LEFT.toPx(), CROPPED_BASELINE.toPx())
-        val fullSize = CROPPED_TITLE.toPx()
-        fun name(text: String, at: Offset, size: Float, opacity: Float) =
-            drawName(measurer, style, text, at, size / fullSize, opacity)
-        flow.title?.let {
-            name(
-                it.to.text.take(LONGEST_TITLE),
-                Offset(
-                    lerp(it.fromPlace.left, it.toPlace.left, part),
-                    lerp(it.fromPlace.top + it.from.anchor.baseline, it.toPlace.top + it.to.anchor.baseline, part),
-                ),
-                lerp(it.from.sizePx, it.to.sizePx, part),
-                1f,
-            )
-        }
+        fun croppedLook(text: String, shift: Float, opacity: Float) =
+            NameLook(text, cropped, CROPPED_LEFT.toPx() + shift, CROPPED_BASELINE.toPx(), size.width, 0f, opacity)
+        flow.title?.let { drawName(measurer, it.from.look(it.fromPlace), it.to.look(it.toPlace), part) }
         if (!croppedTitles) {
             if (part > 0f) flow.croppedTitle(left)?.second?.let { spot ->
                 val rest = flow.placeOf(left, spot) ?: return@let
-                name(spot.text.take(LONGEST_TITLE), Offset(rest.left - part * size.width, rest.top + spot.anchor.baseline), spot.sizePx, 1f - part)
+                drawName(measurer, spot.look(rest), spot.look(rest.translate(-size.width, 0f)).copy(opacity = 0f), part)
             }
             return@Canvas
         }
         // The page you came from: whole at the top edge, or leaving as another page opens over it.
         flow.croppedTitle(left - 1)?.let { (text, _) ->
-            name(text, croppedAt.copy(x = croppedAt.x - part * size.width * 2), fullSize, CROPPED_OPACITY * max(0f, 1f - part * 1.8f))
+            val look = croppedLook(text, -part * size.width * 2, CROPPED_OPACITY * max(0f, 1f - part * 1.8f))
+            drawName(measurer, look, look, 0f)
         }
         // The page being left: its own title grows into the cropped one.
         if (part > 0f) flow.croppedTitle(left)?.let { (text, spot) ->
-            val rest = spot?.let { flow.placeOf(left, it) }
-            if (spot != null && rest != null) {
-                name(
-                    text,
-                    Offset(lerp(rest.left, croppedAt.x, part), lerp(rest.top + spot.anchor.baseline, croppedAt.y, part)),
-                    lerp(spot.sizePx, fullSize, part),
-                    lerp(1f, CROPPED_OPACITY, part),
-                )
-            } else {
-                name(text, croppedAt.copy(x = croppedAt.x + (1f - part) * size.width * 0.4f), fullSize, CROPPED_OPACITY * part)
-            }
+            val end = croppedLook(text, 0f, CROPPED_OPACITY)
+            val start = spot?.let { flow.placeOf(left, it) }?.let(spot::look) ?: croppedLook(text, size.width * 0.4f, 0f)
+            drawName(measurer, start, end, part)
         }
     }
 }
 
-private fun DrawScope.drawName(measurer: TextMeasurer, style: TextStyle, text: String, at: Offset, scale: Float, opacity: Float) {
-    if (text.isEmpty() || opacity <= 0f) return
-    val laidOut = measurer.measure(text, style, softWrap = false, maxLines = 1, constraints = Constraints())
-    withTransform({
-        translate(at.x, at.y)
-        scale(scale, scale, Offset.Zero)
+/** One end of a name's way: exactly how it looks where it rests. [fade] is 1 where its end fades out. */
+private data class NameLook(
+    val text: String,
+    val style: TextStyle,
+    val x: Float,
+    val baseline: Float,
+    val right: Float,
+    val fade: Float,
+    val opacity: Float,
+    val scrolled: Float = 0f,
+)
+
+private fun TitleSpot.look(place: Rect) = NameLook(
+    text = text,
+    style = style,
+    x = place.left,
+    baseline = place.top + anchor.baseline,
+    right = place.right,
+    fade = if (scroll?.overflows == true) 1f else 0f,
+    opacity = 1f,
+    scrolled = scroll?.offset ?: 0f,
+)
+
+/**
+ * Draws a name [part] of the way between two resting places. At either end it is the resting text
+ * itself, to the pixel, and in between its size, width, colour and weight all change with the way,
+ * so there is nothing left to switch when the real text takes over.
+ */
+private fun DrawScope.drawName(measurer: TextMeasurer, from: NameLook, to: NameLook, part: Float) {
+    val opacity = lerp(from.opacity, to.opacity, part).coerceIn(0f, 1f)
+    if (opacity <= 0f || (from.text.isEmpty() && to.text.isEmpty())) return
+    fun measure(look: NameLook) = measurer.measure(look.text, look.style, softWrap = false, maxLines = 1, constraints = Constraints())
+    val start = measure(from)
+    val end = measure(to)
+    val whole = if (from.text == to.text) measure(to.copy(style = between(from.style, to.style, part))) else null
+    val height = lerp(from.style.fontSize.toPx(), to.style.fontSize.toPx(), part)
+    val width = lerp(start.getLineRight(0), end.getLineRight(0), part)
+    val scrolled = lerp(from.scrolled, to.scrolled, part)
+    val x = lerp(from.x, to.x, part)
+    val baseline = lerp(from.baseline, to.baseline, part)
+    val right = lerp(from.right, to.right, part)
+    val fade = lerp(from.fade, to.fade, part)
+    val color = androidx.compose.ui.graphics.lerp(from.style.color.takeOrElse { RelayColors.Paper }, to.style.color.takeOrElse { RelayColors.Paper }, part)
+    fun one(laidOut: TextLayoutResult, size: Float, share: Float, blend: BlendMode) = withTransform({
+        translate(x - scrolled, baseline)
+        scale(width / laidOut.getLineRight(0).coerceAtLeast(1f), height / size, Offset.Zero)
         translate(0f, -laidOut.firstBaseline)
-    }) {
-        // Opacity goes through the colour: a layer this large would be cut at the text's own box.
-        drawText(laidOut, color = RelayColors.Paper.copy(alpha = opacity.coerceIn(0f, 1f)))
+    }) { drawText(laidOut, color = color.copy(alpha = color.alpha * share), blendMode = blend) }
+    // A text that has scrolled is cut at its box; one at its start keeps the room its first letter leans into.
+    clipRect(left = if (scrolled > 0f) x else x - height, top = 0f, right = right.coerceAtLeast(x), bottom = size.height) {
+        if (whole != null && fade == 0f) {
+            one(whole, to.style.fontSize.toPx(), opacity, BlendMode.SrcOver)
+            return@clipRect
+        }
+        val box = Rect(x - height, baseline - height * 1.4f, right.coerceAtLeast(x), baseline + height * 0.6f)
+        drawContext.canvas.withSaveLayer(box, Paint().apply { alpha = opacity }) {
+            if (whole != null) one(whole, to.style.fontSize.toPx(), 1f, BlendMode.SrcOver) else {
+                // Added up, two names together are always one whole text and never dip in between.
+                one(start, from.style.fontSize.toPx(), 1f - part, BlendMode.Plus)
+                one(end, to.style.fontSize.toPx(), part, BlendMode.Plus)
+            }
+            if (fade > 0f) drawRect(
+                Brush.horizontalGradient(MARQUEE_FADE to Color.Black, 1f to Color.Black.copy(alpha = 1f - fade), startX = x, endX = right),
+                topLeft = box.topLeft,
+                size = box.size,
+                blendMode = BlendMode.DstIn,
+            )
+        }
     }
+}
+
+/**
+ * The style [part] of the way, at the size of [to]: its weight really thickens or thins, in steps too
+ * small to see, instead of one weight showing through the other.
+ */
+private fun DrawScope.between(from: TextStyle, to: TextStyle, part: Float): TextStyle {
+    fun TextStyle.spacing() = when {
+        letterSpacing.isEm -> letterSpacing.value
+        letterSpacing.isSp -> letterSpacing.toPx() / fontSize.toPx()
+        else -> 0f
+    }
+    fun TextStyle.weight() = (fontWeight ?: FontWeight.Normal).weight
+    val step = (part * WEIGHT_STEPS).roundToInt() / WEIGHT_STEPS
+    val weight = lerp(from.weight().toFloat(), to.weight().toFloat(), step) / FONT_WEIGHT_STEP
+    return to.copy(
+        fontWeight = FontWeight(weight.roundToInt() * FONT_WEIGHT_STEP),
+        letterSpacing = lerp(from.spacing(), to.spacing(), step).em,
+    )
 }
 
 private fun DrawScope.drawTravelling(travel: Travel<CoverSpot>, part: Float) {
@@ -520,13 +638,26 @@ internal fun Modifier.movingCover(
         .onGloballyPositioned { anchor.item = it }
 }
 
-/** Marks a name that can travel between pages. [main] is the page's own title. */
+/** One line that can travel between pages, long ones scrolling by. [main] is the page's own title. */
 @Composable
-internal fun Modifier.movingTitle(text: String, size: TextUnit, main: Boolean = false): Modifier {
+internal fun MovingText(text: String, style: TextStyle, modifier: Modifier = Modifier, main: Boolean = false) {
+    val scroll = remember(text) { MarqueeScroll() }
+    RelayMarqueeText(
+        text = text,
+        style = style,
+        modifier = modifier.movingTitle(text, style, main, scroll),
+        scroll = scroll,
+        held = LocalFlowSurface.current?.resting == false,
+    )
+}
+
+/** Marks a name drawn in [style] that can travel between pages. [main] is the page's own title. */
+@Composable
+internal fun Modifier.movingTitle(text: String, style: TextStyle, main: Boolean = false, scroll: MarqueeScroll? = null): Modifier {
     val surface = LocalFlowSurface.current ?: return this
     val key = remember(text) { Any() }
     val anchor = remember { Anchor() }
-    Register(surface.titles, key, TitleSpot(text, anchor, with(LocalDensity.current) { size.toPx() }, main))
+    Register(surface.titles, key, TitleSpot(text, anchor, style, main, scroll))
     return this
         .graphicsLayer { alpha = if (surface.flow.coversTitle(surface, key)) 0f else 1f }
         .onGloballyPositioned { anchor.item = it }

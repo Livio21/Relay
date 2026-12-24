@@ -127,7 +127,11 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
                 clearMediaItems()
                 stop()
             }
-            mutableState.value = PlaybackState(shuffleEnabled = mutableState.value.shuffleEnabled)
+            mutableState.value = PlaybackState(
+                shuffleEnabled = mutableState.value.shuffleEnabled,
+                repeatMode = mutableState.value.repeatMode,
+            )
+            rememberQueue()
             return
         }
         if (startIndex !in tracks.indices) {
@@ -147,7 +151,9 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
             positionMs = requestedPositionMs,
             durationMs = requestedQueue[requestedIndex].durationMs ?: 0,
             shuffleEnabled = mutableState.value.shuffleEnabled,
+            repeatMode = mutableState.value.repeatMode,
         )
+        rememberQueue()
         controller?.let(::applyQueue)
     }
 
@@ -184,19 +190,20 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
 
     override fun setRepeatMode(mode: RepeatMode) {
         mutableState.update { it.copy(repeatMode = mode) }
-        controller?.setRepeatMode(
-            when (mode) {
-                RepeatMode.OFF -> Player.REPEAT_MODE_OFF
-                RepeatMode.ONE -> Player.REPEAT_MODE_ONE
-                RepeatMode.ALL -> Player.REPEAT_MODE_ALL
-            },
-        )
+        controller?.repeatMode = mode.forPlayer()
+    }
+
+    private fun RepeatMode.forPlayer() = when (this) {
+        RepeatMode.OFF -> Player.REPEAT_MODE_OFF
+        RepeatMode.ONE -> Player.REPEAT_MODE_ONE
+        RepeatMode.ALL -> Player.REPEAT_MODE_ALL
     }
 
     override fun setShuffleEnabled(enabled: Boolean) {
         // Relay orders the queue itself (MainActivity.setShuffleEnabled). ExoPlayer's own shuffle
         // would mix that order a second time, so only the flag changes here.
         mutableState.update { it.copy(shuffleEnabled = enabled) }
+        rememberQueue()
     }
 
     override fun setPlaybackSpeed(speed: Float) {
@@ -223,24 +230,34 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
         }
     }
 
+    /** Shows newer song details. Only the texts and covers change, so what is playing goes on untouched. */
     fun refreshMetadata(libraryTracks: List<Track>) {
-        val replacements = libraryTracks.associateBy { "${it.sourceId}\u0000${it.id}" }
-        val refreshedQueue = requestedQueue.map { track -> replacements["${track.sourceId}\u0000${track.id}"] ?: track }
-        if (refreshedQueue == requestedQueue) return
-        requestedQueue = refreshedQueue
-        mutableState.update { it.copy(queue = refreshedQueue) }
-        controller?.let { connectedController ->
-            val position = connectedController.currentPosition.coerceAtLeast(0)
-            val index = connectedController.currentMediaItemIndex.coerceIn(0, refreshedQueue.lastIndex)
-            connectedController.setMediaItems(refreshedQueue.map(::mediaItem), index, position)
-            if (connectedController.isPlaying) connectedController.play() else connectedController.pause()
+        val before = requestedQueue
+        val refreshed = before.withDetailsFrom(libraryTracks)
+        if (refreshed == before) return
+        requestedQueue = refreshed
+        rememberQueue()
+        mutableState.update { it.copy(queue = refreshed) }
+        val connected = controller?.takeIf { it.mediaItemCount == refreshed.size } ?: return
+        val changed = refreshed.indices.filter { refreshed[it] != before[it] }
+        if (changed.size <= SINGLE_UPDATES) {
+            changed.forEach { connected.replaceMediaItem(it, mediaItem(refreshed[it])) }
+            return
         }
+        val items = refreshed.map(::mediaItem)
+        val playing = connected.currentMediaItemIndex
+        connected.replaceMediaItems(playing + 1, items.size, items.drop(playing + 1))
+        connected.replaceMediaItems(0, playing, items.take(playing))
+        if (playing in changed) connected.replaceMediaItem(playing, items[playing])
     }
 
     /** Rebuilds this engine's queue from the media session that outlived the activity. */
     private fun adoptSessionQueue(controller: MediaController) {
         if (requestedQueue.isNotEmpty() || controller.mediaItemCount == 0) return
-        val adopted = (0 until controller.mediaItemCount).mapNotNull { index ->
+        val known = lastQueue.takeIf { queue ->
+            queue.size == controller.mediaItemCount && queue.indices.all { controller.getMediaItemAt(it).mediaId == queue[it].mediaId() }
+        }
+        val adopted = known ?: (0 until controller.mediaItemCount).mapNotNull { index ->
             controller.getMediaItemAt(index).asTrack()
         }
         if (adopted.size != controller.mediaItemCount) return
@@ -250,13 +267,23 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
         mutableState.value = PlaybackState(
             queue = adopted,
             currentIndex = requestedIndex,
-            isPlaying = controller.isPlaying,
+            isPlaying = controller.isPlayingOrAboutTo(),
             positionMs = requestedPositionMs,
             durationMs = adopted[requestedIndex].durationMs ?: 0,
+            shuffleEnabled = mutableState.value.shuffleEnabled || known != null && lastShuffle,
         )
+        rememberQueue()
+    }
+
+    /** Kept with the process: the session gives back its songs without the addresses they play from. */
+    private fun rememberQueue() {
+        lastQueue = requestedQueue
+        lastShuffle = mutableState.value.shuffleEnabled
     }
 
     private fun applyQueue(controller: MediaController) {
+        // Chosen before the service was there, such as the mode Relay was left in.
+        controller.repeatMode = mutableState.value.repeatMode.forPlayer()
         if (reorderAroundCurrent(controller)) return
         controller.setMediaItems(requestedQueue.map(::mediaItem), requestedIndex, requestedPositionMs)
         controller.prepare()
@@ -289,7 +316,7 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
             ?: 0
         mutableState.value = previous.copy(
             currentIndex = currentIndex,
-            isPlaying = player.isPlaying,
+            isPlaying = player.isPlayingOrAboutTo(),
             positionMs = player.currentPosition.coerceAtLeast(0),
             durationMs = duration,
             bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0),
@@ -304,6 +331,12 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
         mainHandler.removeCallbacks(positionTicker)
         if (player.isPlaying) mainHandler.postDelayed(positionTicker, POSITION_REFRESH_MS)
     }
+
+    /** Loading the next part of a song is still playing it; only then do the button and an edit keep it going. */
+    private fun Player.isPlayingOrAboutTo() = isPlaying ||
+        playWhenReady && playbackState == Player.STATE_BUFFERING && playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+
+    private fun Track.mediaId() = "$sourceId:$id"
 
     private fun mediaItem(track: Track): MediaItem {
         val metadata = MediaMetadata.Builder()
@@ -325,7 +358,7 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
             }
             .build()
         return MediaItem.Builder()
-            .setMediaId("${track.sourceId}:${track.id}")
+            .setMediaId(track.mediaId())
             .setUri(track.playbackUri)
             .setMediaMetadata(metadata)
             .build()
@@ -357,6 +390,10 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
     )
 
     private companion object {
+        /** The queue of this process, for a screen that is opened again while the music plays on. */
+        var lastQueue = emptyList<Track>()
+        var lastShuffle = false
+        const val SINGLE_UPDATES = 20
         const val SAME_PLACE_MS = 1_500L
         const val POSITION_REFRESH_MS = 500L
         const val EXTRA_SOURCE_ID = "relay.sourceId"

@@ -206,6 +206,8 @@ data class RelayAppActions(
     val onRemoveAlbumChart: (String) -> Unit = {},
     val onExportAlbumChart: (AlbumChartSpec) -> Unit = {},
     val onBackActionChanged: ((() -> Unit)?) -> Unit,
+    /** What follows the system's back gesture: a share of the page's width, or null when it is let go undone. */
+    val onBackPullChanged: (((Float?) -> Unit)?) -> Unit = {},
     val onDebugScrobble: (() -> Unit)? = null,
     val onAddTrustedRepository: (RepositoryDescriptor) -> Unit = {},
     val onImportRepository: (String) -> Unit = {},

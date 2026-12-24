@@ -30,7 +30,11 @@ import java.util.Collections
 import java.util.UUID
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import dev.relay.music.ui.RelayColors
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.runtime.LaunchedEffect
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.ImageBitmap
 import com.journeyapps.barcodescanner.ScanContract
@@ -51,7 +55,6 @@ import dev.relay.music.library.FavoriteTrackEntity
 import dev.relay.music.library.ListeningHistoryEntity
 import dev.relay.music.library.QueueEntryEntity
 import dev.relay.music.library.asHistoryEntry
-import dev.relay.music.library.QueueSnapshot
 import dev.relay.music.library.UserLibraryStore
 import dev.relay.music.library.RoomSettingsStore
 import dev.relay.music.library.RelayBackupArchive
@@ -182,6 +185,12 @@ import dev.relay.music.update.ComponentIdentity
 import dev.relay.music.update.InstalledComponent
 import dev.relay.music.update.findComponentUpdates
 import dev.relay.music.playback.AndroidPlayerEngine
+import kotlin.math.abs
+import dev.relay.music.playback.RepeatMode
+import dev.relay.music.playback.removeAllFromQueue
+import dev.relay.music.playback.savedPlace
+import androidx.core.content.edit
+import androidx.documentfile.provider.DocumentFile
 import dev.relay.music.playback.SleepTimerController
 import dev.relay.music.playback.QueueEdit
 import dev.relay.music.playback.appendToQueue
@@ -311,11 +320,13 @@ class MainActivity : ComponentActivity() {
     private var metadataFillProgress by mutableStateOf<String?>(null)
     private var metadataFillJob: Job? = null
     private var queueRestored = false
+    private val savedModes by lazy { getSharedPreferences("relay_playback_modes", MODE_PRIVATE) }
     private var lastHistoryTrackKey: String? = null
     private var lastQueue: List<Track>? = null
     private var lastQueueIndex = -1
     private var lastQueueWriteElapsedMs = 0L
     private var appBackAction: (() -> Unit)? = null
+    private var appBackPull: ((Float?) -> Unit)? = null
     private val extensionInstallStatusAction = "$ACTION_EXTENSION_INSTALL_STATUS.${UUID.randomUUID()}"
     private val backupRestore by lazy {
         BackupRestoreCoordinator(
@@ -735,13 +746,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Leaves both system bars clear, so the app's own background runs from edge to edge behind them. */
+    private fun colourSystemBars(lightIcons: Boolean) {
+        val clear = android.graphics.Color.TRANSPARENT
+        // Only Android versions that cannot draw dark icons show the shade.
+        val style = if (lightIcons) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, android.graphics.Color.argb(120, 0, 0, 0))
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         dev.relay.music.ui.RelayPresentation.assetResolver = { packId, token -> themeAssets.resolve(packId, token) }
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.rgb(5, 5, 5)),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.rgb(5, 5, 5)),
-        )
+        colourSystemBars(lightIcons = true)
         AutomaticBackupFailureStore.consume(this)?.let { message ->
             messenger.info(message, longLength = true)
         }
@@ -775,7 +792,24 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            BackHandler { appBackAction?.invoke() ?: confirmExit() }
+            // The background is always chosen so that text reads on it, and so do icons as light or dark as the text.
+            val lightIcons = RelayColors.Paper.luminance() > 0.5f
+            LaunchedEffect(lightIcons) { colourSystemBars(lightIcons) }
+            PredictiveBackHandler { gesture ->
+                val width = window.decorView.width.coerceAtLeast(1)
+                try {
+                    var start = Float.NaN
+                    gesture.collect { event ->
+                        val travelled = if (event.swipeEdge == BackEventCompat.EDGE_LEFT) event.touchX else width - event.touchX
+                        if (start.isNaN()) start = travelled
+                        appBackPull?.invoke((travelled - start) / width)
+                    }
+                } catch (cancelled: CancellationException) {
+                    appBackPull?.invoke(null)
+                    throw cancelled
+                }
+                appBackAction?.invoke() ?: confirmExit()
+            }
             CompositionLocalProvider(LocalRelayHaptics provides haptics) {
             RelayApp(
                 state = RelayAppState(
@@ -895,6 +929,7 @@ class MainActivity : ComponentActivity() {
                     onRemoveAlbumChart = ::removeAlbumChart,
                     onExportAlbumChart = ::exportAlbumChart,
                     onBackActionChanged = { appBackAction = it },
+                    onBackPullChanged = { appBackPull = it },
                     onDebugScrobble = if (
                         BuildConfig.DEBUG && lastFmAccount.connectionState == LastFmConnectionState.CONNECTED && playbackState.currentTrack != null
                     ) ::debugScrobble else null,
@@ -1078,7 +1113,8 @@ class MainActivity : ComponentActivity() {
                     ).track
                 }
                 libraryState = LibraryUiState.Ready
-                restoreQueueIfAvailable()
+                playerEngine.refreshMetadata(tracks)
+                forgetMissingSongs()
                 withContext(Dispatchers.IO) {
                     RelayArtwork.deleteUnused(
                         RelayArtwork.directory(this@MainActivity),
@@ -1123,6 +1159,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             AutomaticBackupScheduler.update(this@MainActivity, settingsStore.settings.value.backupSchedule)
+            // Before the library is read, so the song that was playing is there as soon as the app is.
+            restoreQueueIfAvailable()
             refreshAllRepositories(announceUpdates = true)
             refreshLibrary()
             settingsStore.settings.collect { settings ->
@@ -1208,6 +1246,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // The queue that was left is still to be read; an empty player at launch must not wipe it.
+        if (!queueRestored && state.queue.isEmpty()) return
+        savedModes.edit { putString(SAVED_REPEAT, state.repeatMode.name).putBoolean(SAVED_SHUFFLE, state.shuffleEnabled) }
         val now = SystemClock.elapsedRealtime()
         val queueChanged = state.queue !== lastQueue || state.currentIndex != lastQueueIndex
         if (queueChanged || !state.isPlaying || now - lastQueueWriteElapsedMs >= QUEUE_SAVE_INTERVAL_MS) {
@@ -1220,38 +1261,48 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Takes songs out of the queue whose files are gone from the phone. The one that is playing can stay to its end. */
+    private fun forgetMissingSongs() {
+        val state = playerEngine.state.value
+        val there = tracks.mapTo(mutableSetOf()) { it.key() }
+        val gone = state.queue.filter { it.sourceId == localMusicSource.id && it.key() !in there }.mapTo(mutableSetOf()) { it.key() }
+        if (state.isPlaying) state.currentTrack?.let { gone -= it.key() }
+        val edit = removeAllFromQueue(state.queue, state.currentIndex, gone) ?: return
+        applyQueueEdit(edit, state.isPlaying, state.positionMs, keepPosition = state.currentTrack?.key() !in gone)
+    }
+
     private suspend fun restoreQueueIfAvailable() {
-        if (queueRestored || !relaySettings.resumeQueue) return
-        queueRestored = true
-        val snapshot = withContext(Dispatchers.IO) {
-            val entries = userLibraryDao.queueEntries()
-            val state = userLibraryDao.queueState()
-            state?.let { QueueSnapshot(entries, it.currentIndex, it.positionMs) }
-        } ?: return
-        val availableTracks = tracks.associateBy { track -> track.key() }
-        val restoredTracks = mutableListOf<Track>()
-        var restoredIndex = 0
-        snapshot.entries.forEachIndexed { index, entry ->
-            val track = availableTracks["${entry.sourceId}\u0000${entry.trackId}"] ?: entry.asRestoredTrack()
-            if (track != null) {
-                if (index <= snapshot.currentIndex) restoredIndex = restoredTracks.size
-                restoredTracks += track
+        if (queueRestored) return
+        if (relaySettings.resumeQueue) {
+            val place = withContext(Dispatchers.IO) {
+                val state = userLibraryDao.queueState() ?: return@withContext null
+                val entries = userLibraryDao.queueEntries()
+                val downloads = userLibraryDao.offlineDownloadList().associate { "${it.sourceId}\u0000${it.trackId}" to it.documentUri }
+                // Music that played on after the app was closed is only known to the playback service.
+                val heard = userLibraryDao.nowPlayingSnapshot()
+                val heardAt = entries.indices.filter { "${entries[it].sourceId}:${entries[it].trackId}" == heard?.trackKey }.minByOrNull { abs(it - state.currentIndex) }
+                val index = heardAt ?: state.currentIndex
+                val position = if (heardAt != null && (heard!!.positionMs > 0 || heardAt != state.currentIndex)) heard.positionMs else state.positionMs
+                // Only the songs from the current one on are looked up now; the library check that follows finds the others.
+                var found = false
+                savedPlace(entries.withIndex().toList(), index, position) { (at, entry) ->
+                    entry.asRestoredTrack(downloads, check = at >= index && !found)?.also { if (at >= index) found = true }
+                }
+            }
+            if (playerEngine.state.value.queue.isEmpty()) {
+                playerEngine.setRepeatMode(RepeatMode.entries.firstOrNull { it.name == savedModes.getString(SAVED_REPEAT, null) } ?: RepeatMode.OFF)
+                playerEngine.setShuffleEnabled(savedModes.getBoolean(SAVED_SHUFFLE, false))
+                place?.let { playerEngine.restoreQueueIfIdle(it.queue, it.currentIndex, it.positionMs) }
             }
         }
-        if (restoredTracks.isNotEmpty()) {
-            playerEngine.restoreQueueIfIdle(
-                tracks = restoredTracks,
-                startIndex = restoredIndex.coerceIn(0, restoredTracks.lastIndex),
-                positionMs = snapshot.positionMs,
-            )
-        }
+        queueRestored = true
     }
 
     /**
-     * Rebuilds a queued track that is not in the local library from its stored snapshot. Remote
-     * tracks get a placeholder the playback service resolves; anything unplayable is dropped.
+     * Rebuilds a queued track from its stored snapshot. A file plays from its own address while it is
+     * still there, a remote track gets a placeholder the playback service resolves, the rest is dropped.
      */
-    private fun QueueEntryEntity.asRestoredTrack(): Track? {
+    private fun QueueEntryEntity.asRestoredTrack(downloads: Map<String, String>, check: Boolean): Track? {
         val track = Track(
             id = trackId,
             sourceId = sourceId,
@@ -1265,7 +1316,10 @@ class MainActivity : ComponentActivity() {
             artworkUri = artworkUri,
             artworkHue = artworkHue,
         )
-        val uri = offlineDownloadUris[track.key()] ?: track.extensionStreamPlaceholder() ?: return null
+        val file = downloads[track.key()] ?: trackId.takeIf { sourceId == localMusicSource.id }
+        val uri = file?.takeIf { !check || DocumentFile.fromSingleUri(this@MainActivity, it.toUri())?.exists() == true }
+            ?: track.extensionStreamPlaceholder()
+            ?: return null
         return track.copy(playbackUri = uri)
     }
 
@@ -2593,7 +2647,6 @@ class MainActivity : ComponentActivity() {
             val saved = metadataRepair.saveOverride(track, override)
             tracks = tracks.map { if (it.key() == track.key()) saved.updatedTrack else it }
             metadataIgnoredTrackKeys = metadataIgnoredTrackKeys - track.key()
-            playerEngine.refreshMetadata(tracks)
             refreshLibrary()
             saved.artworkError?.let { error ->
                 messenger.info("Metadata saved, but cover art failed: ${error.message ?: "try again"}", longLength = true)
@@ -2763,6 +2816,8 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val ACTION_EXTENSION_INSTALL_STATUS = "dev.relay.music.EXTENSION_INSTALL_STATUS"
+        const val SAVED_REPEAT = "repeat"
+        const val SAVED_SHUFFLE = "shuffle"
         const val QUEUE_SAVE_INTERVAL_MS = 15_000L
         const val MAX_SEED_IMAGE_BYTES = 32 * 1024 * 1024
         }

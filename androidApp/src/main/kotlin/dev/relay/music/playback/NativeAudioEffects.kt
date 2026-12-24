@@ -9,9 +9,16 @@ internal class NativeAudioEffects(private val audioSessionId: Int) {
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
 
+    private var applied: RelaySettings? = null
+
+    /** Touches an effect only when one of its own settings changed: every touch can be heard on some phones. */
     fun apply(settings: RelaySettings) {
-        applyEqualizer(settings)
-        applyBassBoost(settings)
+        val before = applied
+        applied = settings
+        if (before == null || before.equalizerEnabled != settings.equalizerEnabled || before.equalizerBandLevels != settings.equalizerBandLevels) {
+            applyEqualizer(settings)
+        }
+        if (before == null || before.bassBoostStrength != settings.bassBoostStrength) applyBassBoost(settings)
     }
 
     fun release() {

@@ -160,8 +160,7 @@ private fun Part(
             emptyLabel = "NO ARTWORK",
         )
         PlayerPart.TITLE -> {
-            val title = player.title.asThemedTitle()
-            PartText(title, RelayType.HeroTitle, textSize, moves, Modifier.movingTitle(title, textSize, main = true))
+            PartText(player.title.asThemedTitle(), RelayType.HeroTitle, textSize, moves, main = true)
         }
         PlayerPart.ARTIST -> PartText(player.artist, RelayType.HeroArtist, textSize, moves)
         PlayerPart.ALBUM -> PartText(player.album, RelayType.Kicker, textSize, moves)
@@ -194,12 +193,10 @@ private fun Part(
 }
 
 @Composable
-private fun PartText(text: String, style: TextStyle, size: TextUnit, modifier: Modifier = Modifier, textModifier: Modifier = Modifier) {
-    RelayMarqueeText(
-        text = text,
-        style = style.copy(fontSize = size, lineHeight = TextUnit.Unspecified),
-        modifier = modifier.fillMaxSize().wrapContentHeight(unbounded = true).then(textModifier),
-    )
+private fun PartText(text: String, style: TextStyle, size: TextUnit, modifier: Modifier = Modifier, main: Boolean = false) {
+    val shown = style.copy(fontSize = size, lineHeight = TextUnit.Unspecified)
+    val place = modifier.fillMaxSize().wrapContentHeight(unbounded = true)
+    if (main) MovingText(text, shown, place, main = true) else RelayMarqueeText(text, shown, place)
 }
 
 /** Remembers one [PlayerFunctions.Move] that always uses the newest functions. */

@@ -1,7 +1,5 @@
 package dev.relay.music
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -67,7 +65,10 @@ import dev.relay.music.ui.RelayTheme
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.TintPlace
 import dev.relay.music.ui.blurIsDrawn
+import dev.relay.music.ui.blend
 import dev.relay.music.ui.pagerParallaxOffset
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.clipToBounds
 import dev.relay.music.ui.rememberRelayReduceMotion
 import dev.relay.music.wallpaper.WallpaperEditorScreen
 import dev.relay.music.wallpaper.WallpaperMoment
@@ -82,6 +83,10 @@ sealed interface LibraryUiState {
     data object StorageRequired : LibraryUiState
     data class Error(val message: String) : LibraryUiState
 }
+
+/** Step between the weights a travelling title passes through; each one loads only when it is first drawn. */
+internal const val FONT_WEIGHT_STEP = 25
+private val FONT_WEIGHTS = (100..900 step FONT_WEIGHT_STEP).toList()
 
 /** Relay in the space it is given. The one place that decides between the upright and the sideways arrangement. */
 @Composable
@@ -99,18 +104,8 @@ internal fun RelayAppContent(
 
 @Composable
 private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDestination: RelayDestination) {
-    val thin = Font(Res.font.inter_variable, FontWeight.Thin, variationSettings = FontVariation.Settings(FontVariation.weight(100)))
-    val extraLight = Font(Res.font.inter_variable, FontWeight.ExtraLight, variationSettings = FontVariation.Settings(FontVariation.weight(200)))
-    val light = Font(Res.font.inter_variable, FontWeight.Light, variationSettings = FontVariation.Settings(FontVariation.weight(300)))
-    val normal = Font(Res.font.inter_variable, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400)))
-    val medium = Font(Res.font.inter_variable, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500)))
-    val semiBold = Font(Res.font.inter_variable, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600)))
-    val bold = Font(Res.font.inter_variable, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700)))
-    val extraBold = Font(Res.font.inter_variable, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800)))
-    val black = Font(Res.font.inter_variable, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900)))
-    val inter = remember(thin, extraLight, light, normal, medium, semiBold, bold, extraBold, black) {
-        FontFamily(thin, extraLight, light, normal, medium, semiBold, bold, extraBold, black)
-    }
+    val weights = FONT_WEIGHTS.map { Font(Res.font.inter_variable, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) }
+    val inter = remember(weights) { FontFamily(weights) }
     SideEffect { if (RelayFonts.sans !== inter) RelayFonts.sans = inter }
     var navigation by remember {
         mutableStateOf(
@@ -165,6 +160,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     val flow = remember { PageFlow(depth, navigationScope) }
     val pageStates = rememberSaveableStateHolder()
     remember(landscape) { flow.jumpTo(depth) }
+    var ambientHeld by remember { mutableFloatStateOf(0f) }
     fun movePagerTo(view: Int, animated: Boolean) {
         val delta = pagerPageDelta(currentView, view)
         if (delta != 0) {
@@ -172,7 +168,11 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
             navigationScope.launch {
                 try {
                     val page = pagerState.currentPage + delta
-                    if (animated) pagerState.animateScrollToPage(page) else pagerState.scrollToPage(page)
+                    if (animated) pagerState.animateScrollToPage(page) else {
+                        pagerState.scrollToPage(page)
+                        // Changed out of sight, so the background in view must not move for it.
+                        ambientHeld -= delta
+                    }
                 } finally {
                     if (pagerTarget == view) pagerTarget = null
                 }
@@ -192,6 +192,10 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     }
     fun goBack() {
         navigation.back()?.let(::show)
+    }
+    /** Android's own back. A swipe that already went back can arrive here a second time. */
+    fun systemBack() {
+        if (!flow.swipedBack) goBack()
     }
     fun playTracks(tracks: List<Track>, startIndex: Int) {
         if (tracks.isEmpty()) return
@@ -228,31 +232,37 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     // Read here, so a menu or a song's options opening brings the back action up to date.
     val closeNewest = layers.closeNewest
     val menuOpen = sectionMenu.open
-    val canGoBack = navigation.canGoBack
+    val canGoBack = navigation.canGoBack || flow.swipedBack
+    val swipesBack = destination.playerSheet == null && destination.coversOpen != true && !(landscape && destination.isLyrics)
+    val pullsBack = closeNewest == null && !menuOpen && swipesBack && depth > 0 && !reduceMotion && !destination.wallpaperEditorOpen
     SideEffect {
         actions.onBackActionChanged(
             when {
                 closeNewest != null -> closeNewest
                 menuOpen -> ({ sectionMenu.settle(false) })
-                canGoBack -> ::goBack
+                canGoBack -> ::systemBack
                 else -> null
             },
         )
+        actions.onBackPullChanged(
+            if (!pullsBack) null else ({ part -> if (part == null) flow.settle(depth) else flow.pullBack(part, depth) }),
+        )
     }
 
+    // Everything behind the sections follows the finger from one to the next, never the section counted as current.
     val ambientParallax = remember(pagerState, reduceMotion) {
-        { if (reduceMotion) 0f else pagerState.currentPageOffsetFraction }
+        {
+            if (reduceMotion) 0f
+            else pagerState.currentPage - PAGER_START_PAGE + pagerState.currentPageOffsetFraction + ambientHeld + flow.position * STRIP_AMBIENT
+        }
     }
-    // The first page's colour follows its section, every other page's follows the strip.
-    val rootTint by animateFloatAsState(
-        (if (currentView == NOW_PLAYING_VIEW) TintPlace.PLAYING else TintPlace.LIBRARY).strength(RelayPresentation.tintStrength),
-        tween(520),
-        label = "tint",
-    )
+    fun rootTint() = pagerState.blend {
+        (if (it % PAGE_TITLES.size == NOW_PLAYING_VIEW) TintPlace.PLAYING else TintPlace.LIBRARY).strength(RelayPresentation.tintStrength)
+    }
     fun tintOf(index: Int): Float {
         val page = flow.shown.getOrNull(index)
         return when {
-            page == null || index == 0 -> rootTint
+            page == null || index == 0 -> rootTint()
             page.lyricsOpen -> TintPlace.LYRICS.strength(RelayPresentation.tintStrength)
             page.showsPlayer -> TintPlace.PLAYING.strength(RelayPresentation.tintStrength)
             else -> TintPlace.LIBRARY.strength(RelayPresentation.tintStrength)
@@ -803,17 +813,18 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 .graphicsLayer {
                     val radius = sectionMenu.progress * MENU_BLUR.toPx()
                     renderEffect = if (blurIsDrawn && radius > 0f) BlurEffect(radius, radius, TileMode.Clamp) else null
-                },
+                }
+                // Around the small player too, so a swipe back works from anywhere on the page.
+                .pageSwipe(
+                    flow = flow,
+                    top = stripPages.lastIndex,
+                    ahead = destination.copy(lyricsOpen = true).takeIf { !landscape && destination.pageOpen && destination.showsPlayer },
+                    enabled = swipesBack && !showsCovers(destination),
+                    onBack = ::goBack,
+                    onAhead = { navigateTo(destination.copy(lyricsOpen = true)) },
+                ),
         ) {
-            PageStrip(
-                flow = flow,
-                pages = stripPages,
-                ahead = destination.copy(lyricsOpen = true).takeIf { !landscape && destination.pageOpen && destination.showsPlayer },
-                swipeEnabled = destination.playerSheet == null && !(landscape && destination.isLyrics) && !showsCovers(destination),
-                states = pageStates,
-                onBack = ::goBack,
-                onAhead = { navigateTo(destination.copy(lyricsOpen = true)) },
-            ) { index, page ->
+            PageStrip(flow = flow, pages = stripPages, states = pageStates) { index, page ->
                 if (index > 0) {
                     OpenedPage(
                         backTo = flow.shown.getOrNull(index - 1)?.name.orEmpty(),
@@ -825,7 +836,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                         smallPlayer = page.hasSmallPlayer,
                     ) { CompositionLocalProvider(LocalPlayerParallax provides { 0f }) { Box(if (page.showsPlayer || page.queueOpen || page.view == LIBRARY_VIEW) Modifier else Modifier.listWidth()) { openPage(page) } } }
                 } else Box(Modifier.fillMaxSize()) {
-                    val turnable = navigation.backStack.isEmpty() && destination.playerSheet == null && !showsCovers(destination)
+                    // Still until the strip rests, so a swipe back can never turn the section as well.
+                    val turnable = !flow.moving && navigation.backStack.isEmpty() && destination.playerSheet == null && !showsCovers(destination)
                     HorizontalPager(
                         state = pagerState,
                         userScrollEnabled = turnable,
@@ -838,7 +850,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                         val shownPage = if (view == page.view) page else RelayDestination(view)
                         CompositionLocalProvider(LocalPlayerParallax provides pageParallax) {
                             // The player places itself under the title, because it moves up behind it.
-                            if (view == NOW_PLAYING_VIEW) section(shownPage)
+                            // Its cover drifts within the page, and never over the section beside it.
+                            if (view == NOW_PLAYING_VIEW) Box(Modifier.fillMaxSize().clipToBounds()) { section(shownPage) }
                             else Column(Modifier.fillMaxSize().padding(top = rootHeading, bottom = smallPlayerHeight())) {
                                 Rule()
                                 Box(if (view == LIBRARY_VIEW) Modifier else Modifier.listWidth()) { section(shownPage) }
@@ -858,14 +871,10 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     )
                 }
             }
-            val rootBar by animateFloatAsState(
-                if (currentView == NOW_PLAYING_VIEW) 0f else 1f,
-                tween(if (reduceMotion) 0 else 260),
-                label = "smallPlayer",
-            )
+            fun rootBar() = pagerState.blend { if (it % PAGE_TITLES.size == NOW_PLAYING_VIEW) 0f else 1f }
             MovingSmallPlayer(
                 flow = flow,
-                shown = { flow.blend { index -> if (index == 0) rootBar else if (flow.shown.getOrNull(index)?.hasSmallPlayer == true) 1f else 0f } },
+                shown = { flow.blend { index -> if (index == 0) rootBar() else if (flow.shown.getOrNull(index)?.hasSmallPlayer == true) 1f else 0f } },
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) { SmallPlayer(playerFor(destination), onOpen = ::openPlayer) }
             PageFlowOverlay(flow, croppedTitles = !landscape)
@@ -973,6 +982,8 @@ internal val METRO_SECTIONS = listOf(
 )
 
 /** Mid-range page that maps to NOW PLAYING, recomputed so adding a page cannot shift the start. */
+/** An opened page passes the background by half as fast as another section does. */
+private const val STRIP_AMBIENT = 0.5f
 private val PAGER_START_PAGE =
     (Int.MAX_VALUE / 2) - ((Int.MAX_VALUE / 2) % PAGE_TITLES.size) + NOW_PLAYING_VIEW
 

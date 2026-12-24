@@ -350,7 +350,7 @@ internal fun SettingsMenuItem(label: String, onClick: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RelayMarqueeText(text = label, style = style, modifier = Modifier.weight(1f).movingTitle(label, style.fontSize))
+        MovingText(label, style, Modifier.weight(1f))
         RelayIcon(icon = RelayIcons.ChevronRight, description = null, tint = RelayColors.Muted, size = 20.dp)
     }
     Rule()

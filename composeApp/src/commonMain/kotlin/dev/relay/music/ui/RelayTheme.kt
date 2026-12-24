@@ -6,6 +6,7 @@ import dev.relay.music.player.CassetteLayout
 import dev.relay.music.player.WheelLayout
 import dev.relay.music.player.StandardLayout
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -141,15 +142,12 @@ object RelayPresentation {
 
     private fun storedPicture() = localThemeImage(assetResolver(OWN_PICTURE_PACK, pictureName))
 
-    /** The theme's background after the user's own choice and what this device can draw. */
+    /** The theme's background after the user's own choice. */
     val shownBackground: ThemeBackground
-        get() {
-            val chosen = when (backgroundChoice) {
-                BackgroundChoice.ALBUM -> ThemeBackground.ARTWORK_BLEED
-                BackgroundChoice.STILL -> background.takeIf { it == ThemeBackground.ASSET } ?: ThemeBackground.NONE
-                else -> background
-            }
-            return if (chosen == ThemeBackground.ARTWORK_BLEED && !blurIsDrawn) ThemeBackground.NONE else chosen
+        get() = when (backgroundChoice) {
+            BackgroundChoice.ALBUM -> ThemeBackground.ARTWORK_BLEED
+            BackgroundChoice.STILL -> background.takeIf { it == ThemeBackground.ASSET } ?: ThemeBackground.NONE
+            else -> background
         }
 
     val layout: PlayerLayout
@@ -393,8 +391,8 @@ fun RelayTheme(
         themeColorFilter(effects, RelayColors.Ink, RelayColors.Signal)
     }
     val blurStrength = effects.strength(ThemeEffectKind.BLUR)
-    Box(modifier = Modifier.fillMaxSize()) {
-        RelayBackdrop(backgroundArtworkUri, backgroundStrength, Modifier.matchParentSize(), backgroundParallax)
+    CompositionLocalProvider(LocalAmbientParallax provides backgroundParallax) { Box(modifier = Modifier.fillMaxSize()) {
+        RelayBackdrop(backgroundArtworkUri, backgroundStrength, Modifier.matchParentSize())
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -404,7 +402,7 @@ fun RelayTheme(
             content()
         }
         ThemeEffectOverlay(effects, Modifier.matchParentSize())
-    }
+    } }
 }
 
 internal fun localThemeImage(value: String?): String? {

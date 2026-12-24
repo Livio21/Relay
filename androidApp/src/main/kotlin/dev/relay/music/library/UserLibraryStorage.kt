@@ -639,12 +639,6 @@ data class SyncConflictEntity(
     val createdAtEpochMs: Long,
 )
 
-data class QueueSnapshot(
-    val entries: List<QueueEntryEntity>,
-    val currentIndex: Int,
-    val positionMs: Long,
-)
-
 @Dao
 interface UserLibraryDao {
     @Query("SELECT * FROM sync_conflicts ORDER BY createdAtEpochMs DESC")

@@ -1,6 +1,7 @@
 package dev.relay.music.playback
 
 import dev.relay.music.model.Track
+import dev.relay.music.trackKey
 
 /** A queue plus the position that should stay current after an edit. */
 data class QueueEdit(
@@ -46,4 +47,36 @@ fun playNextInQueue(queue: List<Track>, currentIndex: Int, track: Track): QueueE
 fun appendToQueue(queue: List<Track>, currentIndex: Int, track: Track): QueueEdit {
     if (queue.isEmpty() || currentIndex !in queue.indices) return QueueEdit(listOf(track), 0)
     return QueueEdit(queue + track, currentIndex)
+}
+
+/** The queue without the songs in [keys], and with what plays next when the current one is among them. */
+fun removeAllFromQueue(queue: List<Track>, currentIndex: Int, keys: Set<String>): QueueEdit? {
+    val next = queue.filterNot { trackKey(it) in keys }
+    if (next.size == queue.size) return null
+    val before = queue.take(currentIndex.coerceAtLeast(0)).count { trackKey(it) !in keys }
+    return QueueEdit(next, if (next.isEmpty()) -1 else before.coerceAtMost(next.lastIndex))
+}
+
+/** The same queue with newer details from the library. Where a song plays from never changes here. */
+fun List<Track>.withDetailsFrom(library: List<Track>): List<Track> {
+    val newer = library.associateBy { trackKey(it) }
+    return map { track -> newer[trackKey(track)]?.copy(playbackUri = track.playbackUri) ?: track }
+}
+
+data class SavedPlace(val queue: List<Track>, val currentIndex: Int, val positionMs: Long)
+
+/**
+ * The queue as it was left, without songs that are gone. When the current song is one of those, the
+ * next one that is left takes its place, from its start.
+ */
+fun <T> savedPlace(entries: List<T>, currentIndex: Int, positionMs: Long, track: (T) -> Track?): SavedPlace? {
+    val found = entries.map(track)
+    val queue = found.filterNotNull()
+    if (queue.isEmpty()) return null
+    val current = found.getOrNull(currentIndex)
+    return SavedPlace(
+        queue = queue,
+        currentIndex = found.take(currentIndex.coerceAtLeast(0)).count { it != null }.coerceAtMost(queue.lastIndex),
+        positionMs = if (current != null) positionMs.coerceAtLeast(0) else 0,
+    )
 }

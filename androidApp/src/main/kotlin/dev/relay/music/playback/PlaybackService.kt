@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.channels.Channel
@@ -214,7 +215,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun observePlaybackSettings() {
         snapshotScope.launch {
-            UserLibraryStore.database(this@PlaybackService).userLibraryDao().settings().collect { entity ->
+            UserLibraryStore.database(this@PlaybackService).userLibraryDao().settings().distinctUntilChanged().collect { entity ->
                 val settings = entity?.asSettings() ?: RelaySettings()
                 mainHandler.post {
                     audioSettings = settings
