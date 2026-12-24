@@ -194,8 +194,9 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
     }
 
     override fun setShuffleEnabled(enabled: Boolean) {
+        // Relay orders the queue itself (see MainActivity.shuffleQueue); ExoPlayer's native
+        // shuffle would shuffle that order a second time, so only the mode flag changes here.
         mutableState.update { it.copy(shuffleEnabled = enabled) }
-        controller?.setShuffleModeEnabled(enabled)
     }
 
     override fun setPlaybackSpeed(speed: Float) {
@@ -278,7 +279,7 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
                 Player.REPEAT_MODE_ALL -> RepeatMode.ALL
                 else -> RepeatMode.OFF
             },
-            shuffleEnabled = player.shuffleModeEnabled,
+            shuffleEnabled = previous.shuffleEnabled,
             error = null,
         )
         mainHandler.removeCallbacks(positionTicker)

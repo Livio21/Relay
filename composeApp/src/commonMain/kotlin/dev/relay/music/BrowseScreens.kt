@@ -68,7 +68,6 @@ internal enum class LibraryBrowseMode(val label: String) {
     TRACKS("TRACKS"),
     ALBUMS("ALBUMS"),
     ARTISTS("ARTISTS"),
-    LIKED("LIKED"),
 }
 
 /** Borderless library browse tabs with one underline that slides between them. */
@@ -172,46 +171,6 @@ internal fun AlbumBrowser(
                 current = album.key == currentAlbumKey,
                 onOpen = onOpen,
             )
-        }
-    }
-}
-
-/** Small, low-priority recent strip for the bottom of Library. */
-@Composable
-internal fun RecentlyPlayedStrip(
-    tracks: List<Track>,
-    currentTrackKey: String?,
-    onPlay: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (tracks.isEmpty()) return
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        BasicText("RECENT", style = RelayType.Kicker.copy(fontSize = 8.sp))
-        tracks.take(3).forEachIndexed { index, track ->
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 40.dp)
-                    .clickable(role = Role.Button) { onPlay(index) },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(Modifier.size(32.dp).then(if (trackKey(track) == currentTrackKey) Modifier.border(1.dp, RelayColors.Signal) else Modifier)) {
-                    artworkOrPlaceholder(track.artworkUri, "NO ART")
-                }
-                RelayMarqueeText(
-                    text = track.title.asThemedTitle(),
-                    style = RelayType.TileTitle.copy(fontSize = 9.sp),
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
     }
 }
@@ -418,6 +377,7 @@ internal fun AlbumDetail(
     onCreateAndAddToPlaylist: (String, Track) -> Unit,
     onPlayNext: (Track) -> Unit,
     onEnqueue: (Track) -> Unit,
+    metadataReviewKeys: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     CollectionDetail(
@@ -446,6 +406,7 @@ internal fun AlbumDetail(
             onCreateAndAddToPlaylist = onCreateAndAddToPlaylist,
             onPlayNext = onPlayNext,
             onEnqueue = onEnqueue,
+            metadataReviewKeys = metadataReviewKeys,
             modifier = Modifier.weight(1f),
         )
     }
@@ -467,6 +428,7 @@ internal fun ArtistDetail(
     onCreateAndAddToPlaylist: (String, Track) -> Unit,
     onPlayNext: (Track) -> Unit,
     onEnqueue: (Track) -> Unit,
+    metadataReviewKeys: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     CollectionDetail(
@@ -517,6 +479,7 @@ internal fun ArtistDetail(
             onCreateAndAddToPlaylist = onCreateAndAddToPlaylist,
             onPlayNext = onPlayNext,
             onEnqueue = onEnqueue,
+            metadataReviewKeys = metadataReviewKeys,
             modifier = Modifier.weight(1f),
         )
     }
@@ -535,13 +498,18 @@ internal fun CollectionHeader(
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(16.dp),
+        // Album art is flush to the screen edge; only the text column keeps a content margin.
+        modifier = modifier.fillMaxWidth().padding(end = 16.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Box(modifier = Modifier.size(150.dp).background(RelayColors.Panel)) {
             artworkOrPlaceholder(artworkUri, "NO ART")
         }
-        Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 16.dp, top = 16.dp, bottom = 16.dp),
+        ) {
             BasicText(subtitle, style = RelayType.Kicker)
             RelayMarqueeText(
                 text = title.asThemedTitle(),

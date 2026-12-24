@@ -1304,6 +1304,7 @@ private fun SourcesRootScreen(
 ) {
     var query by remember { mutableStateOf("") }
     var showUpdates by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf(SourcesRootTab.SOURCES) }
     val installedSources = settings.installedExtensions.filter { it.kind == ExtensionKind.SOURCE }
     val catalogExtensions = settings.trustedRepositories.flatMap { repository ->
         repositoryCatalogs[repository.id].orEmpty().map { entry -> CatalogExtension(repository, entry) }
@@ -1318,13 +1319,13 @@ private fun SourcesRootScreen(
     val visibleInstalled = installedSources.filter {
         matches(it.catalogSnapshot?.name ?: it.extensionId)
     }
-    val visibleRepositories = settings.trustedRepositories.filter {
-        matches(it.name) || matches(it.id)
-    }
+    val visibleRepositories = settings.trustedRepositories
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
     ) {
+        SourcesRootTabs(tab) { tab = it }
+        if (tab == SourcesRootTab.SOURCES) {
         MetadataField("SEARCH SOURCES", query) { query = it }
 
         if (componentUpdates.isNotEmpty() && needle.isEmpty()) {
@@ -1394,7 +1395,6 @@ private fun SourcesRootScreen(
             }
         }
 
-        SectionKicker("your sources")
         LocalLibraryRow(
             trackCount = localTrackCount,
             albumCount = localAlbumCount,
@@ -1423,7 +1423,16 @@ private fun SourcesRootScreen(
             }
         }
 
-        SectionKicker("repositories", top = 20.dp)
+        if (settings.installedExtensions.isNotEmpty() || settings.trustedRepositories.isNotEmpty()) {
+            TransportAction(
+                "SEARCH ALL SOURCES",
+                "Search every enabled source at once",
+                true,
+                onOpenSourceSearch,
+                Modifier.fillMaxWidth().padding(top = 12.dp),
+            )
+        }
+        } else {
         if (settings.trustedRepositories.isEmpty()) {
             BasicText(
                 "No repositories yet. Relay doesn't provide or endorse repositories. Add one you trust.",
@@ -1459,17 +1468,8 @@ private fun SourcesRootScreen(
             }
         }
 
-        AddRepositoryRow(onClick = onOpenRepositories)
-        if (settings.installedExtensions.isNotEmpty() || settings.trustedRepositories.isNotEmpty()) {
-            TransportAction(
-                "SEARCH ALL SOURCES",
-                "Search every enabled source at once",
-                true,
-                onOpenSourceSearch,
-                Modifier.fillMaxWidth().padding(top = 12.dp),
-            )
-        }
-        if (settings.trustedRepositories.isNotEmpty()) {
+            AddRepositoryRow(onClick = onOpenRepositories)
+            if (settings.trustedRepositories.isNotEmpty()) {
             TransportAction(
                 "REFRESH REPOSITORIES",
                 "Refresh every trusted repository",
@@ -1478,7 +1478,49 @@ private fun SourcesRootScreen(
                 Modifier.fillMaxWidth().padding(top = 8.dp),
             )
         }
+        }
     }
+}
+
+private enum class SourcesRootTab(val label: String) {
+    SOURCES("sources"),
+    REPOSITORIES("repositories"),
+}
+
+/** Two tabs with the same underline language as the Library tabs. */
+@Composable
+private fun SourcesRootTabs(selected: SourcesRootTab, onSelect: (SourcesRootTab) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        SourcesRootTab.entries.forEach { tab ->
+            val isSelected = tab == selected
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { contentDescription = "Show ${tab.label}" }
+                    .clickable(role = Role.Tab) {
+                        if (!isSelected) onSelect(tab)
+                    },
+            ) {
+                BasicText(
+                    tab.label,
+                    style = RelayType.HeroArtist.copy(
+                        fontSize = 18.sp,
+                        lineHeight = 20.sp,
+                        color = if (isSelected) RelayColors.Signal else RelayColors.Muted,
+                    ),
+                    maxLines = 1,
+                    modifier = Modifier.padding(vertical = 14.dp),
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(if (isSelected) RelayColors.Signal else androidx.compose.ui.graphics.Color.Transparent),
+                )
+            }
+        }
+    }
+    Rule()
 }
 
 @Composable

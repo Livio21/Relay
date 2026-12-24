@@ -866,7 +866,7 @@ class MainActivity : ComponentActivity() {
                     onDownloadAutoCleanupChange = downloadsController::setAutoCleanup,
                     onEvictExceededDownloads = downloadsController::evictExceeded,
                     onAudioSettingsChange = ::saveAudioSettings,
-                    onShuffleEnabledChange = playerEngine::setShuffleEnabled,
+                    onShuffleEnabledChange = ::setShuffleEnabled,
                     onRepeatModeChange = playerEngine::setRepeatMode,
                     onShuffleQueue = ::shuffleQueue,
                     onPlayQueueIndex = playerEngine::seekToIndex,
@@ -2415,6 +2415,12 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private fun setShuffleEnabled(enabled: Boolean) {
+        val wasEnabled = playerEngine.state.value.shuffleEnabled
+        playerEngine.setShuffleEnabled(enabled)
+        if (enabled && !wasEnabled) shuffleQueue()
+    }
+
     private fun shuffleQueue() {
         val state = playerEngine.state.value
         val fromLibrary = state.queue.isEmpty()
@@ -2422,8 +2428,7 @@ class MainActivity : ComponentActivity() {
         if (queue.size < 2) return
         val currentIndex = if (fromLibrary) -1 else state.currentIndex
         val shuffled = shuffledQueue(queue, currentIndex, relaySettings.activeShuffleProfile())
-        // Profile reshuffling produces the playback order itself; native shuffle would scramble it.
-        playerEngine.setShuffleEnabled(false)
+        // The host owns the shuffled order: the queue the user sees is the order that plays.
         playerEngine.setQueue(
             shuffled,
             startIndex = 0,

@@ -1,0 +1,126 @@
+{
+ "version": 1,
+ "updatedAt": 1797782826813,
+ "comments": [
+  {
+   "id": "e6be3c09-c4d5-4a71-88d7-d5dcac3beded",
+   "shot": "01-library-tracks.png",
+   "fx": 0.8770226537216829,
+   "fy": 0.15310179971039142,
+   "text": "the metadata notif may be better hidden behind the 3 dots menu on each song where it matters",
+   "createdAt": 1797782209237
+  },
+  {
+   "id": "2eb9c3d4-71ca-48db-8cc1-64d12f057c92",
+   "shot": "01-library-tracks.png",
+   "fx": 0.10517799352750809,
+   "fy": 0.8926609511113154,
+   "text": "i dont like the recents anymore",
+   "createdAt": 1797782221783
+  },
+  {
+   "id": "1c609342-c64f-408f-a207-4766b542468e",
+   "shot": "01-library-tracks.png",
+   "fx": 0.17637540453074432,
+   "fy": 0.8286712483048705,
+   "text": "untitled tracks still need placeholder album art",
+   "createdAt": 1797782238766
+  },
+  {
+   "id": "2fb26854-88bd-4fb6-af49-befd2fafe952",
+   "shot": "05-album-detail.png",
+   "fx": 0.22168284789644013,
+   "fy": 0.08175695865033213,
+   "text": "should have the same title with only the arrow that shows when a page like this is open",
+   "createdAt": 1797782291348
+  },
+  {
+   "id": "b02b9af5-d932-496d-9419-5c91194d3fb2",
+   "shot": "05-album-detail.png",
+   "fx": 0.15372168284789645,
+   "fy": 0.2156204748661135,
+   "text": "i would like it to have no margins beside the margin for the text/content on the right",
+   "createdAt": 1797782324265
+  },
+  {
+   "id": "308900e5-bb80-4bed-bd59-ca268b59e479",
+   "shot": "06-track-options.png",
+   "fx": 0.44660194174757284,
+   "fy": 0.6771554002804147,
+   "text": "this whole menu should be inside the track element, meaning it expands the track like an accordian, if needed tab the options",
+   "createdAt": 1797782372265
+  },
+  {
+   "id": "3f121ee6-4e59-48b3-b1d8-8ba636cf47f5",
+   "shot": "08-playlists.png",
+   "fx": 0.4174757281553398,
+   "fy": 0.3421288528282805,
+   "text": "seems outdated",
+   "createdAt": 1797782496665
+  },
+  {
+   "id": "125cc8c3-fa6b-48bc-9bbf-3d134ac70e45",
+   "shot": "10-sources.png",
+   "fx": 0.5032362459546925,
+   "fy": 0.6444250350518307,
+   "text": "maybe use tabs because its a bit hard to understand sources from repos",
+   "createdAt": 1797782547565
+  },
+  {
+   "id": "fbdbc825-cfe1-4845-82fc-f9dcd5a95148",
+   "shot": "17-now-playing.png",
+   "fx": 0.43042071197411,
+   "fy": 0.719815202151378,
+   "text": "on drag maybe increase the pointer",
+   "createdAt": 1797782634947
+  },
+  {
+   "id": "5a89904d-3e19-40d3-a1b2-3bbb48ecbf6f",
+   "shot": "17-now-playing.png",
+   "fx": 0.37216828478964403,
+   "fy": 0.7749787390534857,
+   "text": "remove the borders, make the play/pause button bigger",
+   "createdAt": 1797782663047
+  },
+  {
+   "id": "941ec9ef-e286-43db-b0dd-9b325e88451c",
+   "shot": "18-now-playing-options-sheet.png",
+   "fx": 0.49029126213592233,
+   "fy": 0.5521180499689705,
+   "text": "too much blank space",
+   "createdAt": 1797782674980
+  },
+  {
+   "id": "dc822e2b-df87-4681-8c6f-bced594a9217",
+   "shot": "18-now-playing-options-sheet.png",
+   "fx": 0.5016181229773463,
+   "fy": 0.7330544510078838,
+   "text": "the options seem like theyre not part of the project in terms of looks",
+   "createdAt": 1797782708529
+  },
+  {
+   "id": "c9210d2d-fc5a-4b3a-a2a8-b8a3e9c5d403",
+   "shot": "18-now-playing-options-sheet.png",
+   "fx": 0.8915857605177994,
+   "fy": 0.6241984048543913,
+   "text": "the background may be unneccessary",
+   "createdAt": 1797782718513
+  },
+  {
+   "id": "cdfc397f-c649-4e22-9d2d-a802fe373d26",
+   "shot": "21-lyrics-sheet.png",
+   "fx": 0.4368932038834951,
+   "fy": 0.9184039349989657,
+   "text": "options to add lyrics and how to show them (inside the album art, new screen etc)",
+   "createdAt": 1797782767196
+  },
+  {
+   "id": "cd9863c8-d223-484f-a4ce-f8c59fafe138",
+   "shot": "23-library-liked.png",
+   "fx": 0.5307443365695793,
+   "fy": 0.5039418944077965,
+   "text": "tracks dont have a heart button to add them to liked. But maybe the whole liked should be moved inside the playlists, as a default playlist",
+   "createdAt": 1797782826813
+  }
+ ]
+}

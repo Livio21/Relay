@@ -18,7 +18,6 @@ class RelayDestinationTest {
     @Test
     fun pagesHaveTheirOwnBackArrowWhileDisclosuresAndSheetsDoNot() {
         assertTrue(RelayDestination(PLAYLISTS_VIEW, selectedPlaylistId = 5).pageOpen)
-        assertTrue(RelayDestination(NOW_PLAYING_VIEW, queueOpen = true).pageOpen)
         assertTrue(RelayDestination(EXTENSIONS_VIEW, extensionsSubmenu = ExtensionsSubmenu.SOURCE_SEARCH).pageOpen)
         assertTrue(
             RelayDestination(
@@ -30,6 +29,8 @@ class RelayDestinationTest {
         assertTrue(RelayDestination(LIBRARY_VIEW, albumKey = "artist\u0000album").pageOpen)
         assertTrue(RelayDestination(LIBRARY_VIEW, artistKey = "artist").pageOpen)
         assertTrue(RelayDestination(NOW_PLAYING_VIEW, lyricsEditorOpen = true).pageOpen)
+        assertTrue(RelayDestination(NOW_PLAYING_VIEW, lyricsScreenOpen = true).pageOpen)
+        assertTrue(RelayDestination(PLAYLISTS_VIEW, likedOpen = true).pageOpen)
 
         // Settings categories are inline disclosures, not pages: the hub keeps its section type.
         val disclosure = RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK)
@@ -52,9 +53,10 @@ class RelayDestinationTest {
             extensionsSubmenu = ExtensionsSubmenu.BROWSE_REPOSITORY,
             browsedRepositoryId = "org.relay.repo",
             browsedExtensionId = "org.relay.extensions.fma",
-            queueOpen = true,
             playerSheet = PlayerSheet.OPTIONS,
             lyricsEditorOpen = true,
+            lyricsScreenOpen = true,
+            likedOpen = true,
             albumKey = "artist\u0000album",
             artistKey = "artist",
         )
@@ -113,11 +115,11 @@ class RelayDestinationTest {
     @Test
     fun pushingAPageFromASheetDoesNotReopenTheSheetOnBack() {
         val withSheet = RelayDestination(NOW_PLAYING_VIEW, playerSheet = PlayerSheet.OPTIONS)
-        val queuePage = RelayDestination(NOW_PLAYING_VIEW, queueOpen = true)
+        val editorPage = RelayDestination(NOW_PLAYING_VIEW, lyricsEditorOpen = true)
 
-        val pushed = RelayNavigationState(destination = withSheet).pushPage(queuePage)
+        val pushed = RelayNavigationState(destination = withSheet).pushPage(editorPage)
 
-        assertEquals(queuePage, pushed.destination)
+        assertEquals(editorPage, pushed.destination)
         assertEquals(RelayDestination(NOW_PLAYING_VIEW), pushed.backStack.last())
         assertEquals(RelayDestination(NOW_PLAYING_VIEW), pushed.back()!!.destination)
     }

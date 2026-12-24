@@ -1,6 +1,147 @@
 # Handoff — next work items
+## UI review round 5 (2026-12-20)
+
+Mockup: `docs/mockups/ui-review-5.png` (owner confirmed with "continue"). Rulebook
+(`docs/INTERACTION_SYSTEM.md`) and CHANGELOG are updated.
+
+- **Library**: removed the metadata banner and RECENT strip (dead `MetadataBanner` /
+  `RecentlyPlayedStrip` composables deleted). `metadataReviewKeys` (unignored
+  `NEEDS_REVIEW`) is passed into `TrackList`: a `metadata` tab appears in the in-row
+  accordion only for those tracks. No-art track rows/grid cards show the NO ART square.
+  Every row has a heart (`RelayIconButton`) toggling liked. `LibraryBrowseMode` is now
+  TRACKS / ALBUMS / ARTISTS. `LikedPlaylistScreen` in `PlaylistScreens.kt` is a pushed
+  playlist-like page; `RelayDestination.likedOpen` is a page flag (forView resets it).
+  `PlaylistScreen` is rebuilt: liked first, track counts, hairline rows, `new playlist` row
+  → small bottom `NewPlaylistSheet` with `MetadataField("PLAYLIST NAME")` + CREATE.
+- **Page band**: `pageTitle` in App computes the page's own title (album/artist/playlist
+  name, liked, lyrics, review track title, extension/repository, "search"/"repositories"),
+  not the parent section. `PageHubOverlay` shows `← title`. All `CollectionHeader`s: cover
+  flush left (Row end padding only; text column pads start/top/bottom 16).
+- **Track options**: `TrackOptionsAccordion` expands inside the row; tabs PLAY
+  (play next, queue) / ORGANIZE (add to playlist, hide, pin, archive) / METADATA (review
+  only when flagged). ⋮ becomes ⌃ (signal) when expanded; the old `TrackOptionsMenu`
+  overlay is deleted. State is `menuTrack` + `optionTab` in `TrackList`; works for both
+  list and grid layouts. Save/favorite removed from the menu.
+- **Sources root**: `SourcesRootTab` (local `remember` state), `SourcesRootTabs` underline
+  strip; SOURCES has search/updates/local library/installed/SEARCH ALL SOURCES;
+  REPOSITORIES has repo rows/AddRepositoryRow/REFRESH REPOSITORIES. Section kickers gone.
+- **Now Playing**: `CenteredIconTransport` loses outline circles; play disc 56→84 dp (icon
+  40 dp); all icons still 48 dp hits. `PlayerProgress` takes `showHandle`; the Now Playing
+  call passes true. Handle is 6×13 dp (Paper) at rest → 10×24 dp signal while dragging
+  (24 dp transparent hit box); only the 3 dp track line is grey.
+- **Options sheet**: `PlayerOptionsMenu` now Settings-style rows (`PlayerOptionRow`:
+  label / signal value / chevron / `Rule`) with `PlayerOptionSection` labels. Removed the
+  sheet's `heightIn(max=360)` cap so it sizes to its rows; removed the 44 dp bottom spacer
+  when a sheet is open. Spec change: no round grey disc behind the sheet close chevron.
+- **Lyrics**: `LyricsDisplay { ALBUM_ART, FULL_SCREEN }` is remembered in App for the
+  session. Lyrics sheet has add/edit lyrics, fetch, import/export .lrc and the
+  `show lyrics in` radio choices. FULL_SCREEN sets `RelayDestination.lyricsScreenOpen` and
+  opens `FullScreenLyrics` (new page, `← lyrics` hub); back returns. Overlay only draws in
+  ALBUM_ART mode. Selection is not persisted in settings yet.
+- **Navigation fix**: liked → metadata review now uses `pushPageAcrossView` so back returns
+  to the liked page instead of replacing history (view changes to LIBRARY_VIEW).
+- Screenshot tests added: relay-playlists, relay-liked-page, relay-lyrics-sheet,
+  relay-lyrics-full-screen, relay-sources-repositories-tab, relay-library-tracks,
+  relay-track-options-accordion; options-sheet test steps time so the sheet settles.
+  `RelayDestinationTest` covers likedOpen and lyricsScreenOpen.
+- **Device-verified after the owner unlocked the CPH2649** (build installed from this tree):
+  library tabs/hearts/NO ART/no banner; in-row accordion; heart → liked 1 track; playlists
+  liked row + `← liked` page; new-playlist sheet; Sources sources/repositories tabs; borderless
+  transport, 84 dp play; mid-drag handle grows (6×13 → 10×24) and seek moves; options sheet in
+  Settings rows with no dead band; lyrics sheet add/fetch/import + show-in choices; full
+  screen lyrics page; add lyrics editor; album page `← ok computer` + flush-left cover.
+  Back: sheet closes on new-playlist and accordion (after adding `BackHandler`), full-screen
+  lyrics back returns to Now Playing.
+- **Back for local overlays**: track accordion/picker (`TrackList`) and new-playlist/options
+  (`PlaylistScreen`) didn't register with navigation state, so system back opened the
+  "Exit Relay?" dialog. Added `androidx.compose.ui.backhandler.BackHandler` (common) and the
+  official `org.jetbrains.compose.ui:ui-backhandler` commonMain dependency (version catalog
+  alias `compose-ui-backhandler`). Both call sites opt in to `ExperimentalComposeUiApi`.
+- **Options sheet blank**: besides the taller list, the player column is now
+  `verticalArrangement = Arrangement.Bottom` while a sheet is open (the 44 dp bottom spacer is
+  zero then), so the controls meet the top of the sheet. (We briefly tried bottom alignment
+  before the taller list and reverted; with the full row list it is the right fix.)
+
+
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
+
+## Interaction system revision 3 (2026-12-20)
+
+The owner rejected three effects of the first pivot implementation and revised it again
+(mockup: `docs/mockups/interaction-system-3.png`). The rulebook
+(`docs/INTERACTION_SYSTEM.md`) is updated.
+
+- **The hub is inside each page.** `RelayPageScaffold` wraps the page content and its
+  `MetroPageHeading`; the heading is no longer a sibling above the pager. Title, next-title
+  sliver and content now move together in the swipe. Only the section↔page type change
+  crossfades. (The old direction-aware title animation between sibling sections is gone.)
+- **Real frost.** The scaffold records the page content with `rememberGraphicsLayer`,
+  draws it normally, then blurs a clipped snapshot under the 64 dp hub
+  (`Modifier.blur(22.dp).drawBehind { drawLayer(snapshot) }` + ink scrim). No album-art
+  duplicate. The content is padded 65 dp below the hub but its drawable area is the full
+  page, so the Now Playing sheet's player slides under the header instead of being cut at
+  the old boundary. Android < 12: blur no-ops, scrim fallback.
+- **Pull-down section menu.** `sectionMenuProgress` is an `Animatable(0..1)`; the section
+  hub has a vertical drag detector (220 dp = 1), release snaps at 0.35; menu translation,
+  alpha and page blur follow the value; the open list also handles drag-up to close.
+  Click still opens, back still closes. A drag started in the system status-bar area is
+  Android's notification shade, as expected.
+- **Queue is a sheet** (`PlayerSheet.QUEUE`), not a page: what-drawer header with count
+  (`1 TRACK` singular) and EDIT toggle; EDIT reveals `TrackOrderRow` up/down/remove and
+  CLEAR QUEUE. `queueOpen`/`QueueScreen`/`QueueScreens.QueueScreen` removed. All three
+  Now Playing sheets close with a downward chevron instead of ×; `RelaySheet` pickers use
+  the same chevron.
+- **Shuffle now updates the queue.** Android mirrors desktop: `onShuffleEnabledChange`
+  calls `setShuffleEnabled`, which when turning ON calls `shuffleQueue()` (active profile,
+  current track first, playhead position kept) and keeps the flag on. ExoPlayer native
+  shuffle is no longer enabled (it would double-shuffle). `publish()` keeps
+  `previous.shuffleEnabled`. RESHUFFLE just generates a new order.
+- Screenshot tests added: `relay-menu-pull.png`, `relay-menu-open.png` (drag via touch
+  pointer events in ImageComposeScene), `relay-live-frost.png` (synthetic high-contrast
+  content under the header), `relay-queue-sheet.png`. `relay-queue-page` is gone.
+
+**Device verification (CPH2649, Android 16, debug APK built from this tree, installed with
+adb):** restart to Now Playing; artwork under the frosted hub on the options sheet (real
+blur visible, no cut bar); sheet chevron closes via back; queue sheet opens from its icon;
+queue reordered by SHUFFLE ON (11-track queue, current track first, playback continued at
+the same position, shuffle icon orange); pull-down from the title opened the section menu;
+album page hub is back arrow + `library`; library tabs and tracks play. Not tested on
+device: picker sheet, lyrics sheet/editor, queue EDIT/CLEAR, shuffle OFF, reduced motion.
+**Not committed/pushed** as of this revision unless a later message says so.
+
+## Interaction system revision 4 (2026-12-20)
+
+Owner correction after revision 3: the per-page "next title" sliver was fake (a copied
+string), titles needed an edge margin, and the real next title should peek because the
+title layer is wider than a screen and moves at a different rate.
+
+- `PanoramaTitles` (MetroChrome.kt) is now a continuous Row of three cycles of the six
+  section titles above the pager. Block width = **0.82 × page width**, title text starts at
+  **20 dp**, so the next block starts at 0.82 W and ~50 dp of the next title peeks.
+  Translation = `-(count + pos) * blockWidth`, where
+  `pos = currentPage % count + currentPageOffsetFraction`; the band therefore scrolls at
+  0.82× the pager (**18 % lag**, the parallax). Compute the modulo in Int: adding the big
+  pager index to a Float rounds 1073741820→…824 and shifted the band four sections.
+- The oversized Row is measured in a custom `Layout` with `Constraints(maxWidth =
+  Int.MAX_VALUE)` and placed at x=0: `Modifier.requiredWidth` centres an oversized child
+  in its coerced bounds (that was the second offset bug).
+- The per-page `MetroPageHeading` is gone. `RelayPageScaffold` remains for the top-padding,
+  content snapshot and blurred backdrop (`header = {}`), with the title band as an overlay
+  in the App's pager Box: current title → sections menu, peeking title → that section,
+  pull down still opens the menu, horizontal drags still reach the pager. When
+  `pageOpen` the overlay swaps (crossfade) to `PageHubOverlay` (back arrow + parent title).
+- Since the band sits above the pager, a horizontal drag that starts on it was claimed by a
+  title block (and read as a click that opened the section menu). `PanoramaTitles` now has
+  `Modifier.draggable(Orientation.Horizontal)` forwarding to `pagerState.dispatchRawDelta`
+  and `animateScrollToPage(nearest/fling)` on release; taps and pull-down are unchanged.
+- Device-verified (CPH2649, Android 16, after reinstalling): band at rest `library` + real
+  `pla` peek with 20 dp margin; tap-peek lands on Playlists / Insights / Sources / Settings
+  correctly; pull-down opens menu with current section highlighted; horizontal swipe from
+  the band moves the pager without opening the menu; peek taps right after the settle work.
+- Screenshot tests: `relay-title-band.png` (standalone band), `relay-library` rest state
+  shows `library` + `pla` peek, `relay-pivot-mid-swipe` shows the band lagging. Existing
+  frost/menu/sheets tests still pass.
 
 ## Audio quality (2026-12-20)
 

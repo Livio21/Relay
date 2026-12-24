@@ -1,5 +1,12 @@
 package dev.relay.music
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import java.io.File
@@ -10,6 +17,7 @@ import androidx.compose.ui.renderComposeScene
 import androidx.compose.ui.unit.Density
 import dev.relay.music.lastfm.LastFmConnectionState
 import dev.relay.music.model.ListeningEvent
+import dev.relay.music.model.Playlist
 import dev.relay.music.model.Track
 import dev.relay.music.playback.PlaybackState
 import dev.relay.music.settings.RelaySettings
@@ -78,6 +86,9 @@ class DefaultViewScreenshotTest {
             onLoadLyrics = {},
             onSaveLyrics = { _, _ -> },
             onFetchLyrics = {},
+            onSelectSleepTimer = {},
+            onImportLyricsFile = {},
+            onExportLyricsFile = {},
             onLastFmAction = {},
             onBackActionChanged = {},
         )
@@ -171,27 +182,33 @@ class DefaultViewScreenshotTest {
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
     fun rendersPlayerOptionsSheet() {
-        val image = renderComposeScene(width = 780, height = 1688, density = Density(2f)) {
+        val scene = ImageComposeScene(width = 780, height = 1688, density = Density(2f)) {
             RelayAppContent(
                 state = sampleState(),
                 actions = sampleActions(),
                 initialDestination = RelayDestination(NOW_PLAYING_VIEW, playerSheet = PlayerSheet.OPTIONS),
             )
         }
-        write(image, "relay-player-sheet.png")
+        var now = 0L
+        repeat(50) {
+            now += 16_000_000L
+            scene.render(now)
+        }
+        write(scene.render(now), "relay-player-sheet.png")
+        scene.close()
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
-    fun rendersQueuePage() {
+    fun rendersQueueSheet() {
         val image = renderComposeScene(width = 780, height = 1688, density = Density(2f)) {
             RelayAppContent(
                 state = sampleState(),
                 actions = sampleActions(),
-                initialDestination = RelayDestination(NOW_PLAYING_VIEW, queueOpen = true),
+                initialDestination = RelayDestination(NOW_PLAYING_VIEW, playerSheet = PlayerSheet.QUEUE),
             )
         }
-        write(image, "relay-queue-page.png")
+        write(image, "relay-queue-sheet.png")
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
@@ -242,6 +259,186 @@ class DefaultViewScreenshotTest {
         }
         write(scene.render(), "relay-pivot-mid-swipe.png")
         scene.sendPointerEvent(PointerEventType.Release, Offset(240f, 800f), type = PointerType.Touch)
+        scene.close()
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun dragDownFromTitleRevealsSections() {
+        val scene = ImageComposeScene(width = 780, height = 1688, density = Density(2f)) {
+            RelayAppContent(state = sampleState(), actions = sampleActions())
+        }
+        var now = 0L
+        scene.render(now)
+        scene.sendPointerEvent(PointerEventType.Press, Offset(150f, 60f), timeMillis = now, type = PointerType.Touch)
+        var y = 60f
+        repeat(5) {
+            now += 16_000_000L
+            y += 40f
+            scene.sendPointerEvent(PointerEventType.Move, Offset(150f, y), timeMillis = now, type = PointerType.Touch)
+            scene.render(now)
+        }
+        write(scene.render(now), "relay-menu-pull.png")
+        scene.sendPointerEvent(PointerEventType.Release, Offset(150f, y), timeMillis = now, type = PointerType.Touch)
+        repeat(20) {
+            now += 16_000_000L
+            scene.render(now)
+        }
+        write(scene.render(now), "relay-menu-open.png")
+        scene.close()
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun rendersLiveFrostHeader() {
+        val image = renderComposeScene(width = 780, height = 1688, density = Density(2f)) {
+            androidx.compose.foundation.layout.Box(
+                androidx.compose.ui.Modifier
+                    .fillMaxSize()
+                    .background(androidx.compose.ui.graphics.Color(0xFF0B0B0B)),
+            ) {
+                RelayPageScaffold(
+                    showHeader = true,
+                    showRule = true,
+                    header = { PageHubOverlay(title = "library", onBack = {}) },
+                ) {
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { translationY = -130f }
+                            .background(androidx.compose.ui.graphics.Color(0xFFE8E0C0)),
+                    ) {
+                        androidx.compose.foundation.layout.Box(
+                            androidx.compose.ui.Modifier
+                                .padding(start = 200.dp, top = 30.dp)
+                                .size(220.dp)
+                                .background(androidx.compose.ui.graphics.Color(0xFFC4412F)),
+                        )
+                    }
+                }
+            }
+        }
+        write(image, "relay-live-frost.png")
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun rendersTitleBandStandalone() {
+        val image = renderComposeScene(width = 780, height = 300, density = Density(2f)) {
+            val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = 0) { 6 }
+            androidx.compose.foundation.layout.Box(
+                androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black),
+            ) {
+                PanoramaTitles(
+                    pagerState = pager,
+                    titles = listOf("LIBRARY", "PLAYING", "PLAYLISTS", "INSIGHTS", "SOURCES", "SETTINGS"),
+                    activeIndex = 0,
+                    onOpenSections = {},
+                    onSelectSection = {},
+                    onPullDown = {},
+                    onPullEnd = {},
+                )
+            }
+        }
+        write(image, "relay-title-band.png")
+    }
+
+    private fun playlistState() = sampleState().copy(
+        favoriteTrackKeys = setOf(trackKey(tracks[0]), trackKey(tracks[1])),
+        playlists = listOf(Playlist(1L, "road trip")),
+        playlistTracks = mapOf(1L to listOf(tracks[1], tracks[0], tracks[2])),
+    )
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun rendersPlaylistsShell() {
+        val image = renderComposeScene(width = 780, height = 1688, density = Density(2f)) {
+            RelayAppContent(
+                state = playlistState(),
+                actions = sampleActions(),
+                initialDestination = RelayDestination(PLAYLISTS_VIEW),
+            )
+        }
+        write(image, "relay-playlists.png")
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun rendersLikedPlaylistPage() {
+        val image = renderComposeScene(width = 780, height = 1688, density = Density(2f)) {
+            RelayAppContent(
+                state = playlistState(),
+                actions = sampleActions(),
+                initialDestination = RelayDestination(PLAYLISTS_VIEW, likedOpen = true),
+            )
+        }
+        write(image, "relay-liked-page.png")
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun rendersLyricsSheet() {
+        val image = renderComposeScene(width = 780, height = 1688, density = Density(2f)) {
+            RelayAppContent(
+                state = sampleState(),
+                actions = sampleActions(),
+                initialDestination = RelayDestination(NOW_PLAYING_VIEW, playerSheet = PlayerSheet.LYRICS),
+            )
+        }
+        write(image, "relay-lyrics-sheet.png")
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun rendersFullScreenLyrics() {
+        val state = sampleState().copy(
+            lyricsText = "[00:00.00]The first line\n[00:05.00]The second line\n[00:10.00]The third line",
+            lyricsTrackKey = trackKey(tracks[0]),
+        )
+        val image = renderComposeScene(width = 780, height = 1688, density = Density(2f)) {
+            RelayAppContent(
+                state = state,
+                actions = sampleActions(),
+                initialDestination = RelayDestination(NOW_PLAYING_VIEW, lyricsScreenOpen = true),
+            )
+        }
+        write(image, "relay-lyrics-full-screen.png")
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun swipesToRepositoriesTabOnSources() {
+        val scene = ImageComposeScene(width = 780, height = 1688, density = Density(2f)) {
+            RelayAppContent(state = sampleState(), actions = sampleActions(), initialView = EXTENSIONS_VIEW)
+        }
+        var now = 0L
+        scene.render(now)
+        // the second tab in the sources tab strip
+        scene.sendPointerEvent(PointerEventType.Press, Offset(400f, 190f), timeMillis = now, type = PointerType.Touch)
+        scene.sendPointerEvent(PointerEventType.Release, Offset(400f, 190f), timeMillis = now + 50_000_000L, type = PointerType.Touch)
+        repeat(20) { now += 16_000_000L; scene.render(now) }
+        write(scene.render(now), "relay-sources-repositories-tab.png")
+        scene.close()
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun opensTrackOptionsAccordionInline() {
+        val scene = ImageComposeScene(width = 780, height = 1688, density = Density(2f)) {
+            RelayAppContent(state = sampleState(), actions = sampleActions(), initialView = LIBRARY_VIEW)
+        }
+        var now = 0L
+        scene.render(now)
+        // switch Library to tracks
+        scene.sendPointerEvent(PointerEventType.Press, Offset(55f, 180f), timeMillis = now, type = PointerType.Touch)
+        scene.sendPointerEvent(PointerEventType.Release, Offset(55f, 180f), timeMillis = now + 40_000_000L, type = PointerType.Touch)
+        repeat(20) { now += 16_000_000L; scene.render(now) }
+        write(scene.render(now), "relay-library-tracks.png")
+        // the first row's three-dot menu
+        scene.sendPointerEvent(PointerEventType.Press, Offset(748f, 380f), timeMillis = now, type = PointerType.Touch)
+        scene.sendPointerEvent(PointerEventType.Release, Offset(748f, 380f), timeMillis = now + 40_000_000L, type = PointerType.Touch)
+        repeat(20) { now += 16_000_000L; scene.render(now) }
+        write(scene.render(now), "relay-track-options-accordion.png")
         scene.close()
     }
 

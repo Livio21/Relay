@@ -744,7 +744,7 @@ private fun RelaySheet(
                         BasicText(title.lowercase(), style = RelayType.Kicker.copy(color = RelayColors.Signal))
                         Spacer(Modifier.weight(1f))
                         RelayIconButton(
-                            icon = RelayIcons.Close,
+                            icon = RelayIcons.ChevronDown,
                             description = "Close ${title.lowercase()} sheet",
                             onClick = onDismiss,
                             tint = RelayColors.Paper,

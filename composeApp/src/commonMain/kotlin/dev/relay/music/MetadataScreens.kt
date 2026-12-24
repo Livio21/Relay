@@ -40,32 +40,6 @@ import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
 
 @Composable
-internal fun MetadataBanner(onReview: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(RelayColors.Panel)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BasicText(
-            text = "Some tracks need metadata",
-            style = RelayType.Metadata,
-            modifier = Modifier.weight(1f),
-        )
-        BasicText(
-            text = "REVIEW",
-            style = RelayType.Utility.copy(color = RelayColors.Signal),
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .semantics { contentDescription = "Review tracks that need metadata" }
-                .clickable(role = Role.Button, onClick = onReview)
-                .padding(start = 16.dp),
-        )
-    }
-}
-
-@Composable
 internal fun MetadataReview(
     track: Track,
     candidates: List<MetadataCandidate>,

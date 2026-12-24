@@ -33,6 +33,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(libs.compose.foundation)
+            // Common BackHandler: local overlays (track accordion, new-playlist sheet) close on system back before the activity exit flow.
+            implementation(libs.compose.ui.backhandler)
             implementation(compose.components.resources)
             implementation(libs.coil.compose)
             implementation(libs.kotlinx.coroutines.core)

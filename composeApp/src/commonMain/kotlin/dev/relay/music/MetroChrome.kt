@@ -8,6 +8,11 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -24,28 +29,41 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import coil3.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import dev.relay.music.haptics.HapticAction
@@ -62,149 +80,219 @@ internal data class MetroSection(
 )
 
 /**
- * Metro hub: the current section title is the menu trigger; only a 64dp slice of the next
- * section's title peeks in at the right edge. The page itself stays full width.
+ * Page shell for the pivot. The hub lives inside the page, so its title, sliver and content
+ * travel in the same horizontal swipe. The page content runs the full height beneath the hub;
+ * the hub overlays it and blurs a snapshot of the live pixels passing under it (no duplicated
+ * artwork). Below Android 12 the blur is a no-op and the ink scrim still keeps the title legible.
  */
-private data class HubState(
-    val title: String,
-    val nextTitle: String,
-    val isPage: Boolean,
-    val sectionIndex: Int,
-)
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+internal fun RelayPageScaffold(
+    showHeader: Boolean,
+    showRule: Boolean,
+    modifier: Modifier = Modifier,
+    header: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (!showHeader) {
+        Box(modifier.fillMaxSize()) { content() }
+        return
+    }
+    val snapshot = rememberGraphicsLayer()
+    Box(modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    snapshot.record { this@drawWithContent.drawContent() }
+                    drawLayer(snapshot)
+                }
+                .padding(top = 65.dp),
+        ) { content() }
+        Column(modifier = Modifier.align(Alignment.TopStart).fillMaxWidth()) {
+            Box(modifier = Modifier.fillMaxWidth().height(64.dp).clipToBounds()) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .blur(22.dp)
+                        .drawBehind { drawLayer(snapshot) },
+                )
+                Box(
+                    modifier = Modifier.matchParentSize().background(
+                        Brush.verticalGradient(
+                            0f to RelayColors.Ink.copy(alpha = 0.78f),
+                            0.7f to RelayColors.Ink.copy(alpha = 0.64f),
+                            1f to RelayColors.Ink.copy(alpha = 0.56f),
+                        ),
+                    ),
+                )
+                header()
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(if (showRule) RelayColors.Line else Color.Transparent),
+            )
+        }
+    }
+}
 
-private const val HUB_SECTION_COUNT = 6
+private const val TITLE_BLOCK_FRACTION = 0.82f
+private const val TITLE_EDGE_MARGIN_DP = 20
 
 /**
- * One persistent hub above the pager.
+ * The titles are one continuous band, wider than the screen: all six section titles sit in
+ * one Row (three cycles, so it can wrap) and the band is translated from the pager's
+ * fractional offset. At rest the current title starts 20 dp from the left and the next
+ * section's **own** title peeks in at the right edge — there is no copied next-title sliver.
+ * The band scrolls at 0.82x the pager, so it lags the content by 18% (a subtle parallax).
  *
- * The section type is the giant lowercase title with a heading menu chevron and the next
- * section's title sliver. The page type is a back arrow and the parent section title. The whole
- * hub content swaps in place, direction-aware for sibling sections and a crossfade for a type
- * change. The strip never clips the content: it is a frosted layer (blurred cover + ink scrim)
- * and the Now Playing sheet slides beneath it.
+ * Tapping the current title opens the sections menu; tapping a peeking title goes straight
+ * to that section. Dragging down opens the menu (same gesture as before). Horizontal drags
+ * are not consumed, so the pager underneath still swipes.
  */
 @Composable
-internal fun MetroPageHeading(
-    title: String,
-    nextTitle: String,
+internal fun PanoramaTitles(
+    pagerState: PagerState,
+    titles: List<String>,
+    activeIndex: Int,
     onOpenSections: () -> Unit,
-    onNext: () -> Unit,
-    onBack: (() -> Unit)?,
+    onSelectSection: (Int) -> Unit,
+    onPullDown: (Float) -> Unit,
+    onPullEnd: () -> Unit,
     modifier: Modifier = Modifier,
-    backdropArtworkUri: String? = null,
-    sectionIndex: Int = 0,
 ) {
-    Box(
+    val count = titles.size
+    if (count == 0) return
+    val dragRangePx = with(LocalDensity.current) { 220.dp.toPx() }
+    val pullDown by rememberUpdatedState(onPullDown)
+    val pullEnd by rememberUpdatedState(onPullEnd)
+    val scope = rememberCoroutineScope()
+    // The band overlays the pager, so horizontal drags start on the band must be forwarded
+    // to the pager explicitly (otherwise a drag would read as a click on the title block).
+    val bandDrag = rememberDraggableState { delta ->
+        pagerState.dispatchRawDelta(-delta)
+    }
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(64.dp)
-            .zIndex(1f),
+            .clipToBounds()
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        pullDown(dragAmount / dragRangePx)
+                    },
+                    onDragEnd = { pullEnd() },
+                    onDragCancel = { pullEnd() },
+                )
+            }
+            .draggable(
+                state = bandDrag,
+                orientation = Orientation.Horizontal,
+                onDragStopped = { velocity ->
+                    val page = pagerState.currentPage
+                    val fraction = pagerState.currentPageOffsetFraction
+                    val target = when {
+                        velocity < -300f -> page + 1
+                        velocity > 300f -> if (fraction < 0f) page - 1 else page
+                        fraction >= 0.5f -> page + 1
+                        fraction <= -0.5f -> page - 1
+                        else -> page
+                    }
+                    pagerState.animateScrollToPage(target)
+                },
+            ),
+        contentAlignment = Alignment.TopStart,
     ) {
-        if (backdropArtworkUri != null) {
-            AsyncImage(
-                model = backdropArtworkUri,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize().blur(26.dp).alpha(0.85f),
-            )
-        }
-        Box(
-            modifier = Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    0f to RelayColors.Ink.copy(alpha = 0.84f),
-                    0.7f to RelayColors.Ink.copy(alpha = 0.74f),
-                    1f to RelayColors.Ink.copy(alpha = 0.64f),
-                ),
-            ),
-        )
-        AnimatedContent(
-            targetState = HubState(
-                title = title.lowercase(),
-                nextTitle = nextTitle.lowercase(),
-                isPage = onBack != null,
-                sectionIndex = sectionIndex,
-            ),
-            transitionSpec = {
-                if (initialState.isPage || targetState.isPage || initialState.sectionIndex == targetState.sectionIndex) {
-                    fadeIn(tween(180)) togetherWith fadeOut(tween(120))
-                } else {
-                    val delta = (targetState.sectionIndex - initialState.sectionIndex + HUB_SECTION_COUNT) % HUB_SECTION_COUNT
-                    val direction = if (delta in 1..HUB_SECTION_COUNT / 2) 1 else -1
-                    (slideInHorizontally(tween(220)) { width -> direction * width / 16 } + fadeIn(tween(140)))
-                        .togetherWith(slideOutHorizontally(tween(180)) { width -> -direction * width / 16 } + fadeOut(tween(110)))
+        val blockWidth = maxWidth * TITLE_BLOCK_FRACTION
+        // Do the modulo in Int first: the pager index is huge, and Int + Float would lose the
+        // low bits (1073741820f rounds to 1073741824, shifting the band by four sections).
+        var pos = (pagerState.currentPage % count) + pagerState.currentPageOffsetFraction
+        if (pos < 0f) pos += count
+        if (pos >= count) pos -= count
+        val shiftPx = with(LocalDensity.current) { blockWidth.toPx() } * (count + pos)
+        // requiredWidth would center the oversized Row inside the coerced bounds; measure the
+        // band with unbounded width and place it at x = 0 instead.
+        Layout(
+            content = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .graphicsLayer { translationX = -shiftPx },
+                ) {
+                    repeat(count * 3) { index ->
+                val section = index % count
+                val isActive = section == activeIndex
+                Box(
+                    modifier = Modifier
+                        .width(blockWidth)
+                        .fillMaxHeight()
+                        .semantics {
+                            contentDescription = if (isActive) {
+                                "Open sections"
+                            } else {
+                                "Go to ${titles[section].lowercase()}"
+                            }
+                        }
+                        .clickable(role = Role.Button) {
+                            if (isActive) onOpenSections() else onSelectSection(section)
+                        },
+                ) {
+                    BasicText(
+                        text = titles[section].lowercase(),
+                        style = RelayType.SectionTitle.copy(
+                            color = if (isActive) RelayColors.Paper else RelayColors.Muted,
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = TITLE_EDGE_MARGIN_DP.dp),
+                    )
+                        }
+                    }
                 }
             },
-            label = "hub",
-            modifier = Modifier.matchParentSize(),
-        ) { state ->
-            if (state.isPage) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RelayIconButton(
-                        icon = RelayIcons.Back,
-                        description = "Back",
-                        onClick = { onBack?.invoke() },
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
-                    BasicText(
-                        text = state.title,
-                        style = RelayType.SectionTitle.copy(color = RelayColors.Paper),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    )
-                }
-            } else {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(end = 64.dp)
-                            .padding(start = 12.dp)
-                            .clickable(role = Role.Button) { onOpenSections() }
-                            .semantics { contentDescription = "Open sections" },
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
-                        BasicText(
-                            text = state.title,
-                            style = RelayType.SectionTitle.copy(color = RelayColors.Paper),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                            modifier = Modifier.weight(1f),
-                        )
-                        RelayIcon(
-                            icon = RelayIcons.ChevronDown,
-                            description = null,
-                            tint = RelayColors.Signal,
-                            size = 20.dp,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .width(64.dp)
-                            .height(64.dp)
-                            .clipToBounds()
-                            .clickable(role = Role.Button) { onNext() }
-                            .semantics { contentDescription = "Go to ${state.nextTitle}" }
-                            .padding(start = 8.dp),
-                        contentAlignment = Alignment.BottomStart,
-                    ) {
-                        BasicText(
-                            text = state.nextTitle,
-                            style = RelayType.SectionTitle.copy(color = RelayColors.Muted),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                        )
-                    }
-                }
+            modifier = Modifier.fillMaxSize(),
+        ) { measurables, constraints ->
+            val band = measurables.first().measure(
+                Constraints(maxWidth = Int.MAX_VALUE, maxHeight = constraints.maxHeight),
+            )
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                band.placeRelative(0, 0)
             }
         }
+    }
+}
+
+/** Page-type hub: back arrow plus the parent section title. */
+@Composable
+internal fun PageHubOverlay(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().height(64.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RelayIconButton(
+            icon = RelayIcons.Back,
+            description = "Back",
+            onClick = onBack,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+        BasicText(
+            text = title.lowercase(),
+            style = RelayType.SectionTitle.copy(color = RelayColors.Paper),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+        )
     }
 }
 

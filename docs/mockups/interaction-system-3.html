@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Relay — interaction system (mockup)</title>
+<style>
+  :root {
+    --ink: #0b0b0b;
+    --panel: #151515;
+    --line: #454545;
+    --paper: #f4f4f4;
+    --muted: #a8a8a8;
+    --signal: #ff4f00;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --s: 1;
+  }
+  * { box-sizing: border-box; }
+  html { background: #161616; }
+  body {
+    margin: 0; background: #161616; color: var(--paper);
+    font-family: var(--sans); -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 900px; margin: 0 auto; padding: 28px 28px 44px; }
+  .eyebrow { margin: 0 0 8px; font: 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--signal); }
+  h1 { margin: 0; font-size: 30px; line-height: 1.04; font-weight: 700; letter-spacing: -.02em; }
+  .dek { margin: 8px 0 0; max-width: 720px; font-size: 13px; line-height: 1.55; color: var(--muted); }
+  .frames { display: grid; grid-template-columns: 390px 390px; gap: 30px 34px; justify-content: center; margin-top: 28px; }
+  figure { margin: 0; width: 390px; }
+  figcaption { margin: 10px 0 0; font: 10px/1.5 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  figcaption b { color: var(--signal); font-weight: 400; }
+
+  .phone {
+    position: relative; width: 390px; height: 844px; overflow: hidden;
+    background: var(--ink); border: 1px solid #303030;
+    display: flex; flex-direction: column;
+  }
+  .phone i { display: block; }
+  .rule { height: 1px; background: var(--line); flex: none; }
+  .icon { width: 24px; height: 24px; fill: currentColor; display: block; flex: none; }
+  .icon.sm { width: 20px; height: 20px; }
+  .icon.xs { width: 16px; height: 16px; }
+
+  /* section hub */
+  .hub { height: 70px; flex: none; padding: 0 12px 5px; display: flex; align-items: flex-end; justify-content: space-between; background: var(--ink); position: relative; z-index: 3; }
+  .hub.back { gap: 2px; padding-left: 4px; align-items: center; justify-content: flex-start; }
+  .hub-title { display: flex; align-items: baseline; gap: 4px; min-width: 0; color: var(--paper); }
+  .hub-title h2 { margin: 0; font-size: 48px; line-height: 1.05; font-weight: 200; letter-spacing: -1.4px; white-space: nowrap; }
+  .hub-title .chev { color: var(--signal); align-self: flex-end; margin-bottom: 6px; }
+  .peek { flex: 0 0 64px; margin-right: -12px; align-self: flex-end; font-size: 48px; line-height: 1.05; font-weight: 200; letter-spacing: -1.4px; color: var(--muted); opacity: .8; white-space: nowrap; overflow: hidden; padding-left: 10px; }
+  .backbtn { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--paper); flex: none; }
+
+  /* library */
+  .tabs { display: flex; flex: none; padding: 0 16px; }
+  .tab { flex: 1; padding-top: 12px; font-size: 18px; line-height: 20px; font-weight: 300; color: var(--muted); }
+  .tab.active { color: var(--signal); }
+  .tab .bar { height: 2px; margin-top: 12px; background: transparent; }
+  .tab.active .bar { background: var(--signal); }
+  .toolbar { display: flex; align-items: center; gap: 6px; flex: none; padding: 4px 12px 10px 16px; }
+  .search { flex: 1; align-self: stretch; display: flex; align-items: flex-end; padding-bottom: 7px; border-bottom: 1px solid var(--line); font: 10px/1 var(--mono); letter-spacing: .12em; color: var(--muted); }
+  .tb { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
+  .tb.on { color: var(--signal); }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); flex: none; }
+  .tile { background: var(--ink); }
+  .cover { position: relative; overflow: hidden; aspect-ratio: 1; background: #222; }
+  .cover::before, .cover::after { content: ""; position: absolute; display: block; }
+  .cover .s { position: absolute; z-index: 1; }
+  .c-low { background: #274843; }
+  .c-low::before { left: 14%; top: 20%; width: 58%; height: 11%; background: #d8d4b0; }
+  .c-low::after { right: 16%; bottom: 17%; width: 36%; aspect-ratio: 1; border-radius: 50%; background: #e0a35a; }
+  .c-field { background: #8a7458; }
+  .c-field::before { left: 22%; top: 20%; width: 28%; aspect-ratio: 1; border-radius: 50%; background: #3a2d21; }
+  .c-field::after { left: 26%; top: 46%; width: 60%; height: 42%; border: 2px solid #3a2d21; }
+  .c-paper { background: #d8ccb8; }
+  .c-paper::before { left: 22%; top: 28%; width: 56%; height: 34%; background: #c4412f; }
+  .c-paper::after { left: 20%; bottom: 20%; width: 58%; height: 2px; background: #222; }
+  .c-quiet { background: #1d2a44; }
+  .c-quiet::before { left: 22%; top: 20%; width: 10%; height: 60%; background: #9aa4c4; }
+  .c-quiet::after { left: 48%; top: 20%; width: 10%; height: 60%; background: #9aa4c4; }
+  .c-salt { background: #a9cdd3; }
+  .c-salt::before { left: 50%; top: 50%; width: 66%; aspect-ratio: 1; transform: translate(-50%, -50%); border: 3px solid #153a52; border-radius: 50%; }
+  .c-salt::after { left: 50%; top: 50%; width: 30%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: #153a52; }
+  .c-night { background: #14231c; }
+  .c-night::before { left: 0; top: 56%; width: 100%; height: 12%; background: #e0a35a; }
+  .c-night::after { right: 20%; top: 15%; width: 26%; aspect-ratio: 1; border-radius: 50%; background: #e0a35a; }
+  .tile-title { padding: 6px 4px 7px; font-size: 13px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+  .tile.playing { outline: 2px solid var(--signal); outline-offset: -2px; }
+  .tile.playing .tile-title { color: var(--signal); }
+
+  .recent { display: flex; align-items: center; gap: 14px; padding: 8px 16px 10px; flex: none; }
+  .recent .rl { font: 9px/1 var(--mono); letter-spacing: .12em; color: var(--muted); }
+  .recent .ri { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .recent .ri .cover { width: 34px; height: 34px; aspect-ratio: auto; flex: none; }
+  .recent .ri .rt { font-size: 11px; font-weight: 600; white-space: nowrap; }
+
+  /* mini player */
+  .spacer { flex: 1; }
+  .mini { flex: none; position: relative; background: var(--panel); }
+  .mini .dur { height: 3px; background: #3d3d3d; }
+  .mini .dur i { display: block; height: 3px; width: 31%; background: var(--signal); }
+  .mini-row { height: 63px; display: flex; align-items: center; }
+  .mini .cover { width: 56px; height: 56px; aspect-ratio: auto; flex: none; margin-left: 8px; }
+  .mini-id { flex: 1; min-width: 0; padding: 0 12px 0 14px; }
+  .mini-id .t { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; }
+  .mini-id .a { margin-top: 2px; font-size: 12px; color: var(--muted); }
+
+  /* album page */
+  .album-hero { display: flex; gap: 16px; padding: 16px; flex: none; }
+  .art150 { width: 150px; height: 150px; flex: none; }
+  .art150 .cover { width: 100%; height: 100%; aspect-ratio: auto; }
+  .kicker { font: 9px/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .hero-title { margin: 5px 0 0; font-size: 36px; line-height: 34px; font-weight: 200; letter-spacing: -.6px; white-space: nowrap; overflow: hidden; }
+  .playdisc { width: 56px; height: 56px; border-radius: 50%; background: var(--signal); color: var(--ink); display: flex; align-items: center; justify-content: center; margin-top: 11px; }
+  .playdisc .icon { width: 28px; height: 28px; }
+  .tracklist { flex: 1; min-height: 0; overflow: hidden; }
+  .trow { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 54px; border-top: 1px solid var(--line); }
+  .trow .num { width: 22px; flex: none; font: 10px/1 var(--mono); color: var(--muted); }
+  .trow .tt { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; }
+  .trow .ta { flex: none; font-size: 12px; color: var(--muted); }
+  .trow .du { flex: none; width: 36px; text-align: right; font: 10px/1 var(--mono); color: var(--muted); }
+  .trow.here .num, .trow.here .tt { color: var(--signal); }
+  .trow .more { width: 32px; align-self: stretch; display: flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
+
+  /* now playing + sheet */
+  .pane { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+  .player-up { position: absolute; left: 0; right: 0; bottom: 0; background: var(--ink); }
+  .bigart { width: 100%; aspect-ratio: 1; }
+  .bigart .cover { width: 100%; height: 100%; aspect-ratio: auto; }
+  .np-id { padding: 4px 16px 0; }
+  .np-id .t { font-size: 40px; line-height: 38px; font-weight: 200; letter-spacing: -.6px; white-space: nowrap; overflow: hidden; color: var(--paper); }
+  .np-id .a { margin-top: 4px; font-size: 25px; line-height: 27px; font-weight: 300; color: var(--paper); }
+  .np-id .b { margin-top: 6px; }
+  .np-prog { margin: 8px 16px 0; }
+  .np-prog .bar { height: 3px; background: #3d3d3d; position: relative; }
+  .np-prog .bar i { position: absolute; inset: 0 auto 0 0; width: 32%; background: var(--signal); }
+  .np-prog .times { display: flex; justify-content: space-between; margin-top: 5px; font: 10px/1 var(--mono); color: var(--paper); }
+  .np-transport { display: flex; align-items: center; justify-content: space-between; padding: 8px 22px 0; }
+  .circ { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--paper); flex: none; }
+  .circ.play { width: 54px; height: 54px; background: var(--signal); border-color: var(--signal); color: var(--ink); }
+  .np-secondary { display: flex; justify-content: space-around; padding: 2px 40px 0; height: 44px; align-items: center; }
+  .np-secondary .ib { color: var(--muted); }
+  .np-secondary .ib.on { color: var(--signal); }
+  .sheet { flex: none; background: var(--panel); border-top: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
+  .sheet-head { height: 48px; flex: none; display: flex; align-items: center; padding: 0 4px 0 16px; gap: 8px; }
+  .sheet-head .lab { font: 10px/1 var(--mono); letter-spacing: .12em; color: var(--signal); }
+  .sheet-head .lab.muted { color: var(--muted); }
+  .sheet-head .grow { flex: 1; }
+  .close { width: 40px; height: 40px; border-radius: 50%; background: #303030; color: var(--paper); display: flex; align-items: center; justify-content: center; flex: none; margin: 4px; }
+  .orow { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-top: 1px solid #2a2a2a; }
+  .orow .ol { flex: 1; font-size: 14px; color: var(--paper); }
+  .orow .ov { font: 10px/1 var(--mono); letter-spacing: .08em; color: var(--muted); text-transform: uppercase; }
+  .orow .icon { color: var(--muted); }
+
+  /* settings category + picker */
+  .setting-hero { padding: 16px 16px 12px; flex: none; }
+  .setting-hero h3 { margin: 0; font-size: 40px; line-height: 38px; font-weight: 200; letter-spacing: -.6px; }
+  .srow { height: 58px; flex: none; display: flex; align-items: center; padding: 0 16px; gap: 10px; border-top: 1px solid var(--line); }
+  .srow .sl { flex: 1; font-size: 19px; font-weight: 300; color: var(--paper); }
+  .srow .sv { font: 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .srow .icon { color: var(--muted); }
+  .dim { position: absolute; inset: 0; background: rgba(0,0,0,.6); z-index: 4; }
+  .float-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; }
+  .pick { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-top: 1px solid #2a2a2a; font-size: 19px; font-weight: 300; }
+  .pick .grow { flex: 1; }
+  .pick .icon { color: var(--signal); }
+  .pick.sel { color: var(--signal); }
+
+
+  /* frosted hub: content may pass beneath it */
+  .hub.frost { position: absolute; top: 0; left: 0; right: 0; z-index: 3; background: rgba(11,11,11,.56);
+    -webkit-backdrop-filter: blur(22px) saturate(1.1); backdrop-filter: blur(22px) saturate(1.1); }
+  .hub.frost::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--line); }
+
+  /* settings categories stay inline disclosures */
+  .acc-head { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 63px; flex: none;
+    border-bottom: 1px solid var(--line); font-size: 26px; line-height: 28px; font-weight: 300;
+    letter-spacing: -.2px; color: var(--paper); }
+  .acc-head .grow { flex: 1; }
+  .acc-head svg { color: var(--muted); }
+  .acc-head.open { color: var(--signal); }
+  .acc-head.open svg { color: var(--signal); }
+  .acc-body { background: var(--panel); padding: 2px 16px 10px; border-bottom: 1px solid var(--line); }
+  .acc-body .srow { height: 48px; border-top: 1px solid #303030; }
+  .acc-body .srow:first-child { border-top: 0; }
+
+  .hubtypes { display: grid; grid-template-columns: 390px 390px; gap: 34px; justify-content: center; }
+  .ht { border: 1px solid var(--line); overflow: hidden; }
+  .ht .hub { height: 64px; }
+  .ht-cap { padding: 7px 12px 8px; font: 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase;
+    color: var(--muted); border-top: 1px solid var(--line); }
+
+  /* system map + parallax */
+  .spec { margin-top: 34px; }
+  .spec h4 { margin: 0 0 10px; font: 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--signal); font-weight: 400; }
+  .ladder { border: 1px solid var(--line); }
+  .rung { display: flex; align-items: baseline; gap: 14px; padding: 11px 14px; }
+  .rung + .rung { border-top: 1px solid var(--line); }
+  .lvl { flex: 0 0 76px; font: 11px/1 var(--mono); letter-spacing: .12em; color: var(--paper); }
+  .what { flex: 1; font-size: 13px; color: var(--muted); }
+  .back { flex: 0 0 160px; font: 10px/1.4 var(--mono); color: var(--muted); text-align: right; }
+  .legend { margin-top: 10px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+  .par { margin-top: 20px; border: 1px solid var(--line); padding: 14px; }
+  .prow { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .prow .pn { flex: 0 0 110px; font: 10px/1 var(--mono); letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
+  .ptrack { position: relative; flex: 1; height: 16px; background: #1e1e1e; border-left: 1px solid var(--line); }
+  .ptrack i { position: absolute; top: 3px; left: 0; height: 10px; background: var(--signal); opacity: .85; }
+  .prow .pf { flex: 0 0 84px; text-align: right; font: 10px/1 var(--mono); color: var(--muted); }
+  .note { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+</style>
+</head>
+<body>
+<!-- icon sprite: Material Icons (Apache-2.0) paths already used by Relay -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41Z"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41Z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5Zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14Z"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="M3 18h6v-2H3v2ZM3 6v2h18V6H3Zm0 7h12v-2H3v2Z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><path d="M3 3h8v8H3V3Zm10 0h8v8h-8V3ZM3 13h8v8H3v-8Zm10 0h8v8h-8v-8Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14Zm8-14v14h4V5h-4Z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 6h2v12H6V6Zm3.5 6 8.5 6V6l-8.5 6Z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m6 18 8.5-6L6 6v12ZM16 6v12h2V6h-2Z"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><path d="M15 6H3v2h12V6Zm0 4H3v2h12v-2ZM3 16h8v-2H3v2Zm14-10v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5Z"/></symbol>
+  <symbol id="i-lyrics" viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6Z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2Zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2Zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2Z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41Z"/></symbol>
+</svg>
+
+
+<style>
+  .swipe-track { display: flex; width: 780px; height: 100%; transform: translateX(-255px); }
+  .pg { width: 390px; height: 100%; flex: none; display: flex; flex-direction: column; overflow: hidden; }
+  .plrow { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .plart { width: 56px; height: 56px; flex: none; }
+  .plname { font-size: 20px; font-weight: 300; }
+  .plmeta { margin-top: 3px; font: 9px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .pulledmenu { position: absolute; left: 0; right: 0; top: 120px; bottom: 0; background: var(--ink); border-top: 1px solid var(--line); z-index: 4; }
+  .menusig { padding: 22px 24px 14px; font-size: 30px; line-height: 1; font-weight: 300; font-style: italic; color: rgba(244,244,244,.62); }
+  .menuitem { display: flex; align-items: center; gap: 12px; padding: 12px 24px; border-top: 1px solid var(--line); }
+  .menuitem .mn { flex: 1; font-size: 28px; line-height: 30px; font-weight: 200; letter-spacing: -.5px; }
+  .menuitem .mc { color: var(--muted); }
+  .menuitem.here .mn { color: var(--signal); }
+  .menuitem.here .mc { color: var(--signal); }
+  .menuitem .mico { width: 22px; height: 22px; border: 1px solid var(--muted); }
+  .menuitem.here .mico { border-color: var(--signal); }
+  .edit { padding: 8px 10px; font: 10px/1 var(--mono); letter-spacing: .1em; color: var(--signal); }
+  .sheet-head .lab.muted { color: var(--muted); }
+  .qrow { display: flex; align-items: center; gap: 10px; padding: 6px 16px; border-top: 1px solid #2a2a2a; height: 48px; flex: none; }
+  .qn { width: 18px; flex: none; font: 10px/1 var(--mono); color: var(--muted); }
+  .qart { width: 30px; height: 30px; flex: none; }
+  .qmeta { flex: 1; min-width: 0; }
+  .qt { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; }
+  .qa { margin-top: 2px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .qd { flex: none; font: 10px/1 var(--mono); color: var(--muted); }
+  .qrow.here .qn, .qrow.here .qt { color: var(--signal); }
+  .editrow { display: flex; align-items: center; gap: 6px; padding: 4px 8px 10px; border-top: 1px solid #2a2a2a; }
+  .editrow .tb { width: 44px; height: 44px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font: 10px/1 var(--mono); color: var(--muted); flex: 1; }
+</style>
+
+<div class="page">
+  <p class="eyebrow">RELAY / INTERACTION SYSTEM — REVISION 3</p>
+  <h1>One page, one title. Real frost. Queue is a sheet.</h1>
+  <p class="dek">The title belongs to its page and travels with it. Pull the title down and the section list follows. The strip is a live backdrop blur, so nothing is duplicated or cut. Queue joins lyrics and options as a sheet.</p>
+
+  <div class="frames">
+    <figure>
+      <div class="phone">
+        <div class="swipe-track">
+          <div class="pg">
+            <div class="hub">
+              <div class="hub-title"><h2>playing</h2><svg class="icon sm chev"><use href="#i-chev-d"/></svg></div>
+              <div class="peek">playlists</div>
+            </div>
+            <div class="rule"></div>
+            <div class="bigart"><div class="cover c-low"></div></div>
+            <div class="np-id">
+              <div class="t">The Long Way Home</div>
+              <div class="a">Harbor Lights</div>
+              <div class="b kicker">LOW TIDE</div>
+            </div>
+          </div>
+          <div class="pg">
+            <div class="hub">
+              <div class="hub-title"><h2>playlists</h2><svg class="icon sm chev"><use href="#i-chev-d"/></svg></div>
+              <div class="peek">insights</div>
+            </div>
+            <div class="rule"></div>
+            <div class="plrow"><div class="plart cover c-salt"></div><div><div class="plname">Late night</div><div class="plmeta">12 tracks</div></div></div>
+            <div class="plrow"><div class="plart cover c-quiet"></div><div><div class="plname">Long drive</div><div class="plmeta">8 tracks</div></div></div>
+            <div class="plrow"><div class="plart cover c-paper"></div><div><div class="plname">Sunday</div><div class="plmeta">15 tracks</div></div></div>
+            <div class="plrow"><div class="plart cover c-night"></div><div><div class="plname">Focus</div><div class="plmeta">6 tracks</div></div></div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>Title is the page</b> — the header slides with its own content in the same swipe. No separate title animation.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone" style="position:relative">
+        <div class="hub" style="position:absolute;left:0;right:0;top:0;z-index:2">
+          <div class="hub-title"><h2>playing</h2><svg class="icon sm chev"><use href="#i-chev-d"/></svg></div>
+          <div class="peek">playlists</div>
+        </div>
+        <div class="rule" style="position:absolute;left:0;right:0;top:64px;z-index:2"></div>
+        <div class="pulledmenu">
+          <div class="menusig">Filan Fisteku</div>
+          <div class="menuitem"><div class="mico"></div><div class="mn">library</div><svg class="icon sm mc"><use href="#i-chev-r"/></svg></div>
+          <div class="menuitem here"><div class="mico"></div><div class="mn">playing</div><svg class="icon sm mc"><use href="#i-chev-r"/></svg></div>
+          <div class="menuitem"><div class="mico"></div><div class="mn">playlists</div><svg class="icon sm mc"><use href="#i-chev-r"/></svg></div>
+          <div class="menuitem"><div class="mico"></div><div class="mn">insights</div><svg class="icon sm mc"><use href="#i-chev-r"/></svg></div>
+        </div>
+      </div>
+      <figcaption><b>Pull the title down</b> — the section list follows the finger from the title strip, then snaps open or away. A click still opens it.</figcaption>
+    </figure>
+
+<figure>
+      <div class="phone">
+        <div class="pane" style="position:absolute;inset:0;z-index:0">
+            <div class="player-up" style="bottom:306px">
+              <div class="bigart"><div class="cover c-low"></div></div>
+              <div class="np-id">
+                <div class="t">The Long Way Home</div>
+                <div class="a">Harbor Lights</div>
+                <div class="b kicker">LOW TIDE</div>
+              </div>
+              <div class="np-prog">
+                <div class="bar"><i></i></div>
+                <div class="times"><span>01:12</span><span>03:42</span></div>
+              </div>
+              <div class="np-transport">
+                <div class="circ"><svg class="icon sm"><use href="#i-sort"/></svg></div>
+                <div class="circ"><svg class="icon sm"><use href="#i-prev"/></svg></div>
+                <div class="circ play"><svg class="icon"><use href="#i-pause"/></svg></div>
+                <div class="circ"><svg class="icon sm"><use href="#i-next"/></svg></div>
+                <div class="circ"><svg class="icon sm"><use href="#i-sort"/></svg></div>
+              </div>
+              <div class="np-secondary">
+                <div class="ib"><svg class="icon sm"><use href="#i-queue"/></svg></div>
+                <div class="ib"><svg class="icon sm"><use href="#i-lyrics"/></svg></div>
+                <div class="ib on"><svg class="icon sm"><use href="#i-more"/></svg></div>
+              </div>
+            </div>
+        </div>
+        <div class="hub frost">
+          <div class="hub-title"><h2>playing</h2><svg class="icon sm chev"><use href="#i-chev-d"/></svg></div>
+          <div class="peek">playlists</div>
+        </div>
+          <div class="sheet" style="position:absolute;left:0;right:0;bottom:0;z-index:2;height:306px">
+            <div class="sheet-head">
+              <span class="lab">PLAYER OPTIONS</span>
+              <span class="grow"></span>
+              <span class="close"><svg class="icon sm"><use href="#i-chev-d"/></svg></span>
+            </div>
+            <div class="orow"><span class="ol">repeat</span><span class="ov">off</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="orow"><span class="ol">shuffle</span><span class="ov">off</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="orow"><span class="ol">shuffle mode</span><span class="ov">default</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="orow"><span class="ol">sleep timer</span><span class="ov">off</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="orow"><span class="ol">lyrics</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+            <div class="orow"><span class="ol">lyrics file</span><span class="ov">import · export</span><svg class="icon sm"><use href="#i-chev-r"/></svg></div>
+          </div>
+      </div>
+      <figcaption><b>True frost</b> — the strip blurs the live content passing beneath it. No second artwork, no cut bar.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="pane" style="position:absolute;inset:0;z-index:0">
+          <div class="player-up" style="bottom:332px">
+            <div class="bigart"><div class="cover c-low"></div></div>
+            <div class="np-id">
+              <div class="t">The Long Way Home</div>
+              <div class="a">Harbor Lights</div>
+            </div>
+            <div class="np-prog">
+              <div class="bar"><i></i></div>
+              <div class="times"><span>01:12</span><span>03:42</span></div>
+            </div>
+            <div class="np-transport">
+              <div class="circ"><svg class="icon sm"><use href="#i-sort"/></svg></div>
+              <div class="circ"><svg class="icon sm"><use href="#i-prev"/></svg></div>
+              <div class="circ play"><svg class="icon"><use href="#i-pause"/></svg></div>
+              <div class="circ"><svg class="icon sm"><use href="#i-next"/></svg></div>
+              <div class="circ"><svg class="icon sm"><use href="#i-sort"/></svg></div>
+            </div>
+            <div class="np-secondary">
+              <div class="ib on"><svg class="icon sm"><use href="#i-queue"/></svg></div>
+              <div class="ib"><svg class="icon sm"><use href="#i-lyrics"/></svg></div>
+              <div class="ib"><svg class="icon sm"><use href="#i-more"/></svg></div>
+            </div>
+          </div>
+        </div>
+        <div class="hub frost">
+          <div class="hub-title"><h2>playing</h2><svg class="icon sm chev"><use href="#i-chev-d"/></svg></div>
+          <div class="peek">playlists</div>
+        </div>
+        <div class="sheet" style="position:absolute;left:0;right:0;bottom:0;z-index:2;height:332px">
+          <div class="sheet-head">
+            <span class="lab">QUEUE</span>
+            <span class="lab muted">· 3 TRACKS</span>
+            <span class="grow"></span>
+            <span class="edit">EDIT</span>
+            <span class="close"><svg class="icon sm"><use href="#i-chev-d"/></svg></span>
+          </div>
+          <div class="qrow here"><span class="qn">01</span><div class="qart cover c-low"></div><div class="qmeta"><div class="qt">The Long Way Home</div><div class="qa">Harbor Lights</div></div><span class="qd">03:42</span></div>
+          <div class="qrow"><span class="qn">02</span><div class="qart cover c-night"></div><div class="qmeta"><div class="qt">Slow Return</div><div class="qa">Harbor Lights</div></div><span class="qd">04:18</span></div>
+          <div class="qrow"><span class="qn">03</span><div class="qart cover c-field"></div><div class="qmeta"><div class="qt">Field Notes</div><div class="qa">North Signal</div></div><span class="qd">03:21</span></div>
+        </div>
+      </div>
+      <figcaption><b>Queue is a sheet</b> — the drawer icon opens it under the same header, like lyrics and options. EDIT exposes reorder and remove.</figcaption>
+    </figure>
+  </div>
+
+  <section class="spec">
+    <h4>WHAT CHANGES</h4>
+    <p class="legend" style="margin:0 0 10px">Sheets close with a downward chevron (the direction they leave the screen), not an ×.</p>
+    <div class="ladder">
+      <div class="rung"><span class="lvl">MOVE</span><span class="what">the hub is drawn inside each page, so title, art and list travel in the same swipe (and the next title sliver goes with its page)</span><span class="back">no crossfade between sections</span></div>
+      <div class="rung"><span class="lvl">FROST</span><span class="what">the header clips and blurs a snapshot of the live page content from the pixels behind it</span><span class="back">no second album-art image</span></div>
+      <div class="rung"><span class="lvl">EDGE</span><span class="what">the page content runs full height; the header is an overlay on top</span><span class="back">art flows under the strip — no cut bar</span></div>
+      <div class="rung"><span class="lvl">SHEET</span><span class="what">queue becomes a third sheet next to lyrics and options; it follows the real play order (turning shuffle on/off reorders the queue), and the separate queue page goes</span><span class="back">one sheet, one back layer</span></div>
+      <div class="rung"><span class="lvl">SHUFFLE</span><span class="what">SHUFFLE ON applies the active profile order to the queue; SHUFFLE OFF restores the stored order; RESHUFFLE makes a new order — the sheet is always what plays</span><span class="back">native ExoPlayer shuffle is replaced</span></div>
+      <div class="rung"><span class="lvl">PULL</span><span class="what">dragging down on the root section title reveals the section list progressively; it snaps on release</span><span class="back">click still opens; back still closes</span></div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

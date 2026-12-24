@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay — review round 5 mockup</title>
+<style>
+  :root { --ink:#0b0b0b; --panel:#151515; --line:#454545; --soft:#2b2b2b; --paper:#f4f4f4; --muted:#a8a8a8; --signal:#ff4f00; --sans:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif; --mono:ui-monospace,Menlo,monospace; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#060606; color:var(--paper); font-family:var(--sans); -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:1510px; margin:0 auto; padding:36px 32px 70px; }
+  .eyebrow { margin:0 0 8px; color:var(--signal); font:11px/1 var(--mono); letter-spacing:.14em; text-transform:uppercase; }
+  h1 { margin:0; font-size:34px; letter-spacing:-.025em; line-height:1.05; }
+  .lede { margin:12px 0 0; max-width:980px; color:var(--muted); font-size:14px; line-height:1.5; }
+  .assume { margin:20px 0 0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 26px; max-width:1180px; padding:14px 16px; border:1px solid var(--line); }
+  .assume div { font-size:12px; line-height:1.5; color:#ddd; }
+  .assume b { color:var(--signal); font:10px/1 var(--mono); letter-spacing:.09em; text-transform:uppercase; display:block; margin-bottom:3px; }
+  .grid { margin-top:30px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:28px 26px; align-items:start; }
+  .card { border:1px solid var(--line); background:#0d0d0d; padding:16px 16px 18px; }
+  .cardhead { display:flex; align-items:baseline; gap:9px; margin:0 0 5px; }
+  .num { color:var(--signal); font:12px/1 var(--mono); }
+  .card h2 { margin:0; font-size:17px; font-weight:600; letter-spacing:-.01em; }
+  .quote { margin:0 0 13px; color:var(--muted); font-size:11px; line-height:1.45; }
+  .phone { width:330px; max-width:100%; margin:0 auto; border:1px solid var(--line); background:var(--ink); color:var(--paper); font-size:11px; line-height:1.2; overflow:hidden; }
+  .compact { width:100%; }
+  .phone + .phone { margin-top:12px; }
+  .status { display:flex; justify-content:space-between; align-items:center; padding:7px 12px 3px; color:#bdbdbd; font:9px/1 var(--mono); }
+  .band { position:relative; display:flex; align-items:flex-end; height:56px; overflow:hidden; border-bottom:1px solid var(--line); }
+  .band .title { white-space:nowrap; font-size:46px; line-height:.94; letter-spacing:-.045em; padding-left:12px; color:var(--paper); }
+  .band .next { white-space:nowrap; font-size:46px; line-height:.94; letter-spacing:-.045em; color:#b0b0b0; margin-left:auto; transform:translateX(30px); }
+  .band .back { font-size:24px; padding:0 8px 8px 10px; }
+  .band.page .title { font-size:36px; padding-left:0; letter-spacing:-.03em; }
+  .tabs { display:flex; gap:28px; padding:0 14px; border-bottom:1px solid var(--line); }
+  .tab { padding:9px 0 6px; color:var(--muted); font-size:17px; border-bottom:2px solid transparent; white-space:nowrap; }
+  .tab.on { color:var(--signal); border-bottom-color:var(--signal); }
+  .toolbar { display:flex; align-items:center; gap:10px; padding:9px 14px 7px; border-bottom:1px solid var(--line); color:var(--muted); }
+  .toolbar .search { flex:1; padding-bottom:4px; border-bottom:1px solid var(--line); font-size:12px; }
+  .toolbar .icon { font-size:15px; color:var(--muted); }
+  .trow { display:flex; align-items:center; gap:9px; padding:7px 12px; border-bottom:1px solid var(--soft); }
+  .art { flex:none; width:34px; height:34px; background:#1d1d1d; border:1px solid #333; display:flex; align-items:center; justify-content:center; font-size:14px; }
+  .art.cover { background:linear-gradient(135deg,#dfe8ef,#7a9bad); color:#0b0b0b; font-size:7px; font-family:var(--mono); text-align:center; }
+  .art.cover.red { background:linear-gradient(135deg,#9d1c1c,#e28b42); }
+  .noart { font-size:6px; letter-spacing:.04em; color:#9b9b9b; font-family:var(--mono); }
+  .tinfo { flex:1; min-width:0; }
+  .tt { font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tm { font-size:9px; color:var(--muted); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .dur { font:9px/1 var(--mono); color:var(--muted); margin-left:4px; }
+  .heart { color:#a8a8a8; font-size:15px; width:24px; text-align:center; }
+  .heart.on { color:var(--signal); }
+  .more { color:#a8a8a8; font-size:16px; width:18px; text-align:center; letter-spacing:0; }
+  .mini { display:flex; align-items:center; gap:8px; border-top:1px solid var(--line); background:#151515; padding:6px 10px; }
+  .mini .art { width:26px; height:26px; }
+  .mini .tt { font-size:11px; }
+  .mini .tm { font-size:8px; }
+  .mini .ctl { margin-left:auto; color:var(--paper); font-size:11px; letter-spacing:3px; white-space:nowrap; }
+  .note { margin:13px 0 0; padding:0 0 0 15px; list-style:none; font-size:11.5px; line-height:1.5; color:#cfcfcf; }
+  .note li { position:relative; margin:4px 0; }
+  .note li::before { content:""; position:absolute; left:-15px; top:6px; width:7px; height:7px; border:1px solid var(--signal); }
+  .note b { color:var(--paper); font-weight:600; }
+  .tag { display:inline-block; border:1px solid var(--line); padding:2px 5px; font:8px/1.1 var(--mono); color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+  .tag.sig { color:var(--signal); border-color:var(--signal); }
+
+  /* page hub / album */
+  .hero { display:flex; align-items:flex-start; border-bottom:1px solid var(--line); }
+  .hero .art { width:46%; height:auto; aspect-ratio:1; align-self:flex-start; border-left:0; border-top:0; border-bottom:0; }
+  .hero .meta { flex:1; padding:7px 12px 8px 12px; min-width:0; }
+  .hero .k { font-size:9px; color:var(--muted); }
+  .hero .big { font-size:28px; line-height:1.02; letter-spacing:-.03em; margin-top:3px; }
+  .hero .stat { font:8px/1 var(--mono); color:var(--muted); margin-top:6px; }
+  .playdisc { width:32px; height:32px; border-radius:50%; background:var(--signal); color:var(--ink); display:flex; align-items:center; justify-content:center; margin-top:9px; font-size:13px; }
+
+  /* accordion */
+  .accordion { background:#111; border-bottom:1px solid var(--line); border-top:1px solid var(--line); padding-bottom:5px; }
+  .accrow { display:flex; gap:12px; padding:8px 14px 0; }
+  .accrow span { font-size:11px; color:var(--muted); padding-bottom:6px; border-bottom:2px solid transparent; }
+  .accrow span.on { color:var(--signal); border-bottom-color:var(--signal); }
+  .optrow { display:flex; justify-content:space-between; align-items:center; margin:0 14px; padding:8px 0; border-top:1px solid var(--soft); font-size:12px; }
+  .optrow .val { color:var(--signal); font-size:10px; }
+  .optrow .chev { color:var(--muted); margin-left:10px; }
+  .accclose { color:var(--signal); font-size:14px; margin-left:8px; }
+
+  /* rows of settings style */
+  .srow { display:flex; justify-content:space-between; align-items:center; padding:9px 14px; border-top:1px solid var(--soft); font-size:12px; }
+  .srow .val { color:var(--signal); font-size:10px; display:flex; gap:5px; align-items:center; }
+  .srow .val.grey { color:var(--muted); }
+  .kicker2 { padding:10px 14px 3px; font:8px/1 var(--mono); letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+  .sectionhead { display:flex; justify-content:space-between; align-items:center; padding:10px 14px; border-bottom:1px solid var(--line); font:10px/1 var(--mono); letter-spacing:.1em; color:var(--signal); }
+  .sectionhead .x { color:var(--paper); font-size:17px; letter-spacing:0; }
+  .pillrow { display:flex; gap:6px; padding:10px 14px 0; }
+  .pill { flex:1; text-align:center; border:1px solid var(--line); padding:7px 4px; font-size:10px; color:var(--paper); }
+  .pill.on { border-color:var(--signal); color:var(--signal); }
+
+  /* playlists */
+  .plrow { display:flex; align-items:center; gap:10px; padding:11px 14px; border-bottom:1px solid var(--soft); }
+  .plrow .plname { flex:1; font-size:17px; letter-spacing:-.01em; }
+  .plrow .plmeta { font:8px/1 var(--mono); color:var(--muted); }
+  .plrow .chev { color:var(--muted); }
+  .plrow.add { color:var(--signal); }
+  .plrow.add .plname { font-size:15px; }
+  .addplus { width:20px; text-align:center; color:var(--signal); }
+
+  /* sources */
+  .srchead { padding:10px 14px 1px; font:8px/1 var(--mono); letter-spacing:.1em; color:var(--muted); text-transform:uppercase; }
+  .subframe { margin-top:12px; border:1px dashed var(--line); padding:8px; }
+  .subcap { color:var(--muted); font:9px/1.4 var(--mono); margin-bottom:6px; }
+
+  /* now playing */
+  .npcover { height:184px; background:linear-gradient(160deg,#edf3f6,#a3c2d0 38%,#41525c); display:flex; align-items:flex-end; padding:12px; font:8px/1.3 var(--mono); color:#17242b; }
+  .npinfo { padding:6px 14px 0; }
+  .nptitle { font-size:29px; letter-spacing:-.035em; line-height:1.03; }
+  .npartist { font-size:17px; letter-spacing:-.02em; margin-top:3px; }
+  .npalbum { font:9px/1 var(--mono); color:var(--muted); margin-top:5px; }
+  .progress { position:relative; height:16px; margin:10px 14px 0; display:flex; align-items:center; }
+  .bar { position:relative; width:100%; height:3px; background:#555; }
+  .bar .fill { position:absolute; left:0; top:0; bottom:0; width:44%; background:var(--signal); }
+  .bar .thumb { position:absolute; left:44%; top:50%; width:6px; height:13px; transform:translate(-50%,-50%); background:var(--paper); }
+  .bar.drag .thumb { width:10px; height:24px; background:var(--signal); }
+  .ptimes { display:flex; justify-content:space-between; padding:2px 14px 0; font:8px/1 var(--mono); color:var(--paper); }
+  .transport { display:flex; align-items:center; justify-content:space-between; padding:5px 12px 4px; }
+  .ticon { width:34px; height:40px; display:flex; align-items:center; justify-content:center; color:var(--paper); font-size:18px; }
+  .ticon.sig { color:var(--signal); }
+  .playbig { width:66px; height:66px; border-radius:50%; background:var(--signal); color:var(--ink); display:flex; align-items:center; justify-content:center; font-size:22px; letter-spacing:-3px; }
+  .secondary { display:flex; justify-content:space-between; padding:2px 30px 10px; color:var(--muted); font-size:15px; }
+  .scrubnote { display:flex; gap:14px; align-items:center; padding:6px 14px 10px; font:8px/1 var(--mono); color:var(--muted); }
+  .scrubnote .minibar { width:90px; height:22px; position:relative; display:flex; align-items:center; }
+  .scrubnote .minibar .bar { height:2px; }
+
+  /* sheets */
+  .sheet { background:#151515; border-top:1px solid var(--line); }
+  .sheet .flush { border-top:0; }
+  .chevlone { color:var(--paper); font-size:20px; padding-right:2px; }
+  .lyricline { padding:8px 14px 10px; color:var(--muted); font-size:11px; }
+  .draftart { background:linear-gradient(140deg,#d7e1e6,#6a8794 50%,#31434d); height:128px; display:flex; align-items:flex-start; padding:12px; font:8px/1.2 var(--mono); color:#12212a; opacity:.9; }
+  .newpage { border:1px solid var(--line); background:var(--ink); padding-bottom:8px; }
+  .lyricstitle { padding:14px 14px 0; font-size:30px; letter-spacing:-.035em; }
+  .lyricbody { padding:14px 14px 0; font-size:14px; line-height:1.6; color:var(--muted); }
+  .lyricbody b { color:var(--paper); font-weight:500; }
+  .displayswitch { display:flex; gap:0; border:1px solid var(--line); margin:0 14px 10px; }
+  .displayswitch span { flex:1; text-align:center; padding:8px 4px; font-size:10px; color:var(--muted); }
+  .displayswitch span.on { background:var(--signal); color:var(--ink); }
+  .choice { display:flex; align-items:center; gap:8px; padding:8px 14px; border-top:1px solid var(--soft); font-size:12px; }
+  .choice .radio { width:11px; height:11px; border:1px solid var(--line); display:inline-block; }
+  .choice.on .radio { border-color:var(--signal); background:var(--signal); }
+
+  @media (max-width:1200px) { .grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  @media (max-width:820px) { .grid { grid-template-columns:1fr; } .assume { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">Relay · UI review round 5 · proposed changes</p>
+  <h1>Your pins, drawn as wireframes.</h1>
+  <p class="lede">Nothing is implemented yet. These are simple wireframes of how I read each pin. Confirm, or correct any card. The numbers in the card headings are your screenshot numbers; the quoted line is your note.</p>
+
+  <div class="assume">
+    <div><b>Confirm — page band</b>I read “same title with only the arrow” as: a pushed page puts its <strong>own title</strong> in the band (<em>← ok computer</em>), not its parent section name (<em>library</em>).</div>
+    <div><b>Confirm — options background</b>I read “the background may be unnecessary” as the <strong>round grey disc behind the sheet’s close chevron</strong>. The page scrim stays.</div>
+    <div><b>Confirm — drag pointer</b>I read “increase the pointer” as the <strong>seek-bar handle</strong>: a small square marker at the playhead that grows while you drag.</div>
+    <div><b>Confirm — lyrics display</b>“inside the album art, new screen”: a saved <strong>show-lyrics</strong> choice in the lyrics sheet — <em>in album art</em> or <em>full screen</em> (a new lyrics page).</div>
+  </div>
+
+  <div class="grid">
+
+    <!-- 01 -->
+    <section class="card">
+      <div class="cardhead"><span class="num">01</span><h2>Library — tracks</h2></div>
+      <p class="quote">“hide the metadata notice behind the ⋮ · don’t like recents · untitled tracks need placeholder art”</p>
+      <div class="phone">
+        <div class="status"><span>16:49</span><span>◉ ↑ ◒ 57%</span></div>
+        <div class="band"><span class="title">library</span><span class="next">pla</span></div>
+        <div class="tabs"><span class="tab on">tracks</span><span class="tab">albums</span><span class="tab">artists</span></div>
+        <div class="toolbar"><span class="search">search library</span><span class="icon">≡</span></div>
+
+        <div class="trow"><div class="art cover">BAR<br>NOISE</div><div class="tinfo"><div class="tt">!!!</div><div class="tm">fkhr — ar Noise</div></div><span class="dur">01:36</span><span class="heart">♡</span><span class="more">⋮</span></div>
+        <div class="trow"><div class="art cover red">ST<br>HEAVEN</div><div class="tinfo"><div class="tt">STRANGER THAN HEAVEN</div><div class="tm">Snoop Dogg — STRANGER…</div></div><span class="dur">03:51</span><span class="heart on">♥</span><span class="more">⋮</span></div>
+        <div class="trow"><div class="art"><span class="noart">NO ART</span></div><div class="tinfo"><div class="tt">Untitled track</div><div class="tm">Unknown artist — Unknown album</div></div><span class="dur">03:29</span><span class="heart">♡</span><span class="more">⋮</span></div>
+
+        <div class="mini"><div class="art cover">OK<br>COMP</div><div><div class="tt">No Surprises</div><div class="tm">Radiohead</div></div><span class="ctl">⏮ &nbsp;❚❚&nbsp; ⏭</span></div>
+      </div>
+      <ul class="note">
+        <li><b>Metadata banner gone.</b> “review metadata” lives inside the track’s own ⋮ accordion, and only appears where the track still needs review.</li>
+        <li><b>Recents strip gone</b> — the list runs down to the mini player.</li>
+        <li><b>No artwork → the NO ART placeholder square</b>, same as albums use.</li>
+        <li><b>A heart on every row</b> toggles liked. Library tabs are now tracks / albums / artists.</li>
+      </ul>
+    </section>
+
+    <!-- 05 -->
+    <section class="card">
+      <div class="cardhead"><span class="num">05</span><h2>Page band + album hero</h2></div>
+      <p class="quote">“same title with only the arrow · no side margin for the cover, only the text on the right has a margin”</p>
+      <div class="phone">
+        <div class="status"><span>16:49</span><span>◉ ↑ ◒ 58%</span></div>
+        <div class="band page"><span class="back">←</span><span class="title">ok computer</span></div>
+        <div class="hero">
+          <div class="art cover" style="font-size:14px">OK<br>COMPUTER</div>
+          <div class="meta">
+            <div class="k">Radiohead</div>
+            <div class="big">OK<br>Computer</div>
+            <div class="stat">1 track · 03:49</div>
+            <div class="playdisc">▶</div>
+          </div>
+        </div>
+        <div class="trow"><div class="art cover">OK<br>COMP</div><div class="tinfo"><div class="tt">No Surprises</div><div class="tm">Radiohead — OK Computer</div></div><span class="dur">03:49</span><span class="heart on">♥</span><span class="more">⋮</span></div>
+        <div class="mini"><div class="art cover">OK<br>COMP</div><div><div class="tt">No Surprises</div><div class="tm">Radiohead</div></div><span class="ctl">⏮ &nbsp;❚❚&nbsp; ⏭</span></div>
+      </div>
+      <ul class="note">
+        <li><b>The page band uses the page’s own title</b> — <em>← ok computer</em>, never <em>← library</em>. The only page signal is the arrow.</li>
+        <li><b>The cover starts at the screen edge (x = 0)</b>: no left or right gutter around it. The text column keeps its normal content margin on the right.</li>
+      </ul>
+    </section>
+
+    <!-- 06 -->
+    <section class="card">
+      <div class="cardhead"><span class="num">06</span><h2>Track options → in-place accordion</h2></div>
+      <p class="quote">“this whole menu should be inside the track element … expands the track like an accordion, if needed tab the options”</p>
+      <div class="phone">
+        <div class="status"><span>16:49</span><span>◉ ↑ ◒ 58%</span></div>
+        <div class="band"><span class="title">library</span><span class="next">pla</span></div>
+        <div class="tabs"><span class="tab on">tracks</span><span class="tab">albums</span><span class="tab">artists</span></div>
+        <div class="trow"><div class="art cover red">ST<br>HEAVEN</div><div class="tinfo"><div class="tt">STRANGER THAN HEAVEN</div><div class="tm">Snoop Dogg — STRANGER…</div></div><span class="dur">03:51</span><span class="heart">♡</span><span class="more">⋮</span></div>
+
+        <div class="trow" style="border-bottom:0"><div class="art cover">BAR<br>NOISE</div><div class="tinfo"><div class="tt">!!!</div><div class="tm">fkhr — ar Noise</div></div><span class="dur">01:36</span><span class="heart">♡</span><span class="accclose">⌃</span></div>
+        <div class="accordion">
+          <div class="accrow"><span>play</span><span class="on">organize</span><span>metadata</span></div>
+          <div class="optrow"><span>add to playlist</span><span class="chev">›</span></div>
+          <div class="optrow"><span>hide</span><span class="chev">›</span></div>
+          <div class="optrow"><span>pin</span><span class="chev">›</span></div>
+          <div class="optrow"><span>archive</span><span class="chev">›</span></div>
+        </div>
+        <div class="trow"><div class="art"><span class="noart">NO ART</span></div><div class="tinfo"><div class="tt">Untitled track</div><div class="tm">Unknown artist — Unknown album</div></div><span class="dur">03:29</span><span class="heart">♡</span><span class="more">⋮</span></div>
+      </div>
+      <ul class="note">
+        <li><b>No bottom overlay.</b> Tapping ⋮ opens the track’s own row downward, in place. Everything else stays put.</li>
+        <li><b>Three tabs</b> keep it short: <em>play</em> (play next, queue) · <em>organize</em> (add to playlist, hide, pin, archive) · <em>metadata</em> (review/edit, only where there is something to review).</li>
+        <li>“save” is no longer in the menu — the heart on the row does that.</li>
+      </ul>
+    </section>
+
+    <!-- 08 / 23 -->
+    <section class="card">
+      <div class="cardhead"><span class="num">08 · 23</span><h2>Playlists + liked as the default playlist</h2></div>
+      <p class="quote">“Playlists seems outdated · tracks have no heart · move liked inside playlists, as a default playlist”</p>
+      <div class="phone">
+        <div class="status"><span>16:50</span><span>◉ ↑ ◒ 58%</span></div>
+        <div class="band"><span class="title">playlists</span><span class="next">ins</span></div>
+        <div class="plrow"><span style="color:var(--signal);font-size:17px">♥</span><span class="plname">liked</span><span class="plmeta">12 tracks</span><span class="chev">›</span></div>
+        <div class="plrow"><span class="plname">road trip</span><span class="plmeta">9 tracks</span><span class="chev">›</span></div>
+        <div class="plrow"><span class="plname">sunday morning</span><span class="plmeta">5 tracks</span><span class="chev">›</span></div>
+        <div class="plrow add"><span class="addplus">+</span><span class="plname">new playlist</span></div>
+
+        <div class="subframe" style="margin:10px 12px 12px">
+          <div class="subcap">new playlist opens a small sheet</div>
+          <div class="sheet">
+            <div class="sectionhead"><span>NEW PLAYLIST</span><span class="chevlone">⌄</span></div>
+            <div style="padding:8px 14px 2px"><span style="border-bottom:1px solid var(--line);display:block;padding-bottom:5px;color:var(--muted);font-size:12px">playlist name</span></div>
+            <div style="padding:8px 0 4px"><span class="tag sig" style="margin-left:14px;padding:6px 10px">CREATE PLAYLIST</span></div>
+          </div>
+        </div>
+
+        <div class="subframe" style="margin:0 12px 12px">
+          <div class="subcap">liked, opened as a playlist page</div>
+          <div class="newpage">
+            <div class="band page"><span class="back">←</span><span class="title">liked</span></div>
+            <div class="trow"><div class="art cover">OK<br>COMP</div><div class="tinfo"><div class="tt">No Surprises</div><div class="tm">Radiohead — OK Computer</div></div><span class="dur">03:49</span><span class="heart on">♥</span><span class="more">⋮</span></div>
+            <div class="trow" style="border-bottom:0"><div class="art cover red">ST<br>HEAVEN</div><div class="tinfo"><div class="tt">STRANGER THAN HEAVEN</div><div class="tm">Snoop Dogg — STRANGER…</div></div><span class="dur">03:51</span><span class="heart on">♥</span><span class="more">⋮</span></div>
+          </div>
+        </div>
+      </div>
+      <ul class="note">
+        <li><b>Playlists joins the current design:</b> one clean list of large-name rows, no duplicate uppercase heading, no giant bordered field.</li>
+        <li><b>liked is pinned first</b> as a default playlist and opens with the same back-arrow page band.</li>
+        <li><b>The Library drops the liked tab</b> — tabs are tracks / albums / artists only; the heart on every track row is the way in.</li>
+      </ul>
+    </section>
+
+    <!-- 10 -->
+    <section class="card">
+      <div class="cardhead"><span class="num">10</span><h2>Sources → sources / repositories tabs</h2></div>
+      <p class="quote">“maybe use tabs because it’s a bit hard to understand sources from repos”</p>
+      <div class="phone">
+        <div class="status"><span>16:50</span><span>◉ ↑ ◒ 58%</span></div>
+        <div class="band"><span class="title">sources</span><span class="next">se</span></div>
+        <div class="tabs"><span class="tab on">sources</span><span class="tab">repositories</span></div>
+        <div class="toolbar"><span class="search">search sources</span></div>
+        <div class="trow"><div class="art" style="font-size:15px">♫</div><div class="tinfo"><div class="tt">local library</div><div class="tm">6 albums · 8 tracks</div></div><span class="chev">›</span></div>
+        <div class="trow"><div class="tinfo"><div class="tt">Tidal</div><div class="tm">0.3.25 · enabled</div></div><span class="chev">›</span></div>
+        <div class="trow"><div class="tinfo"><div class="tt">Jamendo</div><div class="tm">0.3.25 · enabled</div></div><span class="chev">›</span></div>
+        <div class="trow"><div class="tinfo"><div class="tt">Soulseek</div><div class="tm">0.3.25 · enabled</div></div><span class="chev">›</span></div>
+        <div style="padding:10px 14px 12px;font:8px/1 var(--mono);color:var(--muted)">SEARCH ALL SOURCES</div>
+
+        <div class="subframe" style="margin:0 12px 12px">
+          <div class="subcap">repositories tab</div>
+          <div class="trow"><div class="tinfo"><div class="tt">Livo21 Relay Extensions</div><div class="tm">7 sources · 7 available</div></div><span class="chev">›</span></div>
+          <div class="trow"><div class="tinfo"><div class="tt">ccMixter</div><div class="tm">4 sources · updated</div></div><span class="chev">›</span></div>
+          <div class="trow add" style="color:var(--signal)"><span class="addplus">+</span><span class="plname" style="font-size:15px">add repository</span></div>
+          <div style="padding:8px 14px 2px;font:8px/1 var(--mono);color:var(--muted)">REFRESH REPOSITORIES</div>
+        </div>
+      </div>
+      <ul class="note">
+        <li><b>A tab strip like Library:</b> <em>sources</em> (what you have) vs <em>repositories</em> (where extensions come from).</li>
+        <li>The “your sources” / “repositories” section kickers disappear — the tab says it once.</li>
+        <li>Search + installed-source list live under sources; repository rows, add repository and refresh live under repositories.</li>
+      </ul>
+    </section>
+
+    <!-- 17 -->
+    <section class="card">
+      <div class="cardhead"><span class="num">17</span><h2>Now Playing — borderless transport, bigger play, drag handle</h2></div>
+      <p class="quote">“on drag maybe increase the pointer · remove the borders, make the play/pause button bigger”</p>
+      <div class="phone">
+        <div class="status"><span>16:50</span><span>◉ ↑ ◒ 58%</span></div>
+        <div class="band"><span class="title">playing</span><span class="next">pla</span></div>
+        <div class="npcover">OK COMPUTER<br>RADIOHEAD</div>
+        <div class="npinfo"><div class="nptitle">No Surprises</div><div class="npartist">Radiohead</div><div class="npalbum">OK COMPUTER</div></div>
+
+        <div class="progress"><div class="bar"><span class="fill"></span><span class="thumb"></span></div></div>
+        <div class="ptimes"><span>01:37</span><span>03:49</span></div>
+        <div class="scrubnote"><span>rest</span><div class="minibar"><div class="bar"><span class="fill"></span><span class="thumb"></span></div></div><span>drag</span><div class="minibar"><div class="bar drag"><span class="fill"></span><span class="thumb"></span></div></div></div>
+
+        <div class="transport">
+          <span class="ticon sig">⤨</span>
+          <span class="ticon">◀◀</span>
+          <span class="playbig">❚❚</span>
+          <span class="ticon">▶▶</span>
+          <span class="ticon">↻</span>
+        </div>
+        <div class="secondary"><span>☰</span><span>▤</span><span>⋮</span></div>
+      </div>
+      <ul class="note">
+        <li><b>No outline circles</b> behind shuffle / previous / next / repeat — bare icons, active states stay orange. Tap targets stay ≥ 48 dp.</li>
+        <li><b>Play/pause disc grows 56 → 84 dp</b> and stays the one solid orange circle.</li>
+        <li><b>Seek handle:</b> a small square at the playhead; while dragging it grows (6 × 13 → 10 × 24 dp). <span class="tag">confirm</span></li>
+      </ul>
+    </section>
+
+    <!-- 18 -->
+    <section class="card">
+      <div class="cardhead"><span class="num">18</span><h2>Player options sheet — compact and on-brand</h2></div>
+      <p class="quote">“too much blank space · options don’t feel like the project · the background may be unnecessary”</p>
+      <div class="phone">
+        <div class="status"><span>16:51</span><span>◉ ↑ ◒ 58%</span></div>
+        <div class="band"><span class="title">playing</span><span class="next">pla</span></div>
+        <div class="npcover" style="height:52px"></div>
+        <div class="npinfo"><div class="nptitle" style="font-size:24px">No Surprises</div><div class="npartist">Radiohead</div></div>
+        <div class="transport" style="padding-top:4px">
+          <span class="ticon sig">⤨</span><span class="ticon">◀◀</span><span class="playbig" style="width:46px;height:46px;font-size:16px">❚❚</span><span class="ticon">▶▶</span><span class="ticon">↻</span>
+        </div>
+        <div class="secondary" style="padding-bottom:5px"><span>☰</span><span style="color:var(--signal)">▤</span><span style="color:var(--signal)">⋮</span></div>
+
+        <div class="sheet flush">
+          <div class="sectionhead"><span>PLAYER OPTIONS</span><span class="chevlone">⌄</span></div>
+          <div class="kicker2">playback</div>
+          <div class="srow"><span>repeat</span><span class="val">off <span class="chev">›</span></span></div>
+          <div class="srow"><span>shuffle</span><span class="val">on <span class="chev">›</span></span></div>
+          <div class="srow"><span>shuffle mode</span><span class="val">default <span class="chev">›</span></span></div>
+          <div class="srow"><span>reshuffle</span><span class="chev">›</span></div>
+          <div class="kicker2">lyrics</div>
+          <div class="srow"><span>fetch lyrics</span><span class="chev">›</span></div>
+          <div class="srow"><span>edit lyrics</span><span class="chev">›</span></div>
+          <div class="srow"><span>import .lrc</span><span class="chev">›</span></div>
+          <div class="srow"><span>export .lrc</span><span class="chev">›</span></div>
+          <div class="kicker2">sleep</div>
+          <div class="srow"><span>sleep</span><span class="val">off <span class="chev">›</span></span></div>
+        </div>
+      </div>
+      <ul class="note">
+        <li><b>Compact:</b> the sheet starts straight under the secondary icon row — no empty band. Same options, same order, no scrolling needed.</li>
+        <li><b>Settings-row language</b> (label left, orange value right, chevron, hairlines) replaces the 2-column boxed buttons.</li>
+        <li><b>Close chevron loses its round grey disc</b>; the dim behind the sheet stays. <span class="tag">confirm</span></li>
+      </ul>
+    </section>
+
+    <!-- 21 -->
+    <section class="card">
+      <div class="cardhead"><span class="num">21</span><h2>Lyrics sheet — add lyrics, choose how to show them</h2></div>
+      <p class="quote">“options to add lyrics and how to show them (inside the album art, new screen etc)”</p>
+      <div class="phone">
+        <div class="status"><span>16:51</span><span>◉ ↑ ◒ 59%</span></div>
+        <div class="band"><span class="title">playing</span><span class="next">pla</span></div>
+        <div class="draftart">OK COMPUTER<br>RADIOHEAD</div>
+        <div class="npinfo"><div class="nptitle" style="font-size:24px">No Surprises</div><div class="npartist">Radiohead</div></div>
+        <div class="transport" style="padding:2px 12px 0"><span class="ticon sig">⤨</span><span class="ticon">◀◀</span><span class="playbig" style="width:44px;height:44px;font-size:15px">❚❚</span><span class="ticon">▶▶</span><span class="ticon">↻</span></div>
+        <div class="secondary" style="padding:0 30px 4px"><span>☰</span><span style="color:var(--signal)">▤</span><span>⋮</span></div>
+
+        <div class="sheet">
+          <div class="sectionhead"><span>LYRICS</span><span class="chevlone">⌄</span></div>
+          <div class="lyricline" style="color:var(--paper)">No lyrics for this track yet.</div>
+          <div class="srow"><span style="color:var(--signal)">add lyrics</span><span class="chev">›</span></div>
+          <div class="srow"><span>fetch lyrics</span><span class="chev">›</span></div>
+          <div class="srow"><span>import .lrc</span><span class="chev">›</span></div>
+          <div class="kicker2">show lyrics in</div>
+          <div class="choice on"><span class="radio"></span><span>in the album art</span></div>
+          <div class="choice"><span class="radio"></span><span>full screen <span class="tag" style="margin-left:6px">new</span></span></div>
+          <div style="height:8px"></div>
+        </div>
+
+        <div class="subframe" style="margin:12px">
+          <div class="subcap">the new full-screen lyrics page</div>
+          <div class="newpage">
+            <div class="band page"><span class="back">←</span><span class="title">lyrics</span></div>
+            <div class="lyricstitle" style="font-size:22px">No Surprises</div>
+            <div class="lyricbody">…<br><b>I’ll take a quiet life</b><br>…</div>
+          </div>
+        </div>
+      </div>
+      <ul class="note">
+        <li><b>Add lyrics where the lyrics are:</b> empty state offers <em>add lyrics</em> → the editor, plus existing fetch and import .lrc.</li>
+        <li><b>A saved “show lyrics in” choice:</b> <em>in the album art</em> (the current overlay) or <em>full screen</em> — a new lyrics page with the page band + back arrow.</li>
+        <li>With lyrics saved, the sheet shows the text and keeps the same two display choices.</li>
+      </ul>
+    </section>
+
+  </div>
+</div>
+</body>
+</html>

@@ -4,6 +4,54 @@ All notable changes to Relay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Pull-down section menu: dragging down on a section title follows the finger and snaps open; dragging up on the list (or back) closes it. A click still opens it.
+- Real frosted hub: the page runs full height under the header and the header blurs a clipped snapshot of the live content beneath it. No duplicated album-art image, no cut bar when the Now Playing sheet pushes the player up. Below Android 12 the ink scrim is the fallback.
+- Queue is a sheet again (`PlayerSheet.QUEUE`): count, EDIT for reorder/remove, CLEAR QUEUE. The separate queue page is gone.
+- SHUFFLE ON now applies the active shuffle profile's order to the queue itself (current track first, position kept); SHUFFLE OFF stops shuffling; RESHUFFLE makes a new order. The queue sheet always shows the actual play order — no native ExoPlayer shuffle on top.
+
+### Added
+
+- **Continuous parallax title band.** The six section titles are laid out in one band wider than the screen instead of a per-page heading with a copied next-title sliver: each title has a 20 dp left margin, its block is 0.82 × the page width, and the actual next section's title peeks at the right edge. The band scrolls at 0.82 × the pager offset (18 % lag), so titles pass through each other while the content moves a different amount. Tapping the current title opens the section menu; tapping a peeking title goes to its section.
+
+- Horizontal drags that start on the title band are forwarded to the pager so the band does not swallow the swipe; release snaps to the nearest page.
+
+### Changed
+
+- Sheet close control is a downward chevron (the direction the sheet leaves) instead of an ×, for the player sheets and the picker/profile sheets.
+- Queue `1 TRACK` is singular. Removed the dead `QueueScreen` UI.
+
+### Fixed
+
+- The Now Playing player no longer gets clipped at the hub boundary; art passes beneath the frosted header.
+- The hub no longer shows a duplicate blurred album-art image.
+
+### Changed — UI review round 5 (2026-12-20)
+
+- **Library**: the metadata banner and the RECENT strip are gone. Metadata review lives in
+  the track's own options accordion where it matters; tracks without artwork show the NO
+  ART placeholder; every track row has a heart toggle; the library tabs are now tracks /
+  albums / artists. Liked moved to Playlists as the first, default playlist.
+- **Page bands use the page's own title** (`← ok computer`, `← lyrics`, `← liked`) instead
+  of its parent section name. Collection-header artwork is flush to the left edge; only
+  the text column keeps its content margin.
+- **Track options are an in-row accordion** (tabs `play`, `organize`, `metadata`) instead of
+  a bottom overlay. `save` is the heart.
+- **Playlists screen rebuilt** in the current list language; `new playlist` opens a small
+  sheet. Liked is a pinned default playlist with its own pushed page.
+- **Sources has `sources` / `repositories` tabs**, matching the Library underline tabs.
+- **Now Playing**: no outline circles behind the transport icons, an 84 dp play/pause disc,
+  and a seek handle that grows while dragging.
+- **Options sheet** is a compact Settings-style list with no dead band, and the close
+  chevron no longer has a round grey backdrop.
+- **Lyrics sheet** gains add/edit/fetch/import/export actions and a `show lyrics in`
+  choice: in the album art or a new full-screen `← lyrics` page.
+
+- System back closes the in-row track accordion and the new-playlist sheet (and the playlist picker) before leaving the screen — local overlays register the common `BackHandler`; `org.jetbrains.compose.ui:ui-backhandler` was added to commonMain for this.
+
 ## [1.3.0] - 2026-12-20
 
 ### Added
