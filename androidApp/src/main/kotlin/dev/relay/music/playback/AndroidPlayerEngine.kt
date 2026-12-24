@@ -127,7 +127,7 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
                 clearMediaItems()
                 stop()
             }
-            mutableState.value = PlaybackState()
+            mutableState.value = PlaybackState(shuffleEnabled = mutableState.value.shuffleEnabled)
             return
         }
         if (startIndex !in tracks.indices) {
@@ -194,8 +194,9 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
     }
 
     override fun setShuffleEnabled(enabled: Boolean) {
+        // Relay orders the queue itself (MainActivity.setShuffleEnabled). ExoPlayer's own shuffle
+        // would mix that order a second time, so only the flag changes here.
         mutableState.update { it.copy(shuffleEnabled = enabled) }
-        controller?.setShuffleModeEnabled(enabled)
     }
 
     override fun setPlaybackSpeed(speed: Float) {
@@ -256,9 +257,28 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
     }
 
     private fun applyQueue(controller: MediaController) {
+        if (reorderAroundCurrent(controller)) return
         controller.setMediaItems(requestedQueue.map(::mediaItem), requestedIndex, requestedPositionMs)
         controller.prepare()
         if (shouldPlay) controller.play() else controller.pause()
+    }
+
+    /**
+     * When the song that is playing stays the current one, only the songs around it are replaced, so
+     * shuffling or editing the queue does not interrupt the sound. False when it needs a fresh start.
+     */
+    private fun reorderAroundCurrent(controller: MediaController): Boolean {
+        val playing = controller.currentMediaItemIndex
+        val items = requestedQueue.map(::mediaItem)
+        val samePlace = kotlin.math.abs(controller.currentPosition - requestedPositionMs) < SAME_PLACE_MS
+        val stays = playing in 0 until controller.mediaItemCount &&
+            controller.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING) &&
+            controller.currentMediaItem?.mediaId == items[requestedIndex].mediaId
+        if (!stays || !samePlace) return false
+        controller.replaceMediaItems(playing + 1, controller.mediaItemCount, items.drop(requestedIndex + 1))
+        controller.replaceMediaItems(0, playing, items.take(requestedIndex))
+        if (shouldPlay) controller.play() else controller.pause()
+        return true
     }
 
     private fun publish(player: Player) {
@@ -278,7 +298,7 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
                 Player.REPEAT_MODE_ALL -> RepeatMode.ALL
                 else -> RepeatMode.OFF
             },
-            shuffleEnabled = player.shuffleModeEnabled,
+            shuffleEnabled = previous.shuffleEnabled,
             error = null,
         )
         mainHandler.removeCallbacks(positionTicker)
@@ -337,6 +357,7 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
     )
 
     private companion object {
+        const val SAME_PLACE_MS = 1_500L
         const val POSITION_REFRESH_MS = 500L
         const val EXTRA_SOURCE_ID = "relay.sourceId"
         const val EXTRA_TRACK_ID = "relay.trackId"

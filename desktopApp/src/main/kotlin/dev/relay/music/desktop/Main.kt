@@ -21,7 +21,9 @@ import dev.relay.music.playback.appendToQueue
 import dev.relay.music.playback.moveInQueue
 import dev.relay.music.playback.playNextInQueue
 import dev.relay.music.playback.removeFromQueue
+import dev.relay.music.playback.queueToStart
 import dev.relay.music.playback.shuffledQueue
+import dev.relay.music.playback.unshuffledQueue
 import dev.relay.music.settings.RelaySettings
 import dev.relay.music.settings.activeShuffleProfile
 import java.io.File
@@ -33,6 +35,8 @@ import kotlinx.coroutines.withContext
 fun main() = application {
     val engine = remember { DesktopPlayerEngine() }
     var musicRoot by remember { mutableStateOf(savedMusicRoot()) }
+    // The order the queue was started in, to return to when shuffle is turned off.
+    var startedOrder by remember { mutableStateOf(emptyList<Track>()) }
     var libraryRevision by remember { mutableStateOf(0) }
     var settings by remember {
         mutableStateOf(RelaySettings(storageRootUri = musicRoot?.toURI()?.toString()))
@@ -65,6 +69,12 @@ fun main() = application {
                 playWhenReady = playback.isPlaying,
                 startPositionMs = if (keepPosition) playback.positionMs else 0,
             )
+        }
+
+        fun startQueue(list: List<Track>, index: Int) {
+            startedOrder = list
+            val start = queueToStart(list, index, playback.shuffleEnabled, settings.activeShuffleProfile())
+            engine.setQueue(start.queue, start.currentIndex)
         }
 
         fun reshuffle() {
@@ -103,9 +113,9 @@ fun main() = application {
                 onTrackSelected = { track ->
                     tracks.indexOfFirst { it.sourceId == track.sourceId && it.id == track.id }
                         .takeIf { it >= 0 }
-                        ?.let { engine.setQueue(tracks, it) }
+                        ?.let { startQueue(tracks, it) }
                 },
-                onPlayTracks = { list, index -> engine.setQueue(list, index) },
+                onPlayTracks = ::startQueue,
                 onPlayPause = { if (playback.isPlaying) engine.pause() else engine.play() },
                 onPrevious = engine::skipPrevious,
                 onNext = engine::skipNext,
@@ -146,8 +156,15 @@ fun main() = application {
                 onBackActionChanged = {},
                 onAudioSettingsChange = { updated -> settings = updated },
                 onShuffleEnabledChange = { enabled ->
-                    engine.setShuffleEnabled(enabled)
-                    if (enabled && !playback.shuffleEnabled) reshuffle()
+                    if (enabled != playback.shuffleEnabled) {
+                        engine.setShuffleEnabled(enabled)
+                        if (enabled) {
+                            startedOrder = playback.queue
+                            reshuffle()
+                        } else {
+                            applyQueueEdit(unshuffledQueue(playback.queue, playback.currentIndex, startedOrder))
+                        }
+                    }
                 },
                 onRepeatModeChange = engine::setRepeatMode,
                 onShuffleQueue = ::reshuffle,

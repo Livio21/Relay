@@ -4,8 +4,11 @@ import dev.relay.music.model.Track
 import dev.relay.music.playback.ShuffleGrouping
 import dev.relay.music.playback.MissingShuffleValue
 import dev.relay.music.playback.ShuffleProfile
+import dev.relay.music.playback.PLAY_ALL
+import dev.relay.music.playback.queueToStart
 import dev.relay.music.playback.shuffleSeedFromBytes
 import dev.relay.music.playback.shuffledQueue
+import dev.relay.music.playback.unshuffledQueue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -138,5 +141,41 @@ class ShuffleTest {
         assertEquals(single, shuffledQueue(single, 0, ShuffleProfile()))
         val noCurrent = shuffledQueue(queue, currentIndex = -1, profile = ShuffleProfile(seed = 1))
         assertEquals(queue.toSet(), noCurrent.toSet())
+    }
+
+    @Test
+    fun aListStartedWithShuffleOnPlaysTheChosenSongAndThenAMix() {
+        val start = queueToStart(queue, startIndex = 5, shuffled = true, profile = ShuffleProfile(seed = 42))
+
+        assertEquals(queue[5], start.queue[start.currentIndex])
+        assertEquals(queue.toSet(), start.queue.toSet())
+        assertNotEquals(queue, start.queue)
+        assertNotEquals(queue - queue[5], start.queue.drop(1))
+    }
+
+    @Test
+    fun aListStartedWithShuffleOffKeepsItsOrder() {
+        val start = queueToStart(queue, startIndex = 5, shuffled = false, profile = ShuffleProfile(seed = 42))
+
+        assertEquals(queue, start.queue)
+        assertEquals(5, start.currentIndex)
+        assertEquals(0, queueToStart(queue, PLAY_ALL, false, ShuffleProfile()).currentIndex)
+    }
+
+    @Test
+    fun playAllWithShuffleOnCanStartOnAnySong() {
+        val firsts = (1L..20L).map { queueToStart(queue, PLAY_ALL, true, ShuffleProfile(seed = it)).queue.first() }
+
+        assertTrue(firsts.toSet().size > 1)
+    }
+
+    @Test
+    fun turningShuffleOffReturnsToTheStartedOrderAndKeepsWhatWasAdded() {
+        val added = track(99)
+        val shuffled = shuffledQueue(queue, 7, ShuffleProfile(seed = 42)) - queue[3] + added
+        val restored = unshuffledQueue(shuffled, currentIndex = 0, startedOrder = queue)
+
+        assertEquals(queue - queue[3] + added, restored.queue)
+        assertEquals(queue[7], restored.queue[restored.currentIndex])
     }
 }

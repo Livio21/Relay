@@ -133,6 +133,9 @@ data class PlaylistEntity(
     val createdAtEpochMs: Long,
 )
 
+/** A playlist as the list shows it, with its size, so no playlist has to be opened to be counted. */
+data class PlaylistSummary(val id: Long, val name: String, val trackCount: Int)
+
 @Entity(tableName = "playlist_entries", primaryKeys = ["playlistId", "position"])
 data class PlaylistEntryEntity(
     val playlistId: Long,
@@ -724,8 +727,11 @@ interface UserLibraryDao {
     @Insert
     suspend fun createPlaylist(playlist: PlaylistEntity): Long
 
-    @Query("SELECT * FROM playlists ORDER BY createdAtEpochMs DESC")
-    fun playlists(): Flow<List<PlaylistEntity>>
+    @Query(
+        "SELECT id, name, (SELECT COUNT(*) FROM playlist_entries WHERE playlistId = playlists.id) AS trackCount " +
+            "FROM playlists ORDER BY createdAtEpochMs DESC",
+    )
+    fun playlists(): Flow<List<PlaylistSummary>>
 
     @Query("SELECT * FROM playlists ORDER BY id")
     suspend fun playlistSnapshot(): List<PlaylistEntity>

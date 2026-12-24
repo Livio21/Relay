@@ -61,6 +61,29 @@ fun shuffledQueue(
     return if (current == null) shuffled else listOf(current) + shuffled
 }
 
+/** The start index of "play all": no track was chosen, so with shuffle on any of them may be first. */
+const val PLAY_ALL = -1
+
+/**
+ * The queue a newly started list plays as. With shuffle on, the chosen track starts and the rest
+ * follows in shuffled order, so the queue on screen is always the order that plays.
+ */
+fun queueToStart(tracks: List<Track>, startIndex: Int, shuffled: Boolean, profile: ShuffleProfile): QueueEdit =
+    if (shuffled && tracks.isNotEmpty()) QueueEdit(shuffledQueue(tracks, startIndex, profile), 0)
+    else QueueEdit(tracks, if (startIndex == PLAY_ALL) 0 else startIndex)
+
+/**
+ * The queue after shuffle is turned off: tracks go back to the order they were started in, and
+ * tracks that were added since stay at the end in the order they had.
+ */
+fun unshuffledQueue(queue: List<Track>, currentIndex: Int, startedOrder: List<Track>): QueueEdit {
+    val waiting = queue.withIndex().groupByTo(mutableMapOf()) { it.value.sourceId to it.value.id }
+    val restored = startedOrder.mapNotNull { waiting[it.sourceId to it.id]?.removeFirstOrNull() }
+    val added = waiting.values.flatten().sortedBy { it.index }
+    val order = restored + added
+    return QueueEdit(order.map { it.value }, order.indexOfFirst { it.index == currentIndex })
+}
+
 fun Track.groupKey(rules: List<ShuffleGrouping>, missingValue: MissingShuffleValue): String =
     rules.joinToString("\u0001") { rule -> groupValue(rule, missingValue) }
 

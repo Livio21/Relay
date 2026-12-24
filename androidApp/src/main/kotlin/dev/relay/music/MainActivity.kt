@@ -189,7 +189,9 @@ import dev.relay.music.playback.moveInQueue
 import dev.relay.music.playback.playNextInQueue
 import dev.relay.music.playback.removeFromQueue
 import dev.relay.music.playback.shuffleSeedFromBytes
+import dev.relay.music.playback.queueToStart
 import dev.relay.music.playback.shuffledQueue
+import dev.relay.music.playback.unshuffledQueue
 import dev.relay.music.playback.PlaybackService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
@@ -364,6 +366,8 @@ class MainActivity : ComponentActivity() {
     private val lanAdvertiser by lazy { LanAdvertiser(this) }
     private val lanBrowser by lazy { LanBrowser(this) { hosts -> discoveredLanHosts = hosts } }
     private var pendingShuffleSeedSalt = ""
+    /** The order the current queue was started in, to return to when shuffle is turned off. */
+    private var startedOrder = emptyList<Track>()
     private var pendingBackupSections = RelayBackupSection.all
     private var pendingMusicTransferUris = emptyList<android.net.Uri>()
     private var preparingLanMusic = false
@@ -829,7 +833,7 @@ class MainActivity : ComponentActivity() {
                 ),
                 actions = RelayAppActions(
                     onTrackSelected = ::selectTrack,
-                    onPlayTracks = { list, index -> playerEngine.setQueue(list, index) },
+                    onPlayTracks = ::startQueue,
                     onPlayPause = { if (playbackState.isPlaying) playerEngine.pause() else playerEngine.play() },
                     onPrevious = playerEngine::skipPrevious,
                     onNext = playerEngine::skipNext,
@@ -916,7 +920,7 @@ class MainActivity : ComponentActivity() {
                     onDownloadAutoCleanupChange = downloadsController::setAutoCleanup,
                     onEvictExceededDownloads = downloadsController::evictExceeded,
                     onAudioSettingsChange = ::saveAudioSettings,
-                    onShuffleEnabledChange = playerEngine::setShuffleEnabled,
+                    onShuffleEnabledChange = ::setShuffleEnabled,
                     onRepeatModeChange = playerEngine::setRepeatMode,
                     onShuffleQueue = ::shuffleQueue,
                     onPlayQueueIndex = playerEngine::seekToIndex,
@@ -1149,7 +1153,7 @@ class MainActivity : ComponentActivity() {
         }
         activityScope.launch {
             userLibraryDao.playlists().collect { entries ->
-                playlists = entries.map { Playlist(it.id, it.name) }
+                playlists = entries.map { Playlist(it.id, it.name, it.trackCount) }
             }
         }
         activityScope.launch {
@@ -1591,7 +1595,7 @@ class MainActivity : ComponentActivity() {
     private fun selectTrack(selected: Track) {
         val localIndex = tracks.indexOf(selected)
         if (localIndex >= 0) {
-            playerEngine.setQueue(tracks, localIndex)
+            startQueue(tracks, localIndex)
             return
         }
         if (!extensionSources.isExtensionTrack(selected)) {
@@ -2415,7 +2419,7 @@ class MainActivity : ComponentActivity() {
                     Toast.LENGTH_LONG,
                 ).show()
             }
-            playerEngine.setQueue(playable, startAt)
+            startQueue(playable, startAt)
         }
     }
 
@@ -2474,6 +2478,31 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Starts a list the person chose. Every such start goes through here so shuffle always applies. */
+    private fun startQueue(list: List<Track>, index: Int) {
+        startedOrder = list
+        val start = queueToStart(list, index, playerEngine.state.value.shuffleEnabled, relaySettings.activeShuffleProfile())
+        playerEngine.setQueue(start.queue, start.currentIndex)
+    }
+
+    private fun setShuffleEnabled(enabled: Boolean) {
+        val state = playerEngine.state.value
+        if (state.shuffleEnabled == enabled) return
+        playerEngine.setShuffleEnabled(enabled)
+        if (state.queue.size < 2) return
+        if (enabled) {
+            startedOrder = state.queue
+            shuffleQueue()
+        } else {
+            applyQueueEdit(
+                unshuffledQueue(state.queue, state.currentIndex, startedOrder),
+                state.isPlaying,
+                state.positionMs,
+                keepPosition = true,
+            )
+        }
+    }
+
     private fun shuffleQueue() {
         val state = playerEngine.state.value
         val fromLibrary = state.queue.isEmpty()
@@ -2481,8 +2510,8 @@ class MainActivity : ComponentActivity() {
         if (queue.size < 2) return
         val currentIndex = if (fromLibrary) -1 else state.currentIndex
         val shuffled = shuffledQueue(queue, currentIndex, relaySettings.activeShuffleProfile())
-        // Profile reshuffling produces the playback order itself; native shuffle would scramble it.
-        playerEngine.setShuffleEnabled(false)
+        if (fromLibrary || !state.shuffleEnabled) startedOrder = queue
+        playerEngine.setShuffleEnabled(true)
         playerEngine.setQueue(
             shuffled,
             startIndex = 0,
