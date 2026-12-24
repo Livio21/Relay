@@ -22,12 +22,17 @@ Tested with automated checks and rendered screens, and **not on a phone**.
 - **Hold the arrows to wind** through the song. The speed builds up and the sound is that of a tape.
 - **Flow**, an abstract visualiser in the colours of the cover. Android versions before 13 show plain ribbons in its place.
 - **Title visualiser** behind the page name, off by default, under Settings → appearance.
+- **Pocket**, a player layout with a small screen and a click wheel. Its menu reaches your music, playlists, shuffle, settings and what is playing. Turning moves the highlight, the centre button opens, menu goes back, and "exit" returns to the Standard player.
+- **Rings on the Wheel layout** for volume and for the place in the song, each with a gap for its name. The ring that the wheel turns is the bright one.
 - **Details page.** What a song has now beside what was found, a tick for each detail, one button to apply and an undo. It works for one song, an album or a selection.
 
 ### Changed
 
 - The cover on the Standard player is as wide as the screen, and the play button is bigger.
 - The section names move with the finger between pages.
+- **The Cassette layout looks like a cassette:** a shell with screws, a paper label, and reels that trade tape as the song plays.
+- The wheel moves in even steps with a tick each. Fast turns go further through the song, never through the volume.
+- Far less of the screen is worked out again while music plays and while pages slide.
 - The queue shows the order that will play. Turning shuffle off brings the original order back.
 - The library no longer shows the metadata notice and the recently played strip.
 
@@ -39,6 +44,9 @@ Tested with automated checks and rendered screens, and **not on a phone**.
 ### Fixed
 
 - Changing a song's details or a setting no longer stops the music.
+- Going back from an opened setting returns to the settings, not to insights.
+- The cover stays in sight with every visualiser, in every layout.
+- Winding speeds up and slows down like a tape, without a gap when it starts or ends.
 - The last song, its place, the queue, shuffle and repeat are there again when Relay is reopened, paused.
 - The background no longer jumps between pages, and the wide cover no longer shows on other pages.
 

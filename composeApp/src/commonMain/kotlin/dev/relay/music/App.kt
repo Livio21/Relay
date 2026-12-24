@@ -26,8 +26,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +61,7 @@ import dev.relay.music.settings.equalizerName
 import dev.relay.music.settings.withActiveShuffleProfileId
 import dev.relay.music.settings.withNextEqualizer
 import dev.relay.music.settings.LandscapeChoice
+import dev.relay.music.settings.PlayerLayoutChoice
 import dev.relay.music.settings.activeShuffleProfile
 import dev.relay.music.ui.CoverAccent
 import dev.relay.music.ui.LocalPlayerParallax
@@ -79,6 +82,8 @@ import dev.relay.music.ui.rememberRelayReduceMotion
 import dev.relay.music.wallpaper.WallpaperEditorScreen
 import dev.relay.music.wallpaper.WallpaperMoment
 import dev.relay.music.wallpaper.formatClock
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.Font
 import relay.composeapp.generated.resources.Res
@@ -110,9 +115,7 @@ internal fun RelayAppContent(
 
 @Composable
 private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDestination: RelayDestination) {
-    val weights = FONT_WEIGHTS.map { Font(Res.font.inter_variable, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) }
-    val inter = remember(weights) { FontFamily(weights) }
-    SideEffect { if (RelayFonts.sans !== inter) RelayFonts.sans = inter }
+    LoadFonts()
     var navigation by remember {
         mutableStateOf(
             RelayNavigationState(initialDestination),
@@ -122,7 +125,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     val pages = navigation.pages
     val landscape = LocalLandscape.current
     // Sideways the lyrics are part of the player page below them, not a page of their own.
-    fun List<RelayDestination>.onStrip() = if (landscape) {
+    val sideways by rememberUpdatedState(landscape)
+    fun List<RelayDestination>.onStrip() = if (sideways) {
         filterIndexed { index, page -> !(page.isLyrics && getOrNull(index - 1)?.showsPlayer == true) }
     } else {
         this
@@ -165,15 +169,17 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     val pagerState = rememberPagerState(initialPage = pagerStartPage) { Int.MAX_VALUE }
     val navigationScope = rememberCoroutineScope()
     val layers = remember { OpenLayers() }
-    val currentView = pagerState.currentPage % PAGE_TITLES.size
     var pagerTarget by remember { mutableStateOf<Int?>(null) }
     val reduceMotion = rememberRelayReduceMotion() || RelayPresentation.reducedMotion
+    val still by rememberUpdatedState(reduceMotion)
     val flow = remember { PageFlow(depth, navigationScope) }
     val pageStates = rememberSaveableStateHolder()
     remember(landscape) { flow.jumpTo(depth) }
     var ambientHeld by remember { mutableFloatStateOf(0f) }
+    // Read when a page changes, not when the caller was made: a gesture or Android's back can hold on to
+    // an older copy of these functions, and one that remembers another section turns to the wrong one.
     fun movePagerTo(view: Int, animated: Boolean) {
-        val delta = pagerPageDelta(currentView, view)
+        val delta = pagerPageDelta(pagerState.currentPage % PAGE_TITLES.size, view)
         if (delta != 0) {
             pagerTarget = view
             navigationScope.launch {
@@ -193,9 +199,9 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     fun show(after: RelayNavigationState) {
         val before = navigation
         navigation = after
-        flow.follow(before.pages.onStrip(), after.pages.onStrip(), still = reduceMotion)
+        flow.follow(before.pages.onStrip(), after.pages.onStrip(), still = still)
         // Under an open page the sections change out of sight, so there is nothing to animate.
-        movePagerTo(after.root.view, animated = before.backStack.isEmpty() && !reduceMotion)
+        movePagerTo(after.root.view, animated = before.backStack.isEmpty() && !still)
     }
     fun navigateTo(next: RelayDestination) {
         sectionMenu.settle(false)
@@ -207,11 +213,11 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
         navigateTo(from.copy(detailsOf = songs, detailsByHand = byHand))
     }
     fun goBack() {
-        navigation.back()?.let(::show)
+        navigation.back()?.let { show(it) }
     }
     /** Android's own back. A swipe that already went back can arrive here a second time. */
     fun systemBack() {
-        if (!flow.swipedBack) goBack()
+        if (!flow.spendsBack()) goBack()
     }
     fun playTracks(tracks: List<Track>, startIndex: Int) {
         if (tracks.isEmpty()) return
@@ -227,9 +233,16 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
             backStack = navigation.backStack.map { it.copy(coversOpen = null) },
         )
     }
-    LaunchedEffect(pagerState.isScrollInProgress, currentView, pagerTarget) {
-        if (pagerTarget == null && !pagerState.isScrollInProgress && navigation.backStack.isEmpty() && currentView != destination.view) {
-            navigateTo(destination.forView(currentView))
+    // Watched from outside the screen, so nothing is worked out again while a section is still sliding.
+    val turnedTo by rememberUpdatedState { view: Int -> navigateTo(navigation.destination.forView(view)) }
+    LaunchedEffect(pagerState) {
+        snapshotFlow {
+            val sliding = pagerTarget != null || pagerState.isScrollInProgress || navigation.backStack.isNotEmpty()
+            if (sliding) null else pagerState.currentPage % PAGE_TITLES.size
+        }.collectLatest { view ->
+            // Letting go rests the pager for an instant before it glides on; the page changes once it is really there.
+            delay(TURN_RESTS_MS)
+            if (view != null && view != navigation.destination.view) turnedTo(view)
         }
     }
     // A repository link handed to Relay from outside opens the importer, but never trusts it:
@@ -247,24 +260,26 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
             )
         }
     }
-    // Read here, so a menu or a song's options opening brings the back action up to date.
-    val closeNewest = layers.closeNewest
-    val menuOpen = sectionMenu.open
-    val canGoBack = navigation.canGoBack || flow.swipedBack
     val swipesBack = destination.playerSheet == null && destination.coversOpen != true && !(landscape && destination.isLyrics)
-    val pullsBack = closeNewest == null && !menuOpen && swipesBack && depth > 0 && !reduceMotion && !destination.wallpaperEditorOpen
-    SideEffect {
-        actions.onBackActionChanged(
-            when {
-                closeNewest != null -> closeNewest
-                menuOpen -> ({ sectionMenu.settle(false) })
-                canGoBack -> ::systemBack
-                else -> null
-            },
-        )
-        actions.onBackPullChanged(
-            if (!pullsBack) null else ({ part -> if (part == null) flow.settle(depth) else flow.pullBack(part, depth) }),
-        )
+    Apart {
+        val closeNewest = layers.closeNewest
+        val menuOpen = sectionMenu.open
+        val alreadyBack = flow.swipedBack || flow.spent
+        val canGoBack = navigation.canGoBack || alreadyBack
+        val pullsBack = closeNewest == null && !menuOpen && swipesBack && depth > 0 && !reduceMotion && !destination.wallpaperEditorOpen
+        SideEffect {
+            actions.onBackActionChanged(
+                when {
+                    closeNewest != null -> closeNewest
+                    menuOpen -> ({ sectionMenu.settle(false) })
+                    canGoBack -> ({ systemBack() })
+                    else -> null
+                },
+            )
+            actions.onBackPullChanged(
+                if (!pullsBack && !alreadyBack) null else ({ part -> if (part == null) flow.pullCancelled(depth) else flow.pullBack(part, depth) }),
+            )
+        }
     }
 
     // Everything behind the sections follows the finger from one to the next, never the section counted as current.
@@ -299,14 +314,14 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
             WallpaperEditorScreen(
                 initial = state.settings.wallpaperPreset,
                 track = state.playback.currentTrack,
-                positionMs = state.playback.positionMs,
+                positionMs = { state.songPositionMs },
                 durationMs = state.playback.durationMs,
                 clock = formatClock(state.nowEpochMs + state.utcOffsetMs),
                 onSave = { preset ->
                     actions.onWallpaperSettingsChange?.invoke(state.settings.copy(wallpaperPreset = preset))
                     goBack()
                 },
-                onCancel = ::goBack,
+                onCancel = { goBack() },
                 modifier = Modifier.fillMaxSize(),
             )
             return@BoxWithConstraints
@@ -400,7 +415,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     PressPoint.COVERS to { navigateTo(page.copy(lyricsOpen = false, playerSheet = null, coversOpen = true)) },
                     PressPoint.QUEUE to { toggle(PlayerSheet.QUEUE) },
                     PressPoint.OPTIONS to { toggle(PlayerSheet.OPTIONS) },
-                    PressPoint.BACK to ::goBack,
+                    PressPoint.BACK to { goBack() },
                 ).filterKeys {
                     when (it) {
                         PressPoint.COVERS -> landscape
@@ -415,7 +430,25 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 volume = state.volume,
                 onVolumeStep = actions.onVolumeStep,
                 onWind = actions.onWind,
-                onSheet = ::openSheet,
+                onSheet = { openSheet(it) },
+                livePositionMs = state.livePositionMs,
+                pocket = PocketLibrary(
+                    tracks = visibleTracks,
+                    albums = allAlbums,
+                    artists = allArtists,
+                    liked = likedTracks,
+                    playlists = state.playlists,
+                    playlistTracks = state.playlistTracks,
+                    onOpenPlaylist = actions.onOpenPlaylist,
+                    onPlay = ::playTracks,
+                    onPlayPlaylist = actions.onPlayPlaylist,
+                    onShuffleAll = {
+                        actions.onShuffleEnabledChange(true)
+                        playTracks(visibleTracks, PLAY_ALL)
+                    },
+                    onOpenSettings = { navigateTo(RelayDestination(SETTINGS_VIEW)) },
+                    onLeave = { actions.onAppearanceChange(settings.appearance.copy(playerLayout = PlayerLayoutChoice.STANDARD)) },
+                ),
             )
         }
         val playerPage: @Composable (RelayDestination, Dp) -> Unit = { page, titleHeight ->
@@ -476,6 +509,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
             TrackList(
                 tracks = tracks,
                 playbackState = state.playback,
+                progress = { playbackProgress(state.songPositionMs, state.playback.durationMs) },
                 songs = songActionsOn(page),
                 onTrackSelected = onSelected,
                 onFavoriteToggle = actions.onFavoriteToggle,
@@ -812,7 +846,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     wallpaperMoment = WallpaperMoment(
                         track = state.playback.currentTrack ?: state.tracks.firstOrNull { it.artworkUri != null },
                         clock = formatClock(state.nowEpochMs + state.utcOffsetMs),
-                        progress = state.playback.run { if (durationMs > 0) positionMs.toFloat() / durationMs else 0.4f },
+                        progress = { if (state.playback.durationMs > 0) playbackProgress(state.songPositionMs, state.playback.durationMs) else 0.4f },
                     ),
                     wallpaperProblem = state.wallpaperProblem,
                     onEditComposition = {
@@ -839,9 +873,9 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 page.lyricsEditorOpen -> if (track != null) LyricsEditor(
                     track = track,
                     lyricsText = state.lyricsText.takeIf { trackKey(track) == state.lyricsTrackKey },
-                    positionMs = state.playback.positionMs,
+                    positionMs = { state.songPositionMs },
                     onSaveLyrics = actions.onSaveLyrics,
-                    onDone = ::goBack,
+                    onDone = { goBack() },
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
                 page.lyricsOpen -> LyricsPage(playerFor(page))
@@ -916,7 +950,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     top = stripPages.lastIndex,
                     ahead = destination.copy(lyricsOpen = true).takeIf { !landscape && destination.pageOpen && destination.showsPlayer },
                     enabled = swipesBack && !showsCovers(destination),
-                    onBack = ::goBack,
+                    onBack = { goBack() },
                     onAhead = { navigateTo(destination.copy(lyricsOpen = true)) },
                 ),
         ) {
@@ -924,7 +958,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 if (index > 0) {
                     OpenedPage(
                         backTo = flow.shown.getOrNull(index - 1)?.name.orEmpty(),
-                        onBack = ::goBack,
+                        onBack = { goBack() },
                         height = openHeading.takeIf { !playerOnly(page) },
                         topInset = topInset,
                         // The player goes on behind its title, to be blurred there.
@@ -979,17 +1013,29 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
             }
             PageFlowOverlay(flow, croppedTitles = !landscape, topInset = topInset)
         }
-        if (sectionMenu.shown) MetroSectionMenu(
+        Apart { if (sectionMenu.shown) MetroSectionMenu(
             pull = sectionMenu,
             sections = METRO_SECTIONS,
-            currentIndex = currentView,
+            currentIndex = navigation.root.view,
             artworkUri = state.playback.currentTrack?.artworkUri,
             signature = state.localProfile?.displayName.orEmpty(),
             onSelect = { navigateTo(RelayDestination(it)) },
-        )
+        ) }
         } }
     }
 }
+
+/** The typeface in every weight. Apart from the pages, so it is put together once and not with each of them. */
+@Composable
+private fun LoadFonts() {
+    val weights = FONT_WEIGHTS.map { Font(Res.font.inter_variable, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) }
+    val inter = remember(weights) { FontFamily(weights) }
+    SideEffect { if (RelayFonts.sans !== inter) RelayFonts.sans = inter }
+}
+
+/** What [content] reads changes only itself: a menu opening leaves the rest of the screen as it is. */
+@Composable
+private fun Apart(content: @Composable () -> Unit) = content()
 
 /** Keeps the small player under every page that is not about the song playing. */
 private val RelayDestination.hasSmallPlayer: Boolean
@@ -1000,6 +1046,8 @@ private fun smallPlayerHeight() = if (LocalLandscape.current) 62.dp else 78.dp
 
 /** True while the window is wide enough for the sideways arrangement. */
 internal val LocalLandscape = staticCompositionLocalOf { false }
+
+private const val TURN_RESTS_MS = 40L
 
 /** One search takes about a second, so a large library is looked through in parts. */
 internal const val REVIEW_AT_ONCE = 50

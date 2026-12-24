@@ -105,7 +105,7 @@ private const val UNDO_LIMIT = 25
 internal fun WallpaperEditorScreen(
     initial: WallpaperPreset,
     track: Track?,
-    positionMs: Long,
+    positionMs: () -> Long,
     durationMs: Long,
     clock: String,
     onSave: (WallpaperPreset) -> Unit,
@@ -149,7 +149,7 @@ internal fun WallpaperEditorScreen(
         EditorCanvas(
             preset = draft,
             selectedIndex = selected,
-            moment = WallpaperMoment(track, clock, if (durationMs > 0) positionMs.toFloat() / durationMs else 0f),
+            moment = WallpaperMoment(track, clock, { if (durationMs > 0) positionMs().toFloat() / durationMs else 0f }),
             onSelect = { index ->
                 if (index != selected) {
                     haptics.perform(HapticAction.SELECT_TRACK)

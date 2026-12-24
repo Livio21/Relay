@@ -286,7 +286,7 @@ maintainable.
 
 **Built in 1.4.0:** one part of v3, `layouts`, for the playing screen only. The rest of this
 section is still a sketch. `"layouts": {"player": "WHEEL"}` names one of Relay's own
-(`STANDARD`, `WHEEL`, `CASSETTE`). In place of a name, `player` can hold a `portrait` and a
+(`STANDARD`, `WHEEL`, `CASSETTE`, `POCKET`). In place of a name, `player` can hold a `portrait` and a
 `landscape` side, each with `width`, `height` and `parts`; the fields of a part are in
 `extension/ThemeLayouts.kt` and the rules in `player/PlayerLayout.kt`. A layout that breaks a
 rule means the standard one, and the theme still applies.

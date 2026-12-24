@@ -2,6 +2,30 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Polish after the second try on a phone (2026-12-24, branch `design/branch-parts`)
+
+Seven points from the owner. **Not merged and not released.**
+
+- **Back landed on insights:** a gesture kept an old copy of the back function, which counted sections from where the app
+  opened. The older tests opened the app on settings, so they missed it. `SwipeScreensTest` now goes there from now playing
+  and tries every settings page, by sliding and by Android's back.
+- **Smoothness:** the whole app was reworked twice a second while music played, and several times during a slide. The place in
+  the song is now read only by the small parts that show it. `FrameCostTest` counts the parts reworked per frame and fails
+  if they climb: a tick went from 835 parts to about 5, a slide from frames of up to 1,738 to about 30 in all.
+  Its times are software drawing on a computer and say nothing about blur or Flow on a phone.
+- **Release type:** earlier previews were debuggable builds, which Android runs slower. `baseline-prof.txt` asks the phone to
+  compile Relay's own code ahead. R8 stays off, since it was never tried on a phone.
+- **Cover:** it was faded out on purpose under Flow and "Whole screen". It stays now, and `EdgesTest` checks every layout.
+- **Winding:** `TapeWind.kt` eases the speed, `SoundMemory` supplies the sound, and the player is moved while it is silent.
+- **Wheel:** `TurnCounter.kt` counts even steps of 12 degrees and ignores the centre and the start point.
+- **Pocket:** `PocketMenu.kt` holds the menu's state and rows, `PocketPlayer.kt` draws it. It is a player layout like the others
+  and lives on now playing only.
+- **Cassette:** `CassettePart.kt`. The still parts are drawn once, only the reels move.
+- Cassette and Pocket use shading and round corners inside their own drawing, because the owner asked for the materials.
+  The rows on Pocket's small screen are under 48dp, since the wheel is what moves through them.
+
+**Not checked on a device:** smoothness, the sound of winding, the wheel's ticks, and heat from Flow.
+
 ## Polish after the first try on a phone (2026-12-24, branch `design/branch-parts`)
 
 The owner tried the preview and sent fifteen points. **Not merged and not released.**

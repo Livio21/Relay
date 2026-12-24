@@ -12,6 +12,7 @@ import dev.relay.music.settings.PlayerLayoutChoice
 import dev.relay.music.settings.VisualizerChoice
 import dev.relay.music.ui.applyAppearance
 import java.awt.image.BufferedImage
+import dev.relay.music.model.Track
 import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.test.AfterTest
@@ -33,9 +34,10 @@ class EdgesTest {
         destination: RelayDestination,
         appearance: Appearance = Appearance(),
         landscape: Boolean = false,
+        tracks: List<Track> = coveredTracks(),
         act: androidx.compose.ui.ImageComposeScene.() -> Unit = {},
     ): BufferedImage {
-        val sample = sampleState(coveredTracks())
+        val sample = sampleState(tracks)
         val state = sample.copy(settings = sample.settings.copy(appearance = appearance))
         applyAppearance(appearance)
         val bars = object : PlatformWindowInsets {
@@ -87,7 +89,7 @@ class EdgesTest {
 
     @Test
     fun sidewaysNothingLiesUnderTheCamera() {
-        for (layout in listOf(PlayerLayoutChoice.STANDARD, PlayerLayoutChoice.WHEEL, PlayerLayoutChoice.CASSETTE)) {
+        for (layout in PlayerLayoutChoice.entries - PlayerLayoutChoice.THEME) {
             shot("side-$layout", RelayDestination(NOW_PLAYING_VIEW), Appearance(playerLayout = layout), landscape = true)
         }
         // The picture of the music has no edge of its own beside the camera or above the gesture bar.
@@ -98,11 +100,31 @@ class EdgesTest {
     }
 
     @Test
+    fun theCoverStaysInSightUnderEveryPictureOfTheMusic() {
+        val bare = coveredTracks().map { it.copy(artworkUri = null) }
+        val playing = RelayDestination(NOW_PLAYING_VIEW)
+        for (layout in PlayerLayoutChoice.entries - PlayerLayoutChoice.THEME) for (landscape in listOf(false, true)) {
+            /** The sun on the sample cover. Nothing else on the page has its pink, so it says where the cover is. */
+            fun BufferedImage.sun() = (0 until height step 4).flatMap { y -> (0 until width step 4).map { x -> x to y } }
+                .filter { (x, y) -> getRGB(x, y).let { abs((it shr 16 and 255) - 232) + abs((it shr 8 and 255) - 93) + abs((it and 255) - 158) } < 60 }
+            val sun = shot("cover-off-$layout-$landscape", playing, Appearance(playerLayout = layout), landscape).sun()
+            assertTrue(sun.size > 20, "$layout, sideways $landscape: no cover to look at")
+            for (fills in if (layout == PlayerLayoutChoice.STANDARD) listOf(false, true) else listOf(false)) {
+                val look = Appearance(playerLayout = layout, visualizer = VisualizerChoice.FLOW, visualizerFills = fills)
+                val with = shot("cover-flow-$fills-$layout-$landscape", playing, look, landscape)
+                val without = shot("cover-none", playing, look, landscape, bare)
+                val seen = sun.count { (x, y) -> listOf(16, 8, 0).maxOf { abs((with.getRGB(x, y) shr it and 255) - (without.getRGB(x, y) shr it and 255)) } > 40 }
+                assertTrue(seen > sun.size * 0.8, "$layout, sideways $landscape, whole screen $fills: only $seen of ${sun.size} cover pixels are left")
+            }
+        }
+    }
+
+    @Test
     fun pictures() {
         val sound = Appearance(titleVisualizer = true)
         shot("sound-title", RelayDestination(LIBRARY_VIEW), sound)
         shot("sound-title-settings", RelayDestination(SETTINGS_VIEW), sound)
-        for (layout in listOf(PlayerLayoutChoice.STANDARD, PlayerLayoutChoice.WHEEL, PlayerLayoutChoice.CASSETTE)) {
+        for (layout in PlayerLayoutChoice.entries - PlayerLayoutChoice.THEME) {
             shot("flow-$layout", RelayDestination(NOW_PLAYING_VIEW), Appearance(playerLayout = layout, visualizer = VisualizerChoice.FLOW))
             shot("flow-full-$layout", RelayDestination(NOW_PLAYING_VIEW), Appearance(playerLayout = layout, visualizer = VisualizerChoice.FLOW, visualizerFills = true))
         }

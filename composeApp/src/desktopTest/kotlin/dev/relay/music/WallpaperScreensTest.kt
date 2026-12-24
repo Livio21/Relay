@@ -41,7 +41,7 @@ class WallpaperScreensTest {
     private fun moment(pale: Boolean = false) = WallpaperMoment(
         coveredTracks().first().copy(artworkUri = sampleCover("Low Tide", pale).toURI().toString()),
         "21:07",
-        0.4f,
+        { 0.4f },
     )
 
     @Test
@@ -74,7 +74,7 @@ class WallpaperScreensTest {
         WallpaperEditorScreen(
             initial = composed.withVisualizer(WallpaperVisualizer.WAVE),
             track = moment().track,
-            positionMs = 40_000,
+            positionMs = { 40_000 },
             durationMs = 100_000,
             clock = "21:07",
             onSave = {},

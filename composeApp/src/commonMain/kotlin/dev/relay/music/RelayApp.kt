@@ -43,6 +43,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 data class RelayAppState(
     val tracks: List<Track>,
     val playback: PlaybackState,
+    /**
+     * Where the song is now, read only by the few parts that show it. A host that supplies it leaves
+     * [playback] alone while the song plays on, so the rest of the app has nothing to work out again.
+     */
+    val livePositionMs: (() -> Long)? = null,
     val library: LibraryUiState,
     val favoriteTrackKeys: Set<String>,
     val trackFlags: Map<String, TrackFlags>,
@@ -112,9 +117,11 @@ data class RelayAppState(
     val albumChartSpecs: List<AlbumChartSpec> = emptyList(),
     /** Active sleep timer choice; hosts fulfil the actual pause. */
     val sleepTimer: SleepTimer = SleepTimer.OFF,
-    /** How long until a timed sleep timer pauses; null without one. */
-    val sleepLeftMs: Long? = null,
-)
+    /** How long until a timed sleep timer pauses; null without one. Read where it is shown. */
+    val sleepLeftMs: () -> Long? = { null },
+) {
+    val songPositionMs: Long get() = livePositionMs?.invoke() ?: playback.positionMs
+}
 
 /** A persisted notice that an incoming sync value was kept separate from this device's value. */
 data class SyncConflictNotice(val id: String, val description: String, val canUseReceived: Boolean)

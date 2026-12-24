@@ -18,9 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -125,12 +127,15 @@ internal fun PictureBehindPlayer(choice: VisualizerChoice, shown: () -> Float) {
     val newest by rememberUpdatedState(shown)
     val inView by remember { derivedStateOf { newest() > 0f } }
     val fade = rememberPictureFade(choice != VisualizerChoice.OFF)
-    if (inView) SoundPicture(choice, Modifier.fillMaxSize().graphicsLayer { alpha = newest() * fade() * BEHIND_TEXT })
+    if (inView) SoundPicture(choice, Modifier.fillMaxSize(), strength = { newest() * fade() * BEHIND_TEXT })
 }
 
-/** The chosen picture of the music, filling its place. */
+/**
+ * The chosen picture of the music, filling its place. [overCover] keeps the cover under it in sight:
+ * the flow then only adds its light to it.
+ */
 @Composable
-internal fun SoundPicture(choice: VisualizerChoice, modifier: Modifier = Modifier) {
+internal fun SoundPicture(choice: VisualizerChoice, modifier: Modifier = Modifier, overCover: Boolean = false, strength: () -> Float = { 1f }) {
     if (choice == VisualizerChoice.OFF) return
     val motion = rememberSoundMotion()
     val accent = RelayColors.Signal
@@ -138,10 +143,15 @@ internal fun SoundPicture(choice: VisualizerChoice, modifier: Modifier = Modifie
     if (choice == VisualizerChoice.FLOW) {
         val brush = remember { shaderBrush(FLOW_SHADER) }
         val colours = remember(accent, RelayPresentation.coverColor) { flowColours(accent, RelayPresentation.coverColor) }
-        if (brush != null) FlowPicture(brush, motion, colours, ground, modifier) else RibbonPicture(motion, colours, ground, modifier)
+        val dark = if (overCover) Color.Black else ground
+        val light: GraphicsLayerScope.() -> Unit = {
+            alpha = strength() * if (overCover) LIGHT_ON_COVER else 1f
+            if (overCover) blendMode = BlendMode.Screen
+        }
+        if (brush != null) FlowPicture(brush, motion, colours, dark, modifier, light) else RibbonPicture(motion, colours, dark, modifier.graphicsLayer(light))
         return
     }
-    Canvas(modifier.clipToBounds()) {
+    Canvas(modifier.graphicsLayer { alpha = strength() }.clipToBounds()) {
         motion.tick
         drawRect(ground.copy(alpha = 0.62f))
         if (choice == VisualizerChoice.BARS) bars(motion.sound.bands, accent, size.height * 0.8f)
@@ -191,7 +201,7 @@ private fun DrawScope.wave(wave: FloatArray, color: Color, reach: Float, thickne
  * has no sharp edges to lose, and the phone does a ninth of the work.
  */
 @Composable
-private fun FlowPicture(brush: (FloatArray) -> Brush, motion: SoundMotion, colours: List<Color>, ground: Color, modifier: Modifier) {
+private fun FlowPicture(brush: (FloatArray) -> Brush, motion: SoundMotion, colours: List<Color>, ground: Color, modifier: Modifier, light: GraphicsLayerScope.() -> Unit) {
     val numbers = remember { FloatArray(18) }
     Canvas(
         modifier.clipToBounds().layout { measurable, constraints ->
@@ -199,7 +209,9 @@ private fun FlowPicture(brush: (FloatArray) -> Brush, motion: SoundMotion, colou
                 Constraints.fixed(constraints.maxWidth / FLOW_SCALE + 1, constraints.maxHeight / FLOW_SCALE + 1),
             )
             layout(constraints.maxWidth, constraints.maxHeight) {
+                // One small layer does it all: a second one of the whole screen would cost more than the shader.
                 small.placeWithLayer(0, 0) {
+                    light()
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = FLOW_SCALE.toFloat()
                     scaleY = FLOW_SCALE.toFloat()
@@ -276,6 +288,8 @@ private fun turnHue(color: Color, by: Float): Color {
 
 private val FRAME_MS = 26.milliseconds
 private const val FLOW_SCALE = 3
+/** Enough to glow, and the cover can still be made out everywhere. */
+private const val LIGHT_ON_COVER = 0.6f
 private const val PICTURE_FADE_MS = 700
 private const val START_AT = 20f
 private const val RIBBONS = 5

@@ -46,7 +46,8 @@ import kotlin.random.Random
 internal data class WallpaperMoment(
     val track: Track?,
     val clock: String,
-    val progress: Float,
+    /** Read while drawing. */
+    val progress: () -> Float,
 )
 
 /**
@@ -84,7 +85,7 @@ internal fun WallpaperPicture(preset: WallpaperPreset, moment: WallpaperMoment, 
             if (element is WallpaperElement.Progress && moment.track != null) {
                 Canvas(Modifier.placed(bounds).alpha(element.layout.opacity)) {
                     drawRect(color.copy(alpha = 0.35f))
-                    drawRect(color, size = Size(size.width * moment.progress.coerceIn(0f, 1f), size.height))
+                    drawRect(color, size = Size(size.width * moment.progress().coerceIn(0f, 1f), size.height))
                 }
             }
         }

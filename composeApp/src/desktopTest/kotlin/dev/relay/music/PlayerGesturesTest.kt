@@ -51,9 +51,9 @@ class PlayerGesturesTest {
 
     @Test
     fun slidingUpOpensTheOptionsAndSlidingDownTheMenu() {
-        for (layout in listOf(PlayerLayoutChoice.STANDARD, PlayerLayoutChoice.WHEEL, PlayerLayoutChoice.CASSETTE)) for (sideways in listOf(false, true)) {
+        for (layout in (PlayerLayoutChoice.entries - PlayerLayoutChoice.THEME)) for (sideways in listOf(false, true)) {
             // Beside the controls: under the card or on the cover when upright, on the left half when sideways.
-            val from = if (sideways) Offset(600f, 480f) else Offset(390f, 700f)
+            val from = if (sideways) Offset(600f, 480f) else Offset(390f, if (layout == PlayerLayoutChoice.POCKET) 500f else 700f)
             val rest = screen("rest", layout, sideways)
             val options = screen("options", layout, sideways, playing.copy(playerSheet = PlayerSheet.OPTIONS))
             assertTrue(difference(rest, options) > 3f, "$layout: the options can't be told apart")
@@ -71,7 +71,7 @@ class PlayerGesturesTest {
     /** Without this the other tests could pass three times over on the same layout. */
     @Test
     fun theLayoutsAreDifferentScreens() {
-        val rests = listOf(PlayerLayoutChoice.STANDARD, PlayerLayoutChoice.WHEEL, PlayerLayoutChoice.CASSETTE).map { screen("rest", it) }
+        val rests = (PlayerLayoutChoice.entries - PlayerLayoutChoice.THEME).map { screen("rest", it) }
         for (i in rests.indices) for (j in 0 until i) assertTrue(difference(rests[i], rests[j]) > 3f, "Layouts $j and $i look the same")
     }
 
@@ -102,7 +102,7 @@ class PlayerGesturesTest {
             screen("wound", layout, actions = actions) { hold(spot, 900) }
             assertEquals(0, skips, "$layout skipped")
             assertTrue(seeks.size > 2 && seeks == seeks.sorted(), "$layout didn't wind: $seeks")
-            screen("tapped", layout, actions = actions) { hold(spot, 80) }
+            screen("tapped", layout, actions = actions) { tap(spot.x, spot.y) }
             assertEquals(1, skips, "$layout didn't skip on a tap")
         }
     }
@@ -141,5 +141,6 @@ class PlayerGesturesTest {
         PlayerLayoutChoice.STANDARD to Offset(560f, 1_500f),
         PlayerLayoutChoice.WHEEL to Offset(600f, 1_335f),
         PlayerLayoutChoice.CASSETTE to Offset(648f, 1_250f),
+        PlayerLayoutChoice.POCKET to Offset(592f, 1_005f),
     )
 }

@@ -12,6 +12,7 @@ import dev.relay.music.player.PlayerPart.LABEL
 import dev.relay.music.player.PlayerPart.LYRICS
 import dev.relay.music.player.PlayerPart.PANEL
 import dev.relay.music.player.PlayerPart.PICTURE
+import dev.relay.music.player.PlayerPart.POCKET
 import dev.relay.music.player.PlayerPart.PROGRESS
 import dev.relay.music.player.PlayerPart.READOUT
 import dev.relay.music.player.PlayerPart.STRIP
@@ -138,7 +139,9 @@ val CassetteLayout = PlayerLayout(
         800,
         360,
         listOf(
-            PlacedPart(CASSETTE, 20, 16, 584, 208, turn = POSITION),
+            PlacedPart(CASSETTE, 20, 14, 330, 212, turn = POSITION),
+            PlacedPart(TITLE, 372, 70, 236, 40, textSize = 32),
+            PlacedPart(ARTIST, 372, 116, 236, 30, textSize = 22),
             button(PressPoint.BACK, 624, 6, 52, 52),
             button(PressPoint.OPTIONS, 742, 6, 52, 52),
             PlacedPart(LABEL, 626, 62, 154, 24, turn = VOLUME, textSize = 16),
@@ -152,4 +155,11 @@ val CassetteLayout = PlayerLayout(
     ),
 )
 
-val builtInLayouts: List<PlayerLayout> = listOf(StandardLayout, WheelLayout, CassetteLayout)
+/** A small player with a screen, a menu and a wheel. The part draws all of it, so it is alone on its side. */
+val PocketLayout = PlayerLayout(
+    name = "POCKET",
+    portrait = LayoutSide(390, 668, listOf(PlacedPart(POCKET, 16, 6, 358, 652, press = POCKET_POINTS, turn = EITHER))),
+    landscape = LayoutSide(800, 360, listOf(PlacedPart(POCKET, 8, 6, 784, 348, press = POCKET_POINTS, turn = EITHER))),
+)
+
+val builtInLayouts: List<PlayerLayout> = listOf(StandardLayout, WheelLayout, CassetteLayout, PocketLayout)

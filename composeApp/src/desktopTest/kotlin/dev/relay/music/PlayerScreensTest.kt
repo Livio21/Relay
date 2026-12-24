@@ -62,6 +62,14 @@ class PlayerScreensTest : AppScreens() {
     fun cassette() = bothWays("cassette", PlayerLayoutChoice.CASSETTE)
 
     @Test
+    fun pocket() {
+        bothWays("pocket", PlayerLayoutChoice.POCKET)
+        val state = state(appearance = Appearance(playerLayout = PlayerLayoutChoice.POCKET))
+        upright("pocket-now", state) { tap(390f, 1_138f) }
+        sideways("pocket-now-sideways", state) { tap(1_220f, 360f) }
+    }
+
+    @Test
     fun theirOwnThemes() {
         upright("theme-ipod", state("relay.theme.ipod-classic"))
         upright("theme-cassette", state("relay.theme.cassette"))
@@ -126,6 +134,7 @@ class SidewaysScreensTest : AppScreens() {
         )
         assertEquals(listOf("previous", "play", "next"), on(PlayerLayoutChoice.WHEEL) { tap(1018f, 360f); tap(1236f, 360f); tap(1454f, 360f); tap(1546f, 60f) })
         assertEquals(listOf("previous", "play", "next"), on(PlayerLayoutChoice.CASSETTE) { tap(232f, 590f); tap(988f, 590f); tap(1366f, 590f); tap(1536f, 64f) })
+        assertEquals(listOf("previous", "play", "next"), on(PlayerLayoutChoice.POCKET) { tap(1013f, 360f); tap(1219f, 573f); tap(1425f, 360f); tap(1519f, 660f) })
     }
 
     @Test

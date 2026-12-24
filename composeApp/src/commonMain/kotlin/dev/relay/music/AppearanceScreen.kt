@@ -284,7 +284,7 @@ private fun TextSize(percent: Int, onChange: (Int) -> Unit) {
             contentAlignment = Alignment.CenterStart,
         ) {
             val fraction = ((percent - TEXT_SIZE_PERCENT.first) / room.toFloat()).coerceIn(0f, 1f)
-            Bar(fraction, 3.dp)
+            Bar(3.dp) { fraction }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 Box(Modifier.padding(start = (maxWidth - KNOB) * fraction).size(KNOB).background(RelayColors.Paper))
             }
@@ -420,6 +420,7 @@ private val PlayerLayoutChoice.label
         PlayerLayoutChoice.STANDARD -> "Standard"
         PlayerLayoutChoice.WHEEL -> "Wheel"
         PlayerLayoutChoice.CASSETTE -> "Cassette"
+        PlayerLayoutChoice.POCKET -> "Pocket"
     }
 
 private val LandscapeChoice.label get() = if (this == LandscapeChoice.PLAYER) "Player" else "Cover Flow"

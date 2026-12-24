@@ -107,7 +107,7 @@ internal fun HeldSheet(player: PlayerFunctions, sheet: PlayerSheet) {
         PlayerSheet.SLEEP -> SheetRows {
             SleepTimer.entries.forEach { timer ->
                 val chosen = timer == player.options.sleepTimer
-                val left = player.options.sleepLeftMs.takeIf { chosen }?.let(::sleepLeft)
+                val left = player.options.sleepLeftMs().takeIf { chosen }?.let(::sleepLeft)
                 OptionRow(
                     timer.label.lowercase(),
                     if (timer == SleepTimer.OFF) "Turn the sleep timer off" else "Pause after ${timer.label.lowercase()}",

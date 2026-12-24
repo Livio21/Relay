@@ -18,7 +18,7 @@ enum class AccentChoice(val argb: Long? = null) {
     COVER,
 }
 
-enum class PlayerLayoutChoice { THEME, STANDARD, WHEEL, CASSETTE }
+enum class PlayerLayoutChoice { THEME, STANDARD, WHEEL, CASSETTE, POCKET }
 
 enum class LandscapeChoice { PLAYER, COVER_FLOW }
 

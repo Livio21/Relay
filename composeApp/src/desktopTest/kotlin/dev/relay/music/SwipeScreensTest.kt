@@ -63,16 +63,67 @@ class SwipeScreensTest {
         assertSameScreen(settings, after(playback, "back-twice") { back, _ -> swipe(Offset(6f, 800f), Offset(500f, 820f), 96); back() })
     }
 
+    /** Relay opens on now playing. Two sections further on, a setting opened there still goes back to the settings. */
+    @Test
+    fun goingBackLeadsToTheSettingsFromWhereverRelayStarted() {
+        val settings = still(RelayDestination(SETTINGS_VIEW))
+        fun ImageComposeScene.toASetting() {
+            repeat(2) { swipe(Offset(100f, 1_250f), Offset(700f, 1_250f), 200); settle() }
+            assertSameScreen(settings, frame())
+            tap(200f, 620f)
+            assertTrue(difference(settings, settle()) > 5f, "No setting opened")
+        }
+        val start = RelayDestination(NOW_PLAYING_VIEW)
+        assertSameScreen(settings, after(start, "start-swipe") { _, _ -> toASetting(); swipe(Offset(150f, 800f), Offset(650f, 820f), 200) })
+        assertSameScreen(settings, after(start, "start-heading") { _, _ -> toASetting(); tap(100f, 100f) })
+        assertSameScreen(settings, after(start, "start-back") { back, _ -> toASetting(); back() })
+        assertSameScreen(settings, after(start, "start-pull") { back, pull ->
+            toASetting()
+            for (step in 1..10) { pull(step * 0.06f); frame() }
+            back()
+        })
+    }
+
+    /** The phone can take over a swipe late and keep reporting it long after the page has gone back. */
+    @Test
+    fun aSwipeThePhoneTakesOverIsStillOneStep() {
+        val settings = still(RelayDestination(SETTINGS_VIEW))
+        val album = RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.WALLPAPER)
+        assertSameScreen(settings, after(album, "taken-over") { back, pull ->
+            swipe(Offset(150f, 800f), Offset(650f, 820f), 96)
+            frame()
+            pull(0.5f)
+            settle()
+            pull(0.6f)
+            frame()
+            back()
+        })
+    }
+
+    @Test
+    fun everySettingsPageGoesBackToTheSettingsBothWays() {
+        val settings = still(RelayDestination(SETTINGS_VIEW))
+        for (submenu in SettingsSubmenu.entries) {
+            val page = RelayDestination(SETTINGS_VIEW, settingsSubmenu = submenu)
+            // Beside the controls, because a slider keeps a finger that starts on it.
+            assertSameScreen(settings, after(page, "every-$submenu-swipe") { _, _ -> swipe(Offset(150f, 330f), Offset(650f, 350f), 200) })
+            assertSameScreen(settings, after(page, "every-$submenu-back") { back, pull ->
+                for (step in 1..5) { pull(step * 0.1f); frame() }
+                back()
+            })
+        }
+    }
+
     @Test
     fun aBackPullFollowsTheFingerAndCanBeTakenBack() {
         val page = still(playback)
         assertSameScreen(page, after(playback, "pull-cancelled") { _, pull ->
-            for (step in 1..10) { pull(step * 30f); frame() }
+            for (step in 1..10) { pull(step * 0.06f); frame() }
             assertTrue(difference(page, frame()) > 5f, "The page didn't follow the finger")
             pull(null)
         })
         assertSameScreen(still(RelayDestination(SETTINGS_VIEW)), after(playback, "pull-done") { back, pull ->
-            for (step in 1..10) { pull(step * 30f); frame() }
+            for (step in 1..10) { pull(step * 0.06f); frame() }
             back()
         })
     }

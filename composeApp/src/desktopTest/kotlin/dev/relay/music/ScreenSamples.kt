@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlin.coroutines.CoroutineContext
 import java.util.concurrent.ConcurrentLinkedQueue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
@@ -153,7 +154,7 @@ internal fun ImageComposeScene.tap(x: Float, y: Float) {
 internal var sceneTimeMs = 0L
 
 /** Runs the screen's own work between two frames, as the app's main thread does, and never during one. */
-private object SceneThread : CoroutineDispatcher() {
+internal object SceneThread : CoroutineDispatcher() {
     private val waiting = ConcurrentLinkedQueue<Runnable>()
 
     override fun dispatch(context: CoroutineContext, block: Runnable) {
@@ -176,6 +177,10 @@ internal fun write(image: Image, name: String) {
 @OptIn(ExperimentalComposeUiApi::class)
 internal fun ImageComposeScene.frame(): Image {
     settle(16).close()
+    // What the first pass changed is sometimes told to the drawing too late for that same picture.
+    render(sceneTimeMs * 1_000_000).close()
+    Snapshot.sendApplyNotifications()
+    SceneThread.runWaiting()
     return render(sceneTimeMs * 1_000_000)
 }
 

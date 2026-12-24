@@ -26,8 +26,7 @@ object LivePlayback {
     }
 }
 
-/** [positionMs] is null when the player's own position is the right one. */
-class WindPlace(val wasPlaying: Boolean, val positionMs: Long?)
+class WindPlace(val wasPlaying: Boolean, val positionMs: Long, val speed: Float)
 
 data class SleepChoice(val timer: SleepTimer = SleepTimer.OFF, val endsAtMs: Long? = null) {
     val leftMs: Long? get() = endsAtMs?.let { (it - SystemClock.elapsedRealtime()).coerceAtLeast(0) }

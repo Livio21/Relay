@@ -54,9 +54,13 @@ internal class SoundTap(sink: AudioSink) : ForwardingAudioSink(sink) {
 
     val heardUs: Long get() = heard.timeUs
 
+    /** Where the wound tape is while it sounds in the player's place. */
+    @Volatile var woundUs: Long? = null
+
     fun <T> read(block: (SoundMemory) -> T): T = synchronized(memory) { block(memory) }
 
     fun frameNow(): WallpaperAudioFrame {
+        woundUs?.let { at -> return read { it.frameAt(at) } }
         val last = heard
         val sinceMs = (SystemClock.elapsedRealtime() - last.atMs).coerceIn(0, 100)
         return read { it.frameAt(last.timeUs + sinceMs * 1_000) }

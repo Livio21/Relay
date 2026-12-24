@@ -1,8 +1,5 @@
 package dev.relay.music
 
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -14,6 +11,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,38 +33,37 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -86,7 +85,9 @@ import dev.relay.music.player.PartPlace
 import dev.relay.music.player.PlacedPart
 import dev.relay.music.player.PlayerPart
 import dev.relay.music.player.PressPoint
+import dev.relay.music.player.TurnCounter
 import dev.relay.music.player.TurnPoint
+import dev.relay.music.player.WHEEL_STEP_DEGREES
 import dev.relay.music.player.fit
 import dev.relay.music.settings.VisualizerChoice
 import dev.relay.music.ui.LocalPlayerParallax
@@ -101,13 +102,8 @@ import dev.relay.music.ui.asThemedTitle
 import dev.relay.music.ui.relayBorder
 import dev.relay.music.ui.relayChrome
 import dev.relay.music.ui.rememberRelayReduceMotion
-import kotlin.math.PI
-import kotlin.math.atan2
-import kotlin.math.sqrt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /** Draws one side of a playing layout: every part in its place, connected to the points it names. */
 @Composable
@@ -188,6 +184,7 @@ private fun Part(
         PlayerPart.WHEEL -> turning?.let { WheelPart(player, item.press, turns, it, onTurning) }
         PlayerPart.STRIP -> point?.let { StripPart(player, it) }
         PlayerPart.CASSETTE -> CassettePart(player)
+        PlayerPart.POCKET -> PocketPart(player)
     }
 }
 
@@ -200,7 +197,7 @@ private fun PartText(text: String, style: TextStyle, size: TextUnit, modifier: M
 
 /** Remembers one [PlayerFunctions.Move] that always uses the newest functions. */
 @Composable
-private fun rememberMove(player: PlayerFunctions): PlayerFunctions.Move {
+internal fun rememberMove(player: PlayerFunctions): PlayerFunctions.Move {
     val newest by rememberUpdatedState(player)
     return remember { PlayerFunctions.Move { newest } }
 }
@@ -221,25 +218,24 @@ private fun rememberTicks(action: HapticAction, everyMs: Int): () -> Unit {
     }
 }
 
-/** The cover, which gives way to the picture of the music when the listener has chosen one. */
+/** The cover, always in sight, with the picture of the music on it when the listener has chosen one. */
 @Composable
-private fun CoverAndPicture(player: PlayerFunctions, modifier: Modifier, whole: Boolean) = Box(modifier) {
+internal fun CoverAndPicture(player: PlayerFunctions, modifier: Modifier, whole: Boolean) = Box(modifier) {
     val choice = player.held.visualizer
     val fade = rememberPictureFade(choice != VisualizerChoice.OFF)
     RelayCover(
         player.cover,
-        // Bars and a wave are drawn over the cover, the flow takes its place.
-        Modifier.fillMaxSize().graphicsLayer { alpha = if (player.held.visualizerFills || choice == VisualizerChoice.FLOW) 1f - fade() else 1f },
+        Modifier.fillMaxSize(),
         description = "Album cover for ${player.album}",
         main = true,
         whole = whole,
         emptyLabel = "NO ARTWORK",
     )
-    if (!player.held.visualizerFills) SoundPicture(choice, Modifier.fillMaxSize().graphicsLayer { alpha = fade() })
+    if (!player.held.visualizerFills) SoundPicture(choice, Modifier.fillMaxSize(), overCover = true, strength = fade)
 }
 
 /** What a screen reader gets for anything that turns or slides. */
-private fun Modifier.turnSemantics(player: PlayerFunctions, point: TurnPoint) = semantics {
+internal fun Modifier.turnSemantics(player: PlayerFunctions, point: TurnPoint) = semantics {
     contentDescription = player.label(point)
     stateDescription = player.reading(point)
     progressBarRangeInfo = ProgressBarRangeInfo(player.fraction(point), 0f..1f, 0)
@@ -260,12 +256,13 @@ internal fun Modifier.coverPress(player: PlayerFunctions, press: PressPoint?): M
 )
 
 @Composable
-private fun ButtonPart(player: PlayerFunctions, point: PressPoint, onWinding: (Boolean) -> Unit = {}) {
+internal fun ButtonPart(player: PlayerFunctions, point: PressPoint, colour: Color? = null, onWinding: (Boolean) -> Unit = {}) {
     BoxWithConstraints(
         Modifier.fillMaxSize().pressPoint(player, point, onWinding = onWinding),
         contentAlignment = Alignment.Center,
     ) {
         val tint = when {
+            colour != null -> colour
             point in TRANSPORT -> RelayColors.Paper
             player.isOn(point) -> RelayColors.Signal
             else -> RelayColors.Muted
@@ -374,9 +371,9 @@ internal fun PlayerProgress(player: PlayerFunctions, modifier: Modifier = Modifi
             .turnSemantics(player, TurnPoint.POSITION),
         verticalArrangement = Arrangement.Center,
     ) {
-        Bar(player.fraction(TurnPoint.POSITION), 3.dp)
+        Bar(3.dp) { player.fraction(TurnPoint.POSITION) }
         if (text) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            BasicText(formatDuration(player.playback.positionMs), style = RelayType.Utility)
+            TimeNow(player, RelayType.Utility)
             BasicText(formatDuration(player.playback.durationMs), style = RelayType.Utility)
         }
     }
@@ -401,10 +398,21 @@ internal fun Modifier.dragAlong(onMove: (Float) -> Unit): Modifier {
 }
 
 @Composable
-internal fun Bar(fraction: Float, height: Dp) {
-    Box(Modifier.fillMaxWidth().height(height).background(RelayColors.Paper.copy(alpha = 0.25f))) {
-        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(height).background(RelayColors.Signal))
-    }
+internal fun Bar(height: Dp, fraction: () -> Float) {
+    Box(
+        Modifier.fillMaxWidth().height(height).drawBehind {
+            drawRect(RelayColors.Paper.copy(alpha = 0.25f))
+            drawRect(RelayColors.Signal, size = size.copy(width = size.width * fraction().coerceIn(0f, 1f)))
+        },
+    )
+}
+
+/** The time now, on its own so that only these figures change while a song plays. */
+@Composable
+internal fun TimeNow(player: PlayerFunctions, style: TextStyle, modifier: Modifier = Modifier) {
+    val newest by rememberUpdatedState(player)
+    val text by remember { derivedStateOf { formatDuration(newest.positionMs) } }
+    BasicText(text, style = style, modifier = modifier)
 }
 
 @Composable
@@ -413,10 +421,10 @@ private fun Readout(player: PlayerFunctions, point: TurnPoint) {
     val style = RelayType.Track.copy(color = RelayColors.Muted)
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            BasicText(if (seeking) formatDuration(player.playback.positionMs) else player.name(point), style = style)
+            if (seeking) TimeNow(player, style) else BasicText(player.name(point), style = style)
             BasicText(if (seeking) formatDuration(player.playback.durationMs) else player.reading(point), style = style)
         }
-        Bar(player.fraction(point), 5.dp)
+        Bar(5.dp) { player.fraction(point) }
     }
 }
 
@@ -476,7 +484,59 @@ private fun Color.shade(by: Float) = Color(red * by, green * by, blue * by, alph
 private fun lightInk(): Color = if (RelayColors.Paper.luminance() > RelayColors.Ink.luminance()) RelayColors.Paper else RelayColors.Ink
 private fun darkInk(): Color = if (RelayColors.Paper.luminance() > RelayColors.Ink.luminance()) RelayColors.Ink else RelayColors.Paper
 
-/** Turns like a real wheel: a tick every 15 degrees, buttons in the middle, at the sides and on top. */
+/**
+ * Lets a finger turn a round control: [onSteps] gets the even steps it went and how fast it goes, and
+ * says whether anything moved, which is what the finger feels.
+ * Presses in the middle [centre] of the width stay with the button there. [onTurned] follows the finger.
+ */
+@Composable
+internal fun Modifier.wheelTurns(
+    centre: Float,
+    enabled: () -> Boolean,
+    onBegin: () -> Unit,
+    onTurned: (Float) -> Unit,
+    onSteps: (steps: Int, pace: Int) -> Boolean,
+    stepDegrees: Float = WHEEL_STEP_DEGREES,
+): Modifier {
+    val tick = rememberTicks(HapticAction.WHEEL_TICK, everyMs = 25)
+    val counter = remember(stepDegrees) { TurnCounter(stepDegrees) }
+    val on by rememberUpdatedState(enabled)
+    val begin by rememberUpdatedState(onBegin)
+    val turned by rememberUpdatedState(onTurned)
+    val step by rememberUpdatedState(onSteps)
+    return pointerInput(centre, counter) {
+        awaitEachGesture {
+            // Watched before the buttons see it, so a turn takes the touch away from them.
+            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val middle = Offset(size.width / 2f, size.height / 2f)
+            val button = size.width * centre / 2
+            if ((first.position - middle).getDistance() !in button..size.width / 2f) return@awaitEachGesture
+            var started = false
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == first.id } ?: break
+                if (!on()) break
+                if (!started && (change.position - first.position).getDistance() > TURN_STARTS.toPx()) {
+                    started = true
+                    // Counted from here, so the wheel starts to turn without a jump.
+                    counter.begin(change.position - middle, change.uptimeMillis, button * 0.6f)
+                    begin()
+                }
+                if (started) {
+                    change.consume()
+                    val steps = counter.moveTo(change.position - middle, change.uptimeMillis)
+                    turned(counter.turned)
+                    if (steps != 0 && step(steps, counter.pace)) tick()
+                }
+                if (!change.pressed) break
+            }
+        }
+    }
+}
+
+/**
+ * A wheel with a ring round it for everything it can change. The ring it drives is the bright one.
+ * The rings leave a gap at the top, where their names stand: a tap there picks the other ring.
+ */
 @Composable
 private fun WheelPart(
     player: PlayerFunctions,
@@ -487,73 +547,72 @@ private fun WheelPart(
 ) {
     val move = rememberMove(player)
     val point by rememberUpdatedState(turning)
-    val tick = rememberTicks(HapticAction.WHEEL_TICK, everyMs = 40)
     var angle by remember { mutableFloatStateOf(0f) }
     // While an arrow winds, a finger that slips doesn't turn the wheel as well.
     var winding by remember { mutableStateOf(false) }
+    // The outer ring is the song, the inner one the volume.
+    val rings = turns.sortedByDescending { it == TurnPoint.POSITION }
+    val driven = rings.map { animateFloatAsState(if (it == turning) 1f else 0f, tween(180), label = "ring") }
+    val volume = animateFloatAsState(if (TurnPoint.VOLUME in turns) player.fraction(TurnPoint.VOLUME) else 0f, tween(90), label = "volume")
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .clip(CircleShape)
-            .background(RelayColors.Panel)
             .turnSemantics(player, turning)
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    // Watched before the buttons see it, so a turn takes the touch away from them.
-                    val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val centre = Offset(size.width / 2f, size.height / 2f)
-                    if ((first.position - centre).getDistance() < size.width * WHEEL_CENTRE / 2) return@awaitEachGesture
-                    move.begin()
-                    var before = first.position
-                    var started = false
-                    var collected = 0f
-                    while (true) {
-                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == first.id } ?: break
-                        if (winding) break
-                        if (!started && (change.position - first.position).getDistance() > TURN_STARTS.toPx()) started = true
-                        if (started) {
-                            change.consume()
-                            val by = turnedDegrees(before - centre, change.position - centre)
-                            before = change.position
-                            angle += by
-                            collected += by
-                            val steps = (collected / TICK_DEGREES).toInt()
-                            if (steps != 0) {
-                                collected -= steps * TICK_DEGREES
-                                tick()
-                                move.turn(point, steps)
-                            }
-                        }
-                        if (!change.pressed) break
-                    }
-                }
-            },
+            .wheelTurns(
+                centre = WHEEL_CENTRE,
+                enabled = { !winding },
+                onBegin = move::begin,
+                onTurned = { angle = it },
+                onSteps = { steps, pace ->
+                    move.turn(point, steps, pace)
+                    true
+                },
+            ),
     ) {
         val whole = maxWidth
+        val panel = RelayColors.Panel
+        val disc = RelayColors.Ink.copy(alpha = 0.45f).compositeOver(panel)
         val line = RelayColors.Muted.copy(alpha = 0.55f)
-        val marker = RelayColors.Signal
+        val quiet = RelayColors.Paper.copy(alpha = 0.42f)
+        val bright = RelayColors.Signal
         Canvas(Modifier.fillMaxSize()) {
-            val radius = size.width * 0.476f
-            repeat(24) { index ->
-                rotate(index * TICK_DEGREES) {
-                    drawLine(line, center - Offset(0f, radius + 2.5.dp.toPx()), center - Offset(0f, radius - 2.5.dp.toPx()), 2.dp.toPx())
+            drawCircle(panel)
+            drawCircle(disc, size.width * WHEEL_DISC)
+            rotate(angle) {
+                val ridge = size.width * WHEEL_DISC - 5.dp.toPx()
+                repeat((360 / WHEEL_STEP_DEGREES).toInt()) { index ->
+                    rotate(index * WHEEL_STEP_DEGREES) {
+                        drawLine(line, center - Offset(0f, ridge), center - Offset(0f, ridge - 5.dp.toPx()), 1.5.dp.toPx())
+                    }
                 }
             }
-            rotate(angle) { drawCircle(marker, 5.dp.toPx(), center - Offset(0f, size.width * 0.443f)) }
+            rings.forEachIndexed { index, ring ->
+                val lit = driven[index].value
+                val radius = size.width * RING_RADII[index]
+                val width = size.width * (0.011f + 0.013f * lit)
+                val sweep = 360f - 2 * RING_GAP
+                val part = if (ring == TurnPoint.VOLUME) volume.value else player.fraction(ring)
+                val corner = Offset(center.x - radius, center.y - radius)
+                val box = Size(radius * 2, radius * 2)
+                val colour = lerp(quiet, bright, lit)
+                drawArc(line.copy(alpha = 0.3f), RING_GAP - 90f, sweep, false, corner, box, style = Stroke(width, cap = StrokeCap.Round))
+                if (part > 0f) drawArc(colour, RING_GAP - 90f, sweep * part, false, corner, box, style = Stroke(width, cap = StrokeCap.Round))
+                rotate(RING_GAP + sweep * part) { drawCircle(colour, width * (0.7f + 0.35f * lit), center - Offset(0f, radius)) }
+            }
         }
         Box(
             Modifier.align(Alignment.Center).size(whole * WHEEL_CENTRE).clip(CircleShape).background(RelayColors.Ink),
         ) { press.getOrNull(0)?.let { ButtonPart(player, it) } }
-        val side = maxOf(48.dp, whole * 0.21f)
-        press.getOrNull(1)?.let { Box(Modifier.align(Alignment.CenterStart).absoluteOffset(whole * 0.07f).size(side)) { ButtonPart(player, it) { held -> winding = held } } }
-        press.getOrNull(2)?.let { Box(Modifier.align(Alignment.CenterEnd).absoluteOffset(-whole * 0.07f).size(side)) { ButtonPart(player, it) { held -> winding = held } } }
+        val side = maxOf(48.dp, whole * 0.17f)
+        val inset = whole * 0.165f
+        press.getOrNull(1)?.let { Box(Modifier.align(Alignment.CenterStart).absoluteOffset(inset).size(side)) { ButtonPart(player, it) { held -> winding = held } } }
+        press.getOrNull(2)?.let { Box(Modifier.align(Alignment.CenterEnd).absoluteOffset(-inset).size(side)) { ButtonPart(player, it) { held -> winding = held } } }
         val next = turns.firstOrNull { it != turning }
         val haptics = LocalRelayHaptics.current
         Box(
             Modifier
                 .align(Alignment.TopCenter)
-                .absoluteOffset(y = whole * 0.085f)
-                .size(whole * 0.32f, maxOf(48.dp, whole * 0.185f))
+                .size(whole * 0.38f, maxOf(48.dp, whole * 0.15f))
                 .then(
                     if (next == null) Modifier else Modifier
                         .semantics { contentDescription = "The wheel changes the ${player.name(turning)}. Switch to ${player.name(next)}" }
@@ -562,24 +621,38 @@ private fun WheelPart(
                             onTurning(next)
                         },
                 ),
-            contentAlignment = Alignment.Center,
-        ) { BasicText(player.name(turning), style = RelayType.Track.copy(color = RelayColors.Paper)) }
+        ) {
+            // Each name stands in the gap of its own ring, and never grows out of it.
+            val size = with(LocalDensity.current) { minOf(13.dp * fontScale, whole * 0.044f).toSp() }
+            rings.forEachIndexed { index, ring ->
+                val lit = ring == turning
+                BasicText(
+                    player.name(ring),
+                    style = RelayType.Track.copy(
+                        color = if (lit) bright else RelayColors.Muted,
+                        fontSize = size,
+                        lineHeight = TextUnit.Unspecified,
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .absoluteOffset(y = whole * (0.5f - RING_RADII[index]) - 24.dp)
+                        .height(48.dp)
+                        .wrapContentHeight(unbounded = true),
+                )
+            }
+        }
     }
 }
 
-private const val WHEEL_CENTRE = 0.375f
-private const val TICK_DEGREES = 15f
+private const val WHEEL_CENTRE = 0.31f
+/** Radii as shares of the wheel's width: the part that turns, and the rings round it. */
+private const val WHEEL_DISC = 0.35f
+private val RING_RADII = listOf(0.457f, 0.4f)
+/** How many degrees the rings stay away from the top on each side. */
+private const val RING_GAP = 24f
 private val TURN_STARTS = 8.dp
-
-/** How far a finger went round a centre, clockwise, between two points given from that centre. */
-internal fun turnedDegrees(from: Offset, to: Offset): Float {
-    val turned = (atan2(to.y, to.x) - atan2(from.y, from.x)) * 180f / PI.toFloat()
-    return when {
-        turned > 180f -> turned - 360f
-        turned < -180f -> turned + 360f
-        else -> turned
-    }
-}
 
 /** A ridged strip under the finger, one step for every 13 dp. Upright, up means more. */
 @Composable
@@ -631,94 +704,3 @@ private fun StripPart(player: PlayerFunctions, point: TurnPoint) {
 }
 
 private val STRIP_STEP = 13.dp
-
-/** The tape: a paper label with the song on it, and two reels that turn and trade tape as it plays. */
-@Composable
-private fun CassettePart(player: PlayerFunctions) {
-    var angle by remember { mutableFloatStateOf(0f) }
-    val still = rememberRelayReduceMotion()
-    val turns = player.playback.isPlaying && !still
-    LaunchedEffect(turns) {
-        var before = 0L
-        while (turns) withFrameNanos { now ->
-            if (before != 0L) angle = (angle - REEL_SPEED * (now - before) / 1_000_000f).mod(360f)
-            before = now
-        }
-    }
-    val paper = lightInk()
-    val ink = darkInk()
-    BoxWithConstraints(Modifier.fillMaxSize().turnSemantics(player, TurnPoint.POSITION)) {
-        val wide = maxWidth > maxHeight * 2
-        // The drawing's own measures: 172 units high upright, 114 sideways.
-        val unit = maxHeight / (if (wide) 114 else 172)
-        val across = maxWidth / unit
-        val labelHeight = if (wide) 36 else 52
-        val edge = if (wide) 10 else 12
-        val windowTop = if (wide) 50 else 70
-        val windowHeight = if (wide) 58 else 74
-        val body = RelayColors.Panel
-        val window = RelayColors.Ink.let { if (it.luminance() > 0.3f) RelayColors.Paper else it }
-        Canvas(Modifier.fillMaxSize()) {
-            val u = unit.toPx()
-            drawRoundRect(body, cornerRadius = CornerRadius(8 * u))
-            drawRoundRect(RelayColors.Line, cornerRadius = CornerRadius(8 * u), style = Stroke(1.dp.toPx()))
-            drawRoundRect(paper, Offset(edge * u, edge * u), Size((across - 2 * edge) * u, labelHeight * u), CornerRadius(2 * u))
-            val windowAt = Offset(edge * u, windowTop * u)
-            val windowSize = Size((across - 2 * edge) * u, windowHeight * u)
-            drawRoundRect(window, windowAt, windowSize, CornerRadius(4 * u))
-            val played = player.fraction(TurnPoint.POSITION)
-            val middle = windowAt.y + windowSize.height / 2
-            val spread = if (wide) 0.227f else 0.246f
-            reel(Offset(windowAt.x + windowSize.width * (0.5f - spread), middle), 1f - played, u, windowHeight, angle, paper, window)
-            reel(Offset(windowAt.x + windowSize.width * (0.5f + spread), middle), played, u, windowHeight, angle, paper, window)
-        }
-        val coverSize = labelHeight - 8
-        RelayCover(
-            player.cover,
-            Modifier
-                .absoluteOffset(unit * (edge + 4), unit * (edge + 4))
-                .size(unit * coverSize)
-                .coverPress(player, PressPoint.LYRICS),
-            description = "Album cover for ${player.album}",
-            main = true,
-            whole = true,
-        )
-        val textLeft = edge + coverSize + 14
-        val textRoom = across - textLeft - edge - 6
-        val time = "${formatDuration(player.playback.positionMs)} / ${formatDuration(player.playback.durationMs)}"
-        val density = LocalDensity.current
-        @Composable
-        fun line(text: String, x: Float, y: Float, width: Float, size: Int, color: Color, align: TextAlign = TextAlign.Start) = Box(
-            Modifier.absoluteOffset(unit * x, unit * y).width(unit * width),
-        ) {
-            RelayMarqueeText(
-                text,
-                RelayType.Track.copy(color = color, fontSize = with(density) { (unit * size).toSp() }, lineHeight = TextUnit.Unspecified, textAlign = align),
-            )
-        }
-        val soft = ink.copy(alpha = 0.7f)
-        if (wide) {
-            line(player.title, textLeft.toFloat(), 18f, textRoom * 0.4f, 15, ink)
-            line(player.artist, textLeft + textRoom * 0.42f, 20f, textRoom * 0.21f, 12, soft)
-            line(time, textLeft + textRoom * 0.64f, 20f, textRoom * 0.36f, 12, soft, TextAlign.End)
-        } else {
-            line(player.title, textLeft.toFloat(), 18f, textRoom, 17, ink)
-            line(player.artist, textLeft.toFloat(), 41f, textRoom, 13, soft)
-            line(time, edge.toFloat(), 150f, across - 2 * edge, 12, RelayColors.Paper, TextAlign.Center)
-        }
-    }
-}
-
-private const val REEL_SPEED = 0.09f
-private val TAPE = Color(0xFF4A2F22)
-
-private fun DrawScope.reel(at: Offset, tape: Float, unit: Float, room: Int, angle: Float, hub: Color, hole: Color) {
-    // The tape's area shrinks evenly as it plays, so its radius follows a square root.
-    val largest = room / 2f - 1f
-    drawCircle(TAPE, sqrt(225f + tape * (largest * largest - 225f)) * unit, at)
-    drawCircle(hub, 13 * unit, at)
-    drawCircle(hole, 6 * unit, at)
-    repeat(6) { tooth ->
-        rotate(angle + tooth * 60f, at) { drawRect(hole, at + Offset(-1.5f * unit, -11 * unit), Size(3 * unit, 5 * unit)) }
-    }
-}

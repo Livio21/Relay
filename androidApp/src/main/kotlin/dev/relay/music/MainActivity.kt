@@ -44,6 +44,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.net.toUri
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -232,6 +233,8 @@ private data class PendingPlayTogetherResync(
     val leaderMinusLocalMs: Long,
     val track: Track?,
 )
+
+private const val MINUTE_MS = 60_000L
 
 class MainActivity : ComponentActivity() {
     private val activityScope = MainScope()
@@ -785,9 +788,20 @@ class MainActivity : ComponentActivity() {
         handleSourceAccountLink(intent)
 
         setContent {
-            val playbackState by playerEngine.state.collectAsState()
+            // The song's position moves several times a second and only a few parts show it, so it goes to
+            // them on its own. Everything else is worked out again only when something else changes.
+            val live = playerEngine.state.collectAsState()
+            val livePositionMs = remember { { live.value.positionMs } }
+            val playbackState by remember { derivedStateOf { live.value.copy(positionMs = 0, bufferedPositionMs = 0) } }
+            // Once a minute, and at once when another play is counted.
+            val nowEpochMs by produceState(System.currentTimeMillis(), playHistory) {
+                while (true) {
+                    value = System.currentTimeMillis()
+                    delay(MINUTE_MS - value % MINUTE_MS)
+                }
+            }
             val sleep by LivePlayback.sleep.collectAsState()
-            val sleepLeftMs by produceState(sleep.leftMs, sleep) {
+            val sleepLeft = produceState(sleep.leftMs, sleep) {
                 while (sleep.endsAtMs != null) {
                     value = sleep.leftMs
                     delay(1_000)
@@ -835,6 +849,7 @@ class MainActivity : ComponentActivity() {
                 state = RelayAppState(
                     tracks = tracks,
                     playback = playbackState,
+                    livePositionMs = livePositionMs,
                     library = libraryState,
                     favoriteTrackKeys = favoriteTrackKeys,
                     trackFlags = trackFlags,
@@ -851,7 +866,7 @@ class MainActivity : ComponentActivity() {
                     artistPictures = artistPictures,
                     volume = volume,
                     sleepTimer = sleep.timer,
-                    sleepLeftMs = sleepLeftMs,
+                    sleepLeftMs = { sleepLeft.value },
                     lastFmConnectionState = lastFmAccount.connectionState,
                     lastFmErrorMessage = lastFmAccount.errorMessage,
                     lastFmHistoryImportMessage = lastFmAccount.historyImportMessage,
@@ -880,8 +895,8 @@ class MainActivity : ComponentActivity() {
                     lanPairingQr = lanPairingQr,
                     localProfile = localProfile,
                     listeningEvents = listeningEvents,
-                    nowEpochMs = System.currentTimeMillis(),
-                    utcOffsetMs = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()).toLong(),
+                    nowEpochMs = nowEpochMs,
+                    utcOffsetMs = java.util.TimeZone.getDefault().getOffset(nowEpochMs).toLong(),
                     wallpaperProblem = WallpaperAudio.problem.collectAsState().value,
                     albumChartSpecs = albumChartSpecs,
                 ),

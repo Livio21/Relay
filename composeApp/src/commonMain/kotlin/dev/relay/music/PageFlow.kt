@@ -175,6 +175,9 @@ internal class PageFlow(start: Int, private val scope: CoroutineScope) {
     /** True from a swipe back being let go until the strip rests: Android may report that same swipe again. */
     var swipedBack by mutableStateOf(false)
         private set
+    /** Android took over a swipe that had already gone back here: the rest of that gesture does nothing. */
+    var spent by mutableStateOf(false)
+        private set
     /** How fast the finger let go, in pages a second, so the strip carries on at the finger's speed. */
     private var speed = 0f
     internal var shown: List<RelayDestination> by mutableStateOf(emptyList())
@@ -273,10 +276,19 @@ internal class PageFlow(start: Int, private val scope: CoroutineScope) {
 
     /** Follows Android's own back gesture, which has pulled the page on [top] by [part] of its width. */
     fun pullBack(part: Float, top: Int) {
-        if (swipedBack || top <= 0) return
+        if (swipedBack) spent = true
+        if (spent || top <= 0) return
         stop()
         moving = true
         position = top - part.coerceIn(0f, 1f)
+    }
+
+    /** True when Android's back belongs to a swipe that already went back, so it must not go back again. */
+    fun spendsBack(): Boolean = (swipedBack || spent).also { spent = false }
+
+    /** Android's back gesture was called off. */
+    fun pullCancelled(top: Int) {
+        if (!spendsBack()) settle(top)
     }
 
     /** Follows the finger between the page below [top] and [ahead], if there is one. */

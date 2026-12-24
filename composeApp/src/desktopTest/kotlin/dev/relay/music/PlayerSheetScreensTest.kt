@@ -41,7 +41,7 @@ class PlayerSheetScreensTest : AppScreens() {
         upright("sheet-no-covers", state(tracks = sampleTracks), root.copy(playerSheet = PlayerSheet.QUEUE))
         sideways("sheet-side-queue", long, playing.copy(playerSheet = PlayerSheet.QUEUE))
         sideways("sheet-side-options", long, root.copy(playerSheet = PlayerSheet.OPTIONS))
-        listOf(PlayerLayoutChoice.WHEEL, PlayerLayoutChoice.CASSETTE).forEach {
+        listOf(PlayerLayoutChoice.WHEEL, PlayerLayoutChoice.CASSETTE, PlayerLayoutChoice.POCKET).forEach {
             val state = long.copy(settings = long.settings.copy(appearance = Appearance(playerLayout = it)))
             upright("sheet-${it.name.lowercase()}", state, playing.copy(playerSheet = PlayerSheet.OPTIONS))
             sideways("sheet-side-${it.name.lowercase()}", state, playing.copy(playerSheet = PlayerSheet.QUEUE))

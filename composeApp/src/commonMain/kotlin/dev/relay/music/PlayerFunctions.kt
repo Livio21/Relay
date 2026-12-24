@@ -42,7 +42,12 @@ internal class PlayerFunctions(
     val onWind: ((HoldPoint?) -> Unit)? = null,
     /** Opens a submenu under the player, from wherever the control is; null closes it. */
     val onSheet: (PlayerSheet?) -> Unit = {},
+    private val livePositionMs: (() -> Long)? = null,
+    /** The rest of the music, for a player with a menu of its own. */
+    val pocket: PocketLibrary = PocketLibrary(),
 ) {
+    /** Where the song is now. Reading it while drawing is cheapest; the rest of [playback] changes far less often. */
+    val positionMs: Long get() = livePositionMs?.invoke() ?: playback.positionMs
     val track: Track? = playback.currentTrack
     private val shown = track?.resolveEffectiveMetadata()
     val title: String = shown?.display?.title ?: "NO TRACK SELECTED"
@@ -73,16 +78,19 @@ internal class PlayerFunctions(
         TurnPoint.POSITION -> true
     }
 
+    /** One step of a wheel or a strip: a phone with many fine levels moves several at once. */
+    private val volumeStep: Int get() = volume?.let { (it.max / VOLUME_STEPS).coerceAtLeast(1) } ?: 1
+
     /** How far the point is turned, from 0 to 1. */
     fun fraction(point: TurnPoint): Float = when (point) {
         TurnPoint.VOLUME -> volume?.run { level.toFloat() / max } ?: 0f
-        TurnPoint.POSITION -> playbackProgress(playback)
+        TurnPoint.POSITION -> playbackProgress(positionMs, playback.durationMs)
     }
 
     /** The value beside the point's name. */
     fun reading(point: TurnPoint): String = when (point) {
         TurnPoint.VOLUME -> "${(fraction(point) * 100).roundToInt()}%"
-        TurnPoint.POSITION -> "${formatDuration(playback.positionMs)} / ${formatDuration(playback.durationMs)}"
+        TurnPoint.POSITION -> "${formatDuration(positionMs)} / ${formatDuration(playback.durationMs)}"
     }
 
     fun turnTo(point: TurnPoint, fraction: Float) {
@@ -119,9 +127,10 @@ internal class PlayerFunctions(
             position = null
         }
 
-        fun turn(point: TurnPoint, steps: Int) = when (point) {
-            TurnPoint.VOLUME -> player().onVolumeStep(steps)
-            TurnPoint.POSITION -> seekBy(steps * SEEK_STEP_MS)
+        /** [pace] lets a fast turn go further through a song. The volume never jumps that way. */
+        fun turn(point: TurnPoint, steps: Int, pace: Int = 1) = when (point) {
+            TurnPoint.VOLUME -> player().run { onVolumeStep(steps * volumeStep) }
+            TurnPoint.POSITION -> seekBy(steps * pace * SEEK_STEP_MS)
         }
 
         fun wind(point: HoldPoint) = seekBy(if (point == HoldPoint.WIND_BACK) -WIND_STEP_MS else WIND_STEP_MS)
@@ -129,7 +138,7 @@ internal class PlayerFunctions(
         private fun seekBy(ms: Long) {
             val now = player()
             if (now.playback.durationMs <= 0) return
-            val next = ((position ?: now.playback.positionMs) + ms).coerceIn(0, now.playback.durationMs)
+            val next = ((position ?: now.positionMs) + ms).coerceIn(0, now.playback.durationMs)
             position = next
             now.onSeekTo(next)
         }
@@ -167,6 +176,7 @@ internal class PlayerFunctions(
 }
 
 private const val SEEK_STEP_MS = 4_000L
+private const val VOLUME_STEPS = 25
 private const val WIND_STEP_MS = 3_000L
 
 /** The functions that live in the player options, whatever the layout shows. */
@@ -174,7 +184,7 @@ internal class PlayerOptions(
     val shuffleProfileName: String = "DEFAULT",
     val sleepTimer: SleepTimer = SleepTimer.OFF,
     /** Counts down while a timed choice runs. */
-    val sleepLeftMs: Long? = null,
+    val sleepLeftMs: () -> Long? = { null },
     val onShuffleEnabledChange: ((Boolean) -> Unit)? = null,
     val onRepeatModeChange: ((RepeatMode) -> Unit)? = null,
     val onReshuffle: (() -> Unit)? = null,
@@ -186,5 +196,5 @@ internal class PlayerOptions(
     val onSelectSleepTimer: ((SleepTimer) -> Unit)? = null,
 ) {
     /** The timer in a few words: how long is left, or the choice itself. */
-    val sleepValue: String get() = sleepLeftMs?.takeIf { sleepTimer.durationMs != null }?.let(::sleepLeft) ?: sleepTimer.label.lowercase()
+    val sleepValue: String get() = sleepLeftMs()?.takeIf { sleepTimer.durationMs != null }?.let(::sleepLeft) ?: sleepTimer.label.lowercase()
 }

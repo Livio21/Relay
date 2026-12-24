@@ -162,10 +162,14 @@ without touching what a button does.
 - `PlayerLayout` is a portrait and a landscape list of parts with a place and size
   (`player/PlayerLayout.kt`). `problem()` refuses one without play and pause, previous,
   next, options and a way to move through the song, or whose controls overlap.
-- `Standard`, `Wheel` and `Cassette` are in `player/BuiltInLayouts.kt`. A theme names one or
+- `Standard`, `Wheel`, `Cassette` and `Pocket` are in `player/BuiltInLayouts.kt`. A theme names one or
   brings its own in `layouts.player` (`extension/ThemeLayouts.kt`); one that can't be used
   falls back to Standard and never refuses the theme.
 - The listener's pick under appearance wins over the theme's.
+- The cover stays in sight under every visualiser.
+- A wheel moves in even steps with a tick for each step that changed something. On `Wheel` the bright ring is the one it turns.
+- `Pocket` has a menu of its own on its small screen. Menu goes back one page, holding it goes to the first page, and "exit"
+  always leaves for `Standard`.
 
 ## 9. Surfaces
 
@@ -191,6 +195,7 @@ render all of these into `composeApp/build/screenshots/` on every desktop test r
 | submenus and dragging | `Submenu.kt`, `PullTest.kt`, `PlayerSheetScreensTest.kt` |
 | song rows and their options | `LibraryScreens.kt` (`TrackList`, `TrackOptions`) |
 | player functions, parts and layouts | `PlayerFunctions.kt`, `PlayerParts.kt`, `player/`, `PlayerScreens.kt` |
+| Pocket and Cassette | `PocketMenu.kt`, `PocketPlayer.kt`, `CassettePart.kt` |
 | lyrics page | `LyricsPage.kt` |
 | background, accent, listener's choices | `ui/RelayBackdrop.kt`, `ui/Accent.kt`, `ui/RelayTheme.kt`, `settings/Appearance.kt`, `AppearanceScreen.kt` |
 | picker / editor sheets | `SettingsScreens.kt` (`RelaySheet`, `ValuePickerDialog`, `ShuffleProfileEditorDialog`) |

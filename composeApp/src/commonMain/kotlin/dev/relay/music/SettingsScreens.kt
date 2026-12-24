@@ -176,7 +176,7 @@ internal fun SettingsScreen(
     onImportThemeBackground: ((String) -> Unit)? = null,
     onExportDiagnostics: (() -> Unit)? = null,
     onEditComposition: (() -> Unit)? = null,
-    wallpaperMoment: WallpaperMoment = WallpaperMoment(null, "", 0f),
+    wallpaperMoment: WallpaperMoment = WallpaperMoment(null, "", { 0f }),
     wallpaperProblem: String? = null,
     qrImage: ImageBitmap? = null,
     discoveredHosts: List<DiscoveredLanHost> = emptyList(),

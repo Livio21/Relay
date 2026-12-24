@@ -26,9 +26,11 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,7 +108,8 @@ internal fun Lyrics(player: PlayerFunctions, modifier: Modifier = Modifier) {
 
 @Composable
 private fun TimedWords(lyrics: TimedLyrics, player: PlayerFunctions, modifier: Modifier) {
-    val current = lyrics.activeLineIndex(player.playback.positionMs)
+    val newest by rememberUpdatedState(player)
+    val current by remember(lyrics) { derivedStateOf { lyrics.activeLineIndex(newest.positionMs) } }
     val still = rememberRelayReduceMotion()
     BoxWithConstraints(modifier.fillMaxSize()) {
         val list = rememberLazyListState(current.coerceAtLeast(0))

@@ -2,6 +2,7 @@ package dev.relay.music.ui
 
 import dev.relay.music.settings.PlayerLayoutChoice
 import dev.relay.music.player.PlayerLayout
+import dev.relay.music.player.PocketLayout
 import dev.relay.music.player.CassetteLayout
 import dev.relay.music.player.WheelLayout
 import dev.relay.music.player.StandardLayout
@@ -156,6 +157,7 @@ object RelayPresentation {
             PlayerLayoutChoice.STANDARD -> StandardLayout
             PlayerLayoutChoice.WHEEL -> WheelLayout
             PlayerLayoutChoice.CASSETTE -> CassetteLayout
+            PlayerLayoutChoice.POCKET -> PocketLayout
         }
 
     /**

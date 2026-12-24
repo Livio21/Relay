@@ -216,7 +216,7 @@ internal fun PlayingScreen(
         onOpen = player.onSheet,
         above = sectionMenu,
         // A wheel beside the cover has its buttons in the middle of the screen, and they stay in view.
-        pushLimit = { if (landscape && side.parts.any { part -> part.part == PlayerPart.WHEEL }) it / 2 - titleHeight / 2 - 52.dp else it },
+        pushLimit = { if (landscape && side.parts.any { part -> part.part == PlayerPart.WHEEL || part.part == PlayerPart.POCKET }) it / 2 - titleHeight / 2 - 52.dp else it },
     ) {
         Box(Modifier.padding(top = titleHeight)) {
             PlayerLayoutScreen(player, side)
@@ -365,7 +365,7 @@ internal fun FetchLyricsAction(player: PlayerFunctions, modifier: Modifier = Mod
 internal fun LyricsEditor(
     track: Track,
     lyricsText: String?,
-    positionMs: Long,
+    positionMs: () -> Long,
     onSaveLyrics: (Track, String) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
@@ -394,12 +394,12 @@ internal fun LyricsEditor(
         )
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TransportAction(
-                "STAMP ${formatLrcTimestamp(positionMs)}",
+                "STAMP ${formatLrcTimestamp(positionMs())}",
                 "Stamp the selected lyric line at the current playback position",
                 true,
                 {
                     val selectedLineStart = draft.text.lastIndexOf('\n', draft.selection.start - 1) + 1
-                    val stamped = stampLrcLine(draft.text, draft.selection.start, positionMs)
+                    val stamped = stampLrcLine(draft.text, draft.selection.start, positionMs())
                     val nextLine = stamped.indexOf('\n', selectedLineStart)
                     val nextCursor = if (nextLine >= 0) nextLine + 1 else stamped.length
                     draft = TextFieldValue(stamped, TextRange(nextCursor))
@@ -466,9 +466,5 @@ internal fun LyricsEditor(
     }
 }
 
-internal fun playbackProgress(playbackState: PlaybackState): Float {
-    if (playbackState.durationMs <= 0) return 0f
-    return playbackState.positionMs
-        .coerceIn(0, playbackState.durationMs)
-        .toFloat() / playbackState.durationMs
-}
+internal fun playbackProgress(positionMs: Long, durationMs: Long): Float =
+    if (durationMs <= 0) 0f else positionMs.coerceIn(0, durationMs).toFloat() / durationMs

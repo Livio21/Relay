@@ -62,10 +62,13 @@ import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.asThemedTitle
 
+private val NO_PROGRESS = { 0f }
+
 @Composable
 internal fun TrackList(
     tracks: List<Track>,
     playbackState: PlaybackState,
+    progress: () -> Float,
     songs: SongActions,
     onTrackSelected: (Track) -> Unit,
     onFavoriteToggle: (Track) -> Unit,
@@ -96,7 +99,7 @@ internal fun TrackList(
         return TrackRowState(
             active = playingKey == key,
             favorite = key in songs.favourites,
-            progress = if (playingKey == key) playbackProgress(playbackState) else 0f,
+            progress = if (playingKey == key) progress else NO_PROGRESS,
             optionsOpen = openKey == key,
             selected = if (selection.on) selection.has(track) else null,
             onClick = { if (selection.on) selection.toggle(track) else onTrackSelected(track) },
@@ -146,7 +149,7 @@ internal fun TrackList(
 internal class TrackRowState(
     val active: Boolean = false,
     val favorite: Boolean = false,
-    val progress: Float = 0f,
+    val progress: () -> Float = { 0f },
     val optionsOpen: Boolean = false,
     /** Null while nothing is being selected. */
     val selected: Boolean? = null,
@@ -219,7 +222,8 @@ private fun TrackGridCard(
         Box(Modifier.fillMaxWidth().aspectRatio(1f).background(RelayColors.Panel)) {
             TrackCover(track, Modifier.fillMaxSize())
             if (row.active) Box(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth(row.progress).height(4.dp).background(RelayColors.Signal),
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp)
+                    .drawBehind { drawRect(RelayColors.Signal, size = size.copy(width = size.width * row.progress())) },
             )
         }
         MovingName(
@@ -267,8 +271,8 @@ internal fun TrackRow(
             if (row.active) Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(row.progress)
-                    .background(RelayColors.Signal),
+                    .fillMaxHeight()
+                    .drawBehind { drawRect(RelayColors.Signal, size = size.copy(height = size.height * row.progress())) },
             )
         }
 
