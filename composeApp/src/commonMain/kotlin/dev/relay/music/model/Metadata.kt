@@ -42,6 +42,14 @@ data class MetadataCandidate(
     val durationMs: Long? = null,
     /** The first credited artist, whose picture the playing screen shows. */
     val artistId: String? = null,
+    val releaseDate: String? = null,
+    /** A best-of or a various artists album, which is rarely the one wanted. */
+    val compilation: Boolean = false,
+    /** False for bootlegs and promotional copies. */
+    val official: Boolean = true,
+    val single: Boolean = false,
+    /** What tells this recording apart, such as "live" or a remaster. */
+    val note: String? = null,
 )
 
 /** Metadata supplied by a trusted source separately from the embedded/source [Track] snapshot. */

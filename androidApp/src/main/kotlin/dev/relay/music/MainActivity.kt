@@ -116,12 +116,18 @@ import dev.relay.music.metadata.AppleSearchApi
 import dev.relay.music.lyrics.LyricsApi
 import dev.relay.music.lyrics.LyricsController
 import dev.relay.music.library.TrackLyricsEntity
+import dev.relay.music.library.MetadataOverrideEntity
 import dev.relay.music.library.TrackFlagsEntity
-import dev.relay.music.model.MetadataCandidate
 import dev.relay.music.model.OfflineDownloadEvictionEntry
 import dev.relay.music.model.Track
 import dev.relay.music.model.TrackFlags
+import dev.relay.music.model.DetailChoice
+import dev.relay.music.model.MetadataFind
 import dev.relay.music.model.MetadataOverride
+import dev.relay.music.model.editedFields
+import dev.relay.music.model.withEdits
+import dev.relay.music.model.withMatch
+import dev.relay.music.model.withMetadataOverride
 import dev.relay.music.model.offlineDownloadsToEvict
 import dev.relay.music.extension.RepositoryDescriptor
 import dev.relay.music.extension.ExtensionCatalogEntry
@@ -287,7 +293,11 @@ class MainActivity : ComponentActivity() {
     private var relaySettings by mutableStateOf(RelaySettings())
     private var playlists by mutableStateOf(emptyList<Playlist>())
     private var playlistTracks by mutableStateOf(emptyMap<Long, List<Track>>())
-    private var metadataCandidates by mutableStateOf(emptyList<MetadataCandidate>())
+    private var metadataFinds by mutableStateOf(emptyMap<String, MetadataFind>())
+    private var detailsUndo by mutableStateOf<DetailsUndo?>(null)
+    private val findJobs = mutableListOf<Job>()
+    /** Each song as its file and its source describe it, without the edits made in Relay. */
+    private var originalTracks = emptyMap<String, Track>()
     private var repositoryCatalogs by mutableStateOf<Map<String, List<ExtensionCatalogEntry>>>(emptyMap())
     private var repositoryMessages by mutableStateOf<Map<String, String>>(emptyMap())
     private var importedRepository by mutableStateOf<RepositoryDescriptor?>(null)
@@ -319,8 +329,6 @@ class MainActivity : ComponentActivity() {
     private var playHistory by mutableStateOf(emptyList<ListeningHistoryEntity>())
     private var localProfile by mutableStateOf<LocalProfile?>(null)
     private var albumChartSpecs by mutableStateOf(emptyList<AlbumChartSpec>())
-    private var metadataSearchMessage by mutableStateOf<String?>(null)
-    private var metadataCandidateTrackKey by mutableStateOf<String?>(null)
     private var metadataIgnoredTrackKeys by mutableStateOf(emptySet<String>())
     private var metadataFillProgress by mutableStateOf<String?>(null)
     private var metadataFillJob: Job? = null
@@ -834,9 +842,8 @@ class MainActivity : ComponentActivity() {
                     supportsAudioQuality = true,
                     playlists = playlists,
                     playlistTracks = playlistTracks,
-                    metadataCandidates = metadataCandidates,
-                    metadataSearchMessage = metadataSearchMessage,
-                    metadataCandidateTrackKey = metadataCandidateTrackKey,
+                    metadataFinds = metadataFinds,
+                    detailsUndo = detailsUndo?.text,
                     metadataIgnoredTrackKeys = metadataIgnoredTrackKeys,
                     lyricsText = lyricsController.text,
                     lyricsTrackKey = lyricsController.trackKey,
@@ -926,7 +933,12 @@ class MainActivity : ComponentActivity() {
                     onRenamePlaylist = ::renamePlaylist,
                     onDeletePlaylist = ::deletePlaylist,
                     onSaveMetadataOverride = ::saveMetadataOverride,
-                    onSearchMetadata = ::searchMetadata,
+                    onFindDetails = ::findDetails,
+                    onSearchMetadata = { track, title, artist -> findJobs += activityScope.launch { findDetails(track, title, artist, refresh = true) } },
+                    onStopFindingDetails = ::stopFindingDetails,
+                    onApplyDetails = ::applyDetails,
+                    onResetDetails = { track -> changeDetails(listOf(track), "Took back the changes to ${track.title}") { metadataRepair.restore(track, null); null } },
+                    onUndoDetails = ::undoDetails,
                     onMetadataReviewIgnored = ::ignoreMetadataReview,
                     onLoadLyrics = lyricsController::load,
                     onFindArtistPicture = ::findArtistPicture,
@@ -1124,12 +1136,9 @@ class MainActivity : ComponentActivity() {
                 metadataIgnoredTrackKeys = sourceTracks.filter { track ->
                     lookups[track.key()]?.let { it.suppressed && it.sourceRevision == track.sourceRevision } == true
                 }.mapTo(mutableSetOf()) { it.key() }
-                tracks = sourceTracks.map { track ->
-                    track.resolveEffectiveMetadata(
-                        userOverride = overrides[track.key()]?.asOverride(),
-                        trustedSource = downloads.layerFor(track),
-                    ).track
-                }
+                val originals = sourceTracks.map { it.resolveEffectiveMetadata(trustedSource = downloads.layerFor(it)).track }
+                originalTracks = originals.associateBy { it.key() }
+                tracks = originals.map { it.withMetadataOverride(overrides[it.key()]?.asOverride()) }
                 libraryState = LibraryUiState.Ready
                 playerEngine.refreshMetadata(tracks)
                 forgetMissingSongs()
@@ -1137,7 +1146,8 @@ class MainActivity : ComponentActivity() {
                     RelayArtwork.deleteUnused(
                         RelayArtwork.directory(this@MainActivity),
                         userLibraryDao.savedArtworkUris().toSet() + artistPictureFinder.savedAddresses() +
-                            (sourceTracks + tracks + playerEngine.state.value.queue).mapNotNull { it.artworkUri },
+                            (sourceTracks + tracks + playerEngine.state.value.queue).mapNotNull { it.artworkUri } +
+                            detailsUndo?.before.orEmpty().mapNotNull { (_, entry) -> entry?.artworkUri },
                     )
                 }
             } catch (_: SecurityException) {
@@ -2713,38 +2723,91 @@ class MainActivity : ComponentActivity() {
 
     private fun PlaylistEntryEntity.key(): String = "$sourceId\u0000$trackId"
 
-    private fun saveMetadataOverride(track: Track, override: MetadataOverride) {
-        activityScope.launch {
-            val saved = metadataRepair.saveOverride(track, override)
-            tracks = tracks.map { if (it.key() == track.key()) saved.updatedTrack else it }
-            metadataIgnoredTrackKeys = metadataIgnoredTrackKeys - track.key()
-            refreshLibrary()
-            saved.artworkError?.let { error ->
-                messenger.info("Metadata saved, but cover art failed: ${error.message ?: "try again"}", longLength = true)
+    private fun saveMetadataOverride(track: Track, edits: MetadataOverride) =
+        changeDetails(listOf(track), "Changed the details of ${track.title}") {
+            metadataRepair.saveOverride(track, savedDetails(track).withEdits(edits)).artworkError
+        }
+
+    private fun applyDetails(choices: List<DetailChoice>) {
+        val byKey = choices.associateBy { it.track.key() }
+        val what = choices.singleOrNull()?.track?.title ?: "${choices.size} songs"
+        changeDetails(choices.map { it.track }, "Changed the details of $what") { track ->
+            val choice = byKey.getValue(track.key())
+            val edits = savedDetails(track).withMatch(choice.match, choice.fields)
+            metadataRepair.saveOverride(track, edits).artworkError.also {
+                metadataFinds[track.key()]?.let { find -> metadataFinds = metadataFinds + (track.key() to find.copy(saved = true)) }
             }
         }
     }
 
-    private fun searchMetadata(track: Track, title: String, artist: String, refresh: Boolean) {
-        val requestTrackKey = track.key()
-        metadataCandidates = emptyList()
-        metadataSearchMessage = "Searching MusicBrainz…"
-        metadataCandidateTrackKey = requestTrackKey
+    private suspend fun savedDetails(track: Track): MetadataOverride =
+        metadataRepair.saved(track)?.asOverride() ?: MetadataOverride()
+
+    private class DetailsUndo(val text: String, val before: List<Pair<Track, MetadataOverrideEntity?>>)
+
+    /** Every change of details goes through here, so each one can be taken back. */
+    private fun changeDetails(songs: List<Track>, text: String, change: suspend (Track) -> Throwable?) {
         activityScope.launch {
-            val outcome = metadataRepair.search(track, title, artist, refresh)
-            if (metadataCandidateTrackKey != requestTrackKey) return@launch
-            when (outcome) {
-                is MetadataRepairCoordinator.SearchOutcome.Candidates -> {
-                    metadataCandidates = outcome.candidates
-                    metadataSearchMessage = when {
-                        outcome.candidates.isEmpty() -> "No matching recordings found."
-                        outcome.reviewRequired -> "Several results are close. Review the release, duration, disc, and track before applying."
-                        else -> null
-                    }
+            val before = songs.map { it to metadataRepair.saved(it) }
+            // Set first, because it also keeps the old covers from being cleaned up.
+            val undo = DetailsUndo(text, before)
+            detailsUndo = undo
+            val coverErrors = songs.mapNotNull { change(it) }
+            metadataIgnoredTrackKeys = metadataIgnoredTrackKeys - songs.mapTo(hashSetOf()) { it.key() }
+            refreshLibrary()
+            if (coverErrors.isNotEmpty()) {
+                val covers = if (songs.size == 1) "the cover" else "${coverErrors.size} covers"
+                messenger.info("Saved, but $covers couldn't be fetched.", longLength = true)
+            }
+            delay(UNDO_SHOWN_MS)
+            if (detailsUndo === undo) detailsUndo = null
+        }
+    }
+
+    private fun undoDetails() {
+        val undo = detailsUndo ?: return
+        detailsUndo = null
+        activityScope.launch {
+            undo.before.forEach { (track, entry) -> metadataRepair.restore(track, entry) }
+            refreshLibrary()
+        }
+    }
+
+    private fun findDetails(songs: List<Track>) {
+        metadataFinds = metadataFinds + songs.associate { it.key() to MetadataFind(searching = true) }
+        findJobs += activityScope.launch {
+            var failuresInARow = 0
+            songs.forEachIndexed { index, track ->
+                val problem = findDetails(track, track.title, track.artist, refresh = false)
+                failuresInARow = if (problem == null) 0 else failuresInARow + 1
+                // Three in a row means the service or the connection is down, not the song.
+                if (failuresInARow == 3) {
+                    metadataFinds = metadataFinds + songs.drop(index + 1).associate { it.key() to MetadataFind(problem = problem) }
+                    return@launch
                 }
-                is MetadataRepairCoordinator.SearchOutcome.Failure -> metadataSearchMessage = outcome.message
             }
         }
+    }
+
+    /** Looks one song up and answers why it couldn't, or null when the search went through. */
+    private suspend fun findDetails(track: Track, title: String, artist: String, refresh: Boolean): String? {
+        metadataFinds = metadataFinds + (track.key() to MetadataFind(searching = true))
+        val edited = originalTracks[track.key()]?.let { savedDetails(track).editedFields(it) }.orEmpty()
+        val find = when (val outcome = metadataRepair.search(track, title, artist, refresh) {
+            metadataFinds = metadataFinds + (track.key() to MetadataFind(searching = true, busy = true))
+        }) {
+            is MetadataRepairCoordinator.SearchOutcome.Candidates ->
+                MetadataFind(matches = outcome.candidates, sure = outcome.songIsSure, edited = edited)
+            is MetadataRepairCoordinator.SearchOutcome.Failure -> MetadataFind(problem = outcome.message, edited = edited)
+        }
+        metadataFinds = metadataFinds + (track.key() to find)
+        return find.problem
+    }
+
+    private fun stopFindingDetails() {
+        findJobs.forEach(Job::cancel)
+        findJobs.clear()
+        metadataFinds = emptyMap()
     }
 
     /** Starts the bulk metadata run, or stops it when it is already running. */
@@ -2887,6 +2950,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val ACTION_EXTENSION_INSTALL_STATUS = "dev.relay.music.EXTENSION_INSTALL_STATUS"
+        const val UNDO_SHOWN_MS = 10_000L
         const val SAVED_REPEAT = "repeat"
         const val SAVED_SHUFFLE = "shuffle"
         const val QUEUE_SAVE_INTERVAL_MS = 15_000L

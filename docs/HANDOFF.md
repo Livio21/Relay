@@ -2,6 +2,28 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Polish after the first try on a phone (2026-12-24, branch `design/branch-parts`)
+
+The owner tried the preview and sent fifteen points. **Not merged and not released.**
+
+- **Back:** an edge swipe reached Relay both as a drag and as Android's back, so one swipe went back twice.
+  `PageFlow` now owns both and one of them wins.
+- **Background:** drawn once, outside the moving pages, from the pager's offset. The wide cover is clipped to its page.
+- **Travelling names:** one text whose size, weight, spacing and colour are blended during the move.
+- **Playback:** edits no longer rebuild the player's list. What was playing is saved by the service and is only
+  written after it has been read. Known gap: the started order isn't saved, so after a restart
+  turning shuffle off keeps the order as it is.
+- **Holding:** one shared hold (`PlayerHold.kt`) for the cover and the five buttons. The sleep timer is in the playback service.
+- **Deleting** goes through the folder permission the listener gave. A file that can't be deleted keeps everything.
+- **Details:** `SongSearch.kt` makes at most two MusicBrainz queries per song, and `MusicBrainzApi.kt` repeats a busy
+  answer for up to a minute. Empty answers are never cached. Details typed by hand start unticked.
+  Measured 2026-12-24 on 30 real songs with messy names: 28 found, 0 with the old query. The other two aren't in
+  MusicBrainz. About one request in six was answered at the first try, the rest were 503 or dropped.
+- **Bars:** both system bars are transparent. Backgrounds and visualisers run behind them, nothing else does.
+
+**Not checked on a device:** smoothness, blur cost, heat from Flow, the sound of winding, vibration, the real system bars,
+and deleting with a real folder permission.
+
 ## Queue under the player, hearts and playlists (2026-12-24, branch `design/branch-parts`)
 
 The owner's design round from the `test` branch, rebuilt on 1.4.0 after three rounds of mockups.

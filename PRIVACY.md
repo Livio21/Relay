@@ -22,7 +22,7 @@ can leave your device and when.
 | Catalog requests (repository descriptors, signed indexes, extension APKs) | User-added HTTPS catalog hosts | You add/refresh a source repository or install/update an extension. |
 | Search/browse/stream/download requests for extension tracks | The extension's own service hosts | You browse, play, or download a track from that extension. Stream URLs are resolved just-in-time and never persisted. |
 | Now-playing updates and scrobbles of tagged tracks; history import you trigger | ws.audioscrobbler.com (Last.fm) | Only while Last.fm is connected. Session keys are held in Android Keystore-backed storage, excluded from backups, and removable by disconnecting. |
-| Metadata lookup queries (title/artist/album), optional | musicbrainz.org / Cover Art Archive / artwork hosts | Manual metadata review, or the opt-in automatic lookup setting. Requests are rate-limited and cached locally. |
+| Metadata lookup queries (title, artist, album and length, or the words you type), optional | musicbrainz.org / Cover Art Archive / artwork hosts | You open a song's details page or search there, or you turned on the automatic lookup. Requests are rate-limited, repeated for up to a minute when the service is busy, and answers are cached locally. |
 | MusicBrainz ID of the playing song or its artist, not the title or the name | musicbrainz.org, wikidata.org, commons.wikimedia.org and upload.wikimedia.org | To show the artist's picture. This is the one lookup that happens by itself: it is on by default, only for songs already matched with MusicBrainz, and answers are kept on the device. Turn it off under Settings → appearance → artist picture. |
 
 ## Permissions

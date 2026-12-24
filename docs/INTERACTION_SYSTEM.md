@@ -53,7 +53,7 @@ entry. `extensionsTab` and `playerSheet` are deliberately not in it.
 The hub is a single persistent layer outside the `HorizontalPager`, above all page content.
 
 - **Section names** (`SectionTitleBand`) — the giant lowercase title, orange chevron, and the
-  start of the next section's title. The names follow the finger, at their own speed, so
+  start of the next section's title. An optional visualiser of low bars rests behind it. The names follow the finger, at their own speed, so
   they and the page arrive together. A tap on the next name goes there.
 - **Section menu** (`MetroSectionMenu`) — a tap on the title opens it, and so does pulling the
   title down; it follows the finger, blurs the page behind it and closes when pushed back up.
@@ -77,6 +77,14 @@ submenus. A release past 35 % of the way, or a quick flick, finishes the move; a
 falls back. A new touch takes over from a running animation.
 
 
+On the playing screen the whole surface pulls: up opens the options, down closes what is open or
+opens the section menu. The direction is decided early in the move, and the seek bar, the wheel,
+held buttons and lists keep their own touches.
+
+**Holding** the cover, shuffle, repeat, the heart, queue or play opens that thing's options, with one
+shared hold and one haptic. Holding an arrow winds through the song. Holding an album opens the
+same options as a song or a selection has (`SongOptions.kt`).
+
 For the rest there is one sheet shell (`RelaySheet`): the page dims (ink scrim), a full-width panel rises
 from the bottom, the title is printed **once** in the header as an orange kicker and the
 close X sits at the right. Choice rows are ≥ 56 dp, selected values are in the accent colour
@@ -99,6 +107,8 @@ dialogs remain only for confirmations.
 - **Now Playing**: a layout of parts over one set of functions (§8). The Standard cover is as wide
   as the screen; on short screens its height is cropped. Queue and options are submenus. Edit in the queue
   opens the queue page, and lyrics are a page.
+- **Details** (`MetadataScreens.kt`): now and found side by side, a tick per detail, one apply button,
+  an undo for ten seconds, and the search words that can be changed in place.
 - **All other pages** keep the shared `CollectionHeader` grammar: back hub, hero title,
   primary action at the top, then content.
 
@@ -112,6 +122,7 @@ dialogs remain only for confirmations.
 | Tab underline | `animateDpAsState` — the 2 dp signal underline slides between equal-width tabs |
 | Page push and back | sideways by one screen width in 520 ms, or as far as the finger moves it (`PageFlow.kt`) |
 | Moving names and covers | the tapped name grows into the large heading and the tapped cover travels to its place on the next page; if the tapped one has scrolled away it fades |
+| Text in a move | one text blends size, weight, spacing and colour; two texts never swap |
 | Lyrics line | 400 ms change, 500 ms scroll |
 | Sheet | slide up from the bottom + fade |
 | Dialog | crossfade only; confirmations only |

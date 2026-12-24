@@ -161,6 +161,7 @@ internal fun SettingsScreen(
     downloadRepairProgress: String? = null,
     onRepairDownloads: () -> Unit = {},
     incompleteTrackCount: Int = 0,
+    onReviewIncomplete: () -> Unit = {},
     metadataFillProgress: String? = null,
     onFillMetadata: (() -> Unit)? = null,
     onDeleteDownload: (String, String) -> Unit = { _, _ -> },
@@ -220,7 +221,7 @@ internal fun SettingsScreen(
                 TrackingSettings(connectionState, errorMessage, onDebugScrobble, onLastFmAction)
             }
             SettingsSubmenu.METADATA -> {
-                MetadataSettings(incompleteTrackCount, metadataFillProgress, onFillMetadata)
+                MetadataSettings(incompleteTrackCount, metadataFillProgress, onFillMetadata, onReviewIncomplete)
             }
             SettingsSubmenu.STORAGE -> {
                 StorageSettings(settings, settings.storageRootUri != null, onChooseStorageRoot, offlineDownloads, onDeleteDownload, onDeleteAllDownloads, onDownloadLimitChange, onDownloadAutoCleanupChange, onEvictExceededDownloads, downloadRepairProgress, onRepairDownloads)
@@ -1688,7 +1689,7 @@ internal fun TrackingSettings(
 }
 
 @Composable
-internal fun MetadataSettings(incompleteTracks: Int, fillProgress: String?, onFill: (() -> Unit)?) {
+internal fun MetadataSettings(incompleteTracks: Int, fillProgress: String?, onFill: (() -> Unit)?, onReview: () -> Unit) {
     Column {
         BasicText("MUSICBRAINZ · METADATA AND RELEASE IDS", style = RelayType.Metadata)
         BasicText("COVER ART ARCHIVE · ALBUM ART", style = RelayType.Metadata, modifier = Modifier.padding(top = 8.dp))
@@ -1714,6 +1715,13 @@ internal fun MetadataSettings(incompleteTracks: Int, fillProgress: String?, onFi
                 description = if (fillProgress == null) "Fill missing song details and improve covers" else "Stop filling song details",
                 enabled = true,
                 onClick = fill,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+            if (fillProgress == null && incompleteTracks > 0) TransportAction(
+                label = if (incompleteTracks > REVIEW_AT_ONCE) "REVIEW THE FIRST $REVIEW_AT_ONCE" else "REVIEW THEM",
+                description = "Look up the songs with gaps and check each match",
+                enabled = true,
+                onClick = onReview,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
         }

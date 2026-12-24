@@ -15,6 +15,14 @@ Tested with automated checks and rendered screens, and **not on a phone**.
 - **Hearts** on every song, and a song's options open inside its own row.
 - **Liked songs** are the first playlist.
 - **Sources and repositories** each have a tab.
+- **Delete from the phone.** A song, an album or a selection. Relay says how many files go and asks first, and then takes the songs out of the queue, the playlists and liked songs. Your listening history stays.
+- **More options for songs and albums:** play next, add to queue, add to playlist, like, go to album or artist, pin, hide, archive, find details and delete. Hold an album for its options, or pick "select more" on a song to act on several.
+- **The whole playing screen slides.** Up opens the options, down opens the section menu or closes what is open, in every layout.
+- **Press and hold** the cover, shuffle, repeat, the heart, the queue button or play for their options, with a sleep timer that keeps running while the screen is off.
+- **Hold the arrows to wind** through the song. The speed builds up and the sound is that of a tape.
+- **Flow**, an abstract visualiser in the colours of the cover. Android versions before 13 show plain ribbons in its place.
+- **Title visualiser** behind the page name, off by default, under Settings → appearance.
+- **Details page.** What a song has now beside what was found, a tick for each detail, one button to apply and an undo. It works for one song, an album or a selection.
 
 ### Changed
 
@@ -23,7 +31,16 @@ Tested with automated checks and rendered screens, and **not on a phone**.
 - The queue shows the order that will play. Turning shuffle off brings the original order back.
 - The library no longer shows the metadata notice and the recently played strip.
 
+- Sliding right goes back one page everywhere, with the page under the finger.
+- Names glide between their places as one text that changes size and weight on the way.
+- The background runs behind the status bar and the navigation bar.
+- Finding details reads messy file names, no longer needs the album to match, and keeps asking for up to a minute when MusicBrainz is busy. The page tells "nothing found" apart from "couldn't ask", and the words can be changed and searched again in place.
+
 ### Fixed
+
+- Changing a song's details or a setting no longer stops the music.
+- The last song, its place, the queue, shuffle and repeat are there again when Relay is reopened, paused.
+- The background no longer jumps between pages, and the wide cover no longer shows on other pages.
 
 - With shuffle on, a newly started album or playlist plays shuffled.
 - Playlists show how many songs they hold before they are opened.

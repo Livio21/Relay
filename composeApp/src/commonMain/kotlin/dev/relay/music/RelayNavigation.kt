@@ -26,7 +26,9 @@ internal enum class PlayerSheet(val title: String) {
 
 internal data class RelayDestination(
     val view: Int,
-    val reviewTrack: Track? = null,
+    /** Songs whose details are being looked up, or edited by hand when [detailsByHand]. */
+    val detailsOf: List<Track> = emptyList(),
+    val detailsByHand: Boolean = false,
     val selectedPlaylistId: Long? = null,
     /** The liked songs, shown as the first playlist. */
     val likedOpen: Boolean = false,
@@ -51,7 +53,7 @@ internal data class RelayDestination(
 ) {
     /** A pushed page: it lies on the strip to the right of the page it was opened from. */
     val pageOpen: Boolean
-        get() = reviewTrack != null ||
+        get() = detailsOf.isNotEmpty() ||
             (view == LIBRARY_VIEW && (albumKey != null || artistKey != null)) ||
             (view == PLAYLISTS_VIEW && (selectedPlaylistId != null || likedOpen)) ||
             settingsSubmenu != null || extensionsSubmenu != null || queueOpen || playerFrom != null ||
@@ -72,7 +74,7 @@ internal data class RelayDestination(
             lyricsOpen -> "lyrics"
             queueOpen -> "queue"
             showsPlayer -> "playing"
-            reviewTrack != null -> "metadata"
+            detailsOf.isNotEmpty() -> if (detailsByHand) "edit details" else "find details"
             settingsSubmenu != null -> settingsSubmenu.title
             selectedCatalogExtension != null -> selectedCatalogExtension.entry.name
             extensionsSubmenu != null -> extensionsSubmenu.title
@@ -88,7 +90,8 @@ internal data class RelayDestination(
  */
 internal fun RelayDestination.pageIdentity(): List<Any?> = listOf(
     view,
-    reviewTrack?.let(::trackKey),
+    detailsOf.map(::trackKey),
+    detailsByHand,
     selectedPlaylistId,
     likedOpen,
     albumKey,

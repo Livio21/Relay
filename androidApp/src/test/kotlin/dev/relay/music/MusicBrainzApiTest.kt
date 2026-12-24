@@ -67,13 +67,17 @@ class MusicBrainzApiTest {
 
     @Test
     fun tiedProviderResultsRemainReviewOnlyWithStableOrdering() {
-        val firstInput = candidate(recordingId = "z", releaseId = "release-z")
-        val secondInput = candidate(recordingId = "a", releaseId = "release-a")
+        val firstInput = candidate(recordingId = "z", releaseId = "release-z").copy(album = "One")
+        val secondInput = candidate(recordingId = "a", releaseId = "release-a").copy(album = "Two")
+        val withoutAlbum = target().copy(album = null)
 
-        val ranking = rankMetadataCandidates(target(), listOf(firstInput, secondInput))
+        val ranking = rankMetadataCandidates(withoutAlbum, listOf(firstInput, secondInput))
 
         assertTrue(ranking.reviewRequired)
-        assertEquals(listOf("a", "z"), ranking.candidates.map { it.recordingId })
+        assertTrue(ranking.songIsSure)
+        assertEquals(listOf("z", "a"), ranking.candidates.map { it.recordingId })
+        // Two pressings of the same album say the same, so there is nothing to choose.
+        assertFalse(rankMetadataCandidates(target(), listOf(candidate(recordingId = "z", releaseId = "release-z"), candidate(recordingId = "a", releaseId = "release-a"))).reviewRequired)
     }
 
     @Test

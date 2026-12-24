@@ -41,9 +41,6 @@ internal fun sampleState(tracks: List<Track> = sampleTracks) = RelayAppState(
         trackFlags = emptyMap(),
         settings = RelaySettings(),
         playlists = emptyList(),
-        metadataCandidates = emptyList(),
-        metadataSearchMessage = null,
-        metadataCandidateTrackKey = null,
         metadataIgnoredTrackKeys = emptySet(),
         lyricsText = null,
         lyricsTrackKey = null,
@@ -78,7 +75,7 @@ internal fun sampleActions() = RelayAppActions(
         onCreatePlaylist = {},
         onAddToPlaylist = { _, _ -> },
         onSaveMetadataOverride = { _, _ -> },
-        onSearchMetadata = { _, _, _, _ -> },
+        onSearchMetadata = { _, _, _ -> },
         onMetadataReviewIgnored = {},
         onLoadLyrics = {},
         onSaveLyrics = { _, _ -> },
@@ -138,6 +135,8 @@ internal fun ImageComposeScene.settle(durationMs: Long = 1_600, fromMs: Long = s
     val step = if (durationMs > 500) 160L else 32L
     for (time in fromMs..(fromMs + durationMs) step step) {
         SceneThread.runWaiting()
+        // A picture's pixels are outside the heap, so they pile up until it is closed.
+        image.close()
         image = render(time * 1_000_000)
         Thread.sleep(step / 8)
     }
@@ -176,7 +175,7 @@ internal fun write(image: Image, name: String) {
 
 @OptIn(ExperimentalComposeUiApi::class)
 internal fun ImageComposeScene.frame(): Image {
-    settle(16)
+    settle(16).close()
     return render(sceneTimeMs * 1_000_000)
 }
 

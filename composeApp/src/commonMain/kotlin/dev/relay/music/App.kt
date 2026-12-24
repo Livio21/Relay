@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.relay.music.player.PlayerPart
+import dev.relay.music.model.DetailChoice
+import dev.relay.music.model.MetadataFind
 import dev.relay.music.model.MetadataHealth
 import dev.relay.music.model.Track
 import dev.relay.music.model.artistPictureKey
@@ -135,6 +137,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     val visibleTracks = remember(state.tracks, state.trackFlags) {
         libraryView(state.tracks, state.trackFlags)
     }
+    val songsByKey = remember(state.tracks) { state.tracks.associateBy(::trackKey) }
     val listedTracks = remember(state.tracks, state.trackFlags, libraryQuery, librarySort) {
         libraryView(state.tracks, state.trackFlags, libraryQuery, librarySort)
     }
@@ -153,8 +156,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
         val playingKey = state.playback.currentTrack?.let(::trackKey)
         allArtists.firstOrNull { artist -> artist.tracks.any { trackKey(it) == playingKey } }?.key
     }
-    val incompleteTrackCount = remember(visibleTracks, state.metadataIgnoredTrackKeys) {
-        visibleTracks.count {
+    val incompleteTracks = remember(visibleTracks, state.metadataIgnoredTrackKeys) {
+        visibleTracks.filter {
             it.metadataHealth() == MetadataHealth.NEEDS_REVIEW && trackKey(it) !in state.metadataIgnoredTrackKeys
         }
     }
@@ -198,6 +201,11 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
         sectionMenu.settle(false)
         if (next != navigation.destination) show(navigation.open(next))
     }
+    /** Looking details up starts here, on the listener's own press, and nowhere by itself. */
+    fun openDetails(from: RelayDestination, songs: List<Track>, byHand: Boolean) {
+        if (!byHand) actions.onFindDetails(songs)
+        navigateTo(from.copy(detailsOf = songs, detailsByHand = byHand))
+    }
     fun goBack() {
         navigation.back()?.let(::show)
     }
@@ -210,6 +218,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
         val play = actions.onPlayTracks
         if (play != null) play(tracks, startIndex) else actions.onTrackSelected(tracks[maxOf(startIndex, 0)])
     }
+    val findingDetails = pages.any { it.detailsOf.isNotEmpty() }
+    LaunchedEffect(findingDetails) { if (!findingDetails) actions.onStopFindingDetails() }
     // Upright there are no covers to browse, and the next turn starts from the setting again.
     LaunchedEffect(landscape) {
         if (!landscape) navigation = navigation.copy(
@@ -375,7 +385,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     onOpenSound = { navigateTo(RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.AUDIO)) },
                     onOpenAlbum = playingAlbumKey?.let { { navigateTo(RelayDestination(LIBRARY_VIEW, albumKey = it)) } },
                     onOpenArtist = playingArtistKey?.let { { navigateTo(RelayDestination(LIBRARY_VIEW, artistKey = it)) } },
-                    onEditDetails = track?.let { { navigateTo(RelayDestination(LIBRARY_VIEW, reviewTrack = it)) } },
+                    onEditDetails = track?.let { { openDetails(RelayDestination(LIBRARY_VIEW), listOf(it), false) } },
                 ),
                 presses = mapOf<PressPoint, () -> Unit>(
                     PressPoint.PLAY_PAUSE to actions.onPlayPause,
@@ -458,7 +468,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 allArtists.firstOrNull { it.tracks.any { song -> trackKey(song) == trackKey(track) } }?.key?.takeIf { it != page.artistKey }
                     ?.let { { navigateTo(page.copy(view = LIBRARY_VIEW, artistKey = it, albumKey = null)) } }
             },
-            onEditDetails = { songs -> navigateTo(page.copy(reviewTrack = songs.first())) },
+            onEditDetails = { songs, byHand -> openDetails(page, songs, byHand) },
             onDelete = actions.onDeleteTracks,
         )
         // Every list of songs has the same rows; a page only says which songs and what a tap does.
@@ -779,7 +789,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     offlineDownloads = state.offlineDownloads,
                     downloadRepairProgress = state.downloadRepairProgress,
                     onRepairDownloads = actions.onRepairDownloads,
-                    incompleteTrackCount = incompleteTrackCount,
+                    incompleteTrackCount = incompleteTracks.size,
+                    onReviewIncomplete = { openDetails(page, incompleteTracks.take(REVIEW_AT_ONCE), false) },
                     metadataFillProgress = state.metadataFillProgress,
                     onFillMetadata = actions.onFillMetadata,
                     onDeleteDownload = actions.onDeleteDownload,
@@ -849,24 +860,34 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     onClear = actions.onClearQueue,
                 )
                 page.playerFrom != null -> playerPage(page, if (landscape) topInset else openHeading)
-                page.reviewTrack != null -> {
-                    val reviewTrack = page.reviewTrack
-                    val searched = trackKey(reviewTrack) == state.metadataCandidateTrackKey
-                    MetadataReview(
-                        track = reviewTrack,
-                        candidates = state.metadataCandidates.takeIf { searched }.orEmpty(),
-                        searchMessage = state.metadataSearchMessage.takeIf { searched },
-                        onCancel = ::goBack,
-                        onSearch = actions.onSearchMetadata,
-                        onIgnore = {
-                            actions.onMetadataReviewIgnored(reviewTrack)
-                            goBack()
-                        },
-                        onSave = { override ->
-                            actions.onSaveMetadataOverride(reviewTrack, override)
-                            goBack()
-                        },
-                    )
+                page.detailsOf.isNotEmpty() -> {
+                    // The page keeps which songs; what they are called may have changed since.
+                    val songs = page.detailsOf.map { song -> songsByKey[trackKey(song)] ?: song }
+                    val song = songs.first()
+                    val apply: (List<DetailChoice>) -> Unit = { actions.onApplyDetails(it); goBack() }
+                    when {
+                        page.detailsByHand -> EditDetails(
+                            track = song,
+                            onFind = { openDetails(page, songs, false) },
+                            onSave = { actions.onSaveMetadataOverride(song, it); goBack() },
+                            onReset = { actions.onResetDetails(song); goBack() },
+                            onIgnore = { actions.onMetadataReviewIgnored(song); goBack() },
+                        )
+                        songs.size > 1 -> SongsDetails(
+                            tracks = songs,
+                            finds = songs.map { state.metadataFinds[trackKey(it)] ?: MetadataFind() },
+                            // Already looked up, so its page opens with the matches.
+                            onOpen = { navigateTo(page.copy(detailsOf = listOf(it))) },
+                            onApply = apply,
+                        )
+                        else -> SongDetails(
+                            track = song,
+                            find = state.metadataFinds[trackKey(song)] ?: MetadataFind(),
+                            onSearch = { title, artist -> actions.onSearchMetadata(song, title, artist) },
+                            onApply = { apply(listOf(it)) },
+                            onEditByHand = { openDetails(page, songs, true) },
+                        )
+                    }
                 }
                 else -> section(page)
             }
@@ -953,6 +974,9 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 shown = { flow.blend { index -> if (index == 0) rootBar() else if (flow.shown.getOrNull(index)?.hasSmallPlayer == true) 1f else 0f } },
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) { SmallPlayer(playerFor(destination), onOpen = { openPlayer() }) }
+            state.detailsUndo?.let {
+                UndoBar(it, actions.onUndoDetails, Modifier.align(Alignment.BottomCenter).padding(bottom = if (destination.hasSmallPlayer) smallPlayerHeight() else 0.dp))
+            }
             PageFlowOverlay(flow, croppedTitles = !landscape, topInset = topInset)
         }
         if (sectionMenu.shown) MetroSectionMenu(
@@ -976,6 +1000,9 @@ private fun smallPlayerHeight() = if (LocalLandscape.current) 62.dp else 78.dp
 
 /** True while the window is wide enough for the sideways arrangement. */
 internal val LocalLandscape = staticCompositionLocalOf { false }
+
+/** One search takes about a second, so a large library is looked through in parts. */
+internal const val REVIEW_AT_ONCE = 50
 
 /** Settings and lists stay easy to read across on a wide window. */
 private val WIDEST_LIST = 640.dp

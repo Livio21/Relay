@@ -19,6 +19,7 @@ import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -31,12 +32,14 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -60,6 +63,8 @@ internal data class MetadataCandidateRanking(
     val ranked: List<RankedMetadataCandidate>,
     /** Close or weak matches need an especially visible review warning. All results remain review-only. */
     val reviewRequired: Boolean,
+    /** It is this song, though maybe not from this album. */
+    val songIsSure: Boolean,
 ) {
     val candidates: List<MetadataCandidate>
         get() = ranked.map(RankedMetadataCandidate::candidate)
@@ -81,6 +86,7 @@ class MusicBrainzApi : AutoCloseable {
     internal suspend fun search(
         target: MetadataSearchTarget,
         refresh: Boolean = false,
+        onBusy: () -> Unit = {},
     ): Result<MetadataCandidateRanking> {
         val cleanTarget = target.sanitized()
         if (cleanTarget.title.isEmpty()) {
@@ -91,9 +97,12 @@ class MusicBrainzApi : AutoCloseable {
 
         return requestMutex.withLock {
             if (!refresh) cache[cacheKey]?.let { return@withLock Result.success(it) }
-            runCatching { requestCandidates(cleanTarget) }.map { ranking ->
-                cache[cacheKey] = ranking
-                ranking
+            try {
+                Result.success(requestCandidates(cleanTarget, onBusy).also { if (it.ranked.isNotEmpty()) cache[cacheKey] = it })
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Result.failure(error)
             }
         }
     }
@@ -113,40 +122,45 @@ class MusicBrainzApi : AutoCloseable {
         return response.body()
     }
 
-    private suspend fun requestCandidates(target: MetadataSearchTarget): MetadataCandidateRanking {
-        val query = buildString {
-            append("recording:\"").append(target.title.escapedQueryValue()).append('"')
-            if (target.artist.isNotEmpty()) append(" AND artist:\"").append(target.artist.escapedQueryValue()).append('"')
-            if (!target.album.isNullOrEmpty()) append(" AND release:\"").append(target.album.escapedQueryValue()).append('"')
+    /** Asks the next, looser query only while the song hasn't come back. */
+    private suspend fun requestCandidates(target: MetadataSearchTarget, onBusy: () -> Unit): MetadataCandidateRanking {
+        val found = mutableListOf<MetadataCandidate>()
+        for (query in searchQueries(target)) {
+            found += request(query, onBusy).filter { couldBe(target, it) }
+            val ranking = rankMetadataCandidates(target, found.distinctBy { it.recordingId to it.releaseId })
+            if (ranking.ranked.any { it.score >= GOOD_ENOUGH_SCORE }) return ranking
         }
-        var serviceRetryCount = 0
+        return rankMetadataCandidates(target, found.distinctBy { it.recordingId to it.releaseId })
+    }
+
+    /**
+     * MusicBrainz turns searches away while many people use it, sometimes most of them, so being
+     * turned away once says little. This keeps asking, at the pace it allows, for a minute.
+     */
+    private suspend fun request(query: String, onBusy: () -> Unit): List<MetadataCandidate> {
+        val giveUpAt = monotonicMs() + PATIENCE_MS
+        var dropped = 0
         while (true) {
             awaitProviderTurn()
-            val response = client.get(API_URL) {
-                parameter("query", query)
-                parameter("fmt", "json")
-                parameter("inc", "releases+artist-credits+media")
-                parameter("limit", MAX_RESULTS)
-                headers { append(HttpHeaders.UserAgent, USER_AGENT) }
-            }
-            if (response.status.value == HTTP_SERVICE_UNAVAILABLE && serviceRetryCount < MAX_SERVICE_RETRIES) {
-                val retryDelay = parseRetryAfterMillis(
-                    response.headers[HttpHeaders.RetryAfter],
-                    nowEpochMs = System.currentTimeMillis(),
-                    maxDelayMs = MAX_PROVIDER_RETRY_DELAY_MS,
-                ) ?: DEFAULT_SERVICE_RETRY_MS
-                serviceRetryCount++
-                delay(retryDelay)
-                continue
-            }
-            check(response.status.isSuccess()) {
-                if (response.status.value == HTTP_SERVICE_UNAVAILABLE) {
-                    "MusicBrainz is temporarily unavailable. Try again shortly."
-                } else {
-                    "MusicBrainz is unavailable (${response.status.value})."
+            val pauseMs = try {
+                val response = client.get(API_URL) {
+                    parameter("query", query)
+                    parameter("fmt", "json")
+                    parameter("limit", MAX_RESULTS)
+                    headers { append(HttpHeaders.UserAgent, USER_AGENT) }
                 }
+                if (response.status.isSuccess()) return response.body<JsonObject>().musicBrainzCandidates()
+                check(response.status.value in BUSY_ANSWERS) { "MusicBrainz answered with an error (${response.status.value})." }
+                parseRetryAfterMillis(response.headers[HttpHeaders.RetryAfter], System.currentTimeMillis())
+                    ?.coerceAtLeast(RETRY_MS) ?: RETRY_MS
+            } catch (error: IOException) {
+                // A phone that changes networks drops a request now and then; more often means it is offline.
+                if (++dropped > MAX_DROPPED) throw error
+                RETRY_MS
             }
-            return rankMetadataCandidates(target, response.body<JsonObject>().musicBrainzCandidates())
+            if (monotonicMs() + pauseMs > giveUpAt) throw ServiceBusyException()
+            onBusy()
+            delay(pauseMs)
         }
     }
 
@@ -170,17 +184,19 @@ class MusicBrainzApi : AutoCloseable {
         releaseId = releaseId.normalizedMbid(),
     )
 
-    private fun String.escapedQueryValue(): String = replace("\\", "").replace("\"", "")
-
     private companion object {
         const val SERVICE_URL = "https://musicbrainz.org/ws/2/"
         const val API_URL = "${SERVICE_URL}recording/"
         const val REQUEST_TIMEOUT_MS = 15_000L
         const val MIN_REQUEST_INTERVAL_MS = 1_000L
-        const val MAX_RESULTS = 8
-        const val MAX_SERVICE_RETRIES = 1
-        const val DEFAULT_SERVICE_RETRY_MS = 1_500L
-        const val HTTP_SERVICE_UNAVAILABLE = 503
+        const val MAX_RESULTS = 25
+        const val PATIENCE_MS = 60_000L
+        const val RETRY_MS = 1_500L
+        const val MAX_DROPPED = 2
+        val BUSY_ANSWERS = setOf(429, 502, 503, 504)
+
+        /** The name and the artist both agree. Below this, a looser query may still do better. */
+        const val GOOD_ENOUGH_SCORE = 1_500
         const val USER_AGENT = "Relay/0.1 (personal music player)"
     }
 }
@@ -204,6 +220,7 @@ private fun JsonObject.releaseCandidates(): List<MetadataCandidate> {
     val recordingId = string("id") ?: return emptyList()
     val recordingDurationMs = positiveLong("length")
     val artistId = firstArtistId()
+    val recordingNote = string("disambiguation")
     val releases = (get("releases") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
     if (releases.isEmpty()) {
         return listOf(
@@ -215,12 +232,15 @@ private fun JsonObject.releaseCandidates(): List<MetadataCandidate> {
                 recordingId = recordingId,
                 durationMs = recordingDurationMs,
                 artistId = artistId,
+                note = recordingNote,
             ),
         )
     }
     return releases.flatMap { release ->
         val releaseId = release.string("id")
-        val releaseGroupId = (release["release-group"] as? JsonObject)?.string("id")
+        val releaseGroup = release["release-group"] as? JsonObject
+        val releaseGroupId = releaseGroup?.string("id")
+        val kinds = (releaseGroup?.get("secondary-types") as? JsonArray).orEmpty().map { (it as? JsonPrimitive)?.contentOrNull }
         val artworkUri = releaseGroupId?.let { "https://coverartarchive.org/release-group/$it/front-250" }
             ?: releaseId?.let { "https://coverartarchive.org/release/$it/front-250" }
         val media = (release["media"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
@@ -241,6 +261,11 @@ private fun JsonObject.releaseCandidates(): List<MetadataCandidate> {
                     discNumber = medium?.positiveInt("position"),
                     durationMs = releaseTrack?.positiveLong("length") ?: recordingDurationMs,
                     artistId = artistId,
+                    releaseDate = release.string("date"),
+                    compilation = "Compilation" in kinds || release.artistName() == "Various Artists",
+                    official = release.string("status").let { it == null || it == "Official" },
+                    single = releaseGroup?.string("primary-type") == "Single",
+                    note = recordingNote ?: "live".takeIf { "Live" in kinds },
                 )
             }
         }
@@ -295,6 +320,9 @@ internal fun rankMetadataCandidates(
         RankedMetadataCandidate(candidate, metadataCandidateScore(target, candidate))
     }.sortedWith(
         compareByDescending<RankedMetadataCandidate> { it.score }
+            // Between equal matches, the first album is the one the song is known from.
+            .thenBy { it.candidate.single }
+            .thenBy { it.candidate.releaseDate?.take(4) ?: "9999" }
             .thenBy { normalizeMetadataText(it.candidate.title) }
             .thenBy { normalizeMetadataText(it.candidate.artist) }
             .thenBy { normalizeMetadataText(it.candidate.album) }
@@ -303,21 +331,32 @@ internal fun rankMetadataCandidates(
             .thenBy { it.candidate.discNumber ?: Int.MAX_VALUE }
             .thenBy { it.candidate.trackNumber ?: Int.MAX_VALUE },
     )
-    val top = ranked.firstOrNull()
-    val second = ranked.getOrNull(1)
-    val confidenceFloor = if (normalizeMetadataText(target.artist).isEmpty()) TITLE_ONLY_CONFIDENCE_SCORE else TITLE_ARTIST_CONFIDENCE_SCORE
-    val ambiguous = top != null && (
-        top.score < confidenceFloor ||
-            (second != null && top.score - second.score < MIN_CONFIDENCE_MARGIN)
-        )
-    return MetadataCandidateRanking(ranked, reviewRequired = ambiguous)
+    val floor = if (cleanArtist(target.artist) == null) TITLE_ONLY_CONFIDENCE_SCORE else TITLE_ARTIST_CONFIDENCE_SCORE
+    val top = ranked.firstOrNull()?.takeIf { it.score >= floor }
+    fun clearOf(same: (MetadataCandidate) -> Boolean): Boolean {
+        val next = ranked.firstOrNull { !same(it.candidate) } ?: return true
+        return top!!.score - next.score >= MIN_CONFIDENCE_MARGIN
+    }
+    // Reissues of one album say the same thing, so they are not rivals.
+    val songIsSure = top != null && sameVersion(target, top.candidate) && clearOf { it.songKey() == top.candidate.songKey() }
+    val albumIsSure = songIsSure && clearOf {
+        it.songKey() == top!!.candidate.songKey() && normalizeMetadataText(it.album) == normalizeMetadataText(top.candidate.album)
+    }
+    return MetadataCandidateRanking(ranked, reviewRequired = ranked.isNotEmpty() && !albumIsSure, songIsSure = songIsSure)
 }
 
 internal fun metadataCandidateScore(target: MetadataSearchTarget, candidate: MetadataCandidate): Int {
     var score = 0
-    score += normalizedTextSimilarity(target.title, candidate.title) * TITLE_WEIGHT
-    score += normalizedTextSimilarity(target.artist, candidate.artist) * ARTIST_WEIGHT
-    if (!target.album.isNullOrBlank()) score += normalizedTextSimilarity(target.album, candidate.album) * ALBUM_WEIGHT
+    // Read the same ways as the search did, so a tidy match for a messy file name counts in full.
+    score += searchWords(target.title, target.artist).maxOf { (title, artist) ->
+        normalizedTextSimilarity(title, cleanTitle(candidate.title)) * TITLE_WEIGHT +
+            (artist?.let { artistSimilarity(it, candidate.artist) } ?: 0) * ARTIST_WEIGHT
+    }
+    if (!sameVersion(target, candidate)) score += VERSION_MISMATCH
+    if (candidate.compilation) score += COMPILATION
+    if (!candidate.official) score += UNOFFICIAL
+    // A folder's name shares letters with any album, so only a real likeness counts.
+    score += normalizedTextSimilarity(target.album, candidate.album).takeIf { it >= SAME_ALBUM }.let { (it ?: 0) * ALBUM_WEIGHT }
 
     if (!target.recordingId.isNullOrBlank()) {
         score += if (target.recordingId.equals(candidate.recordingId, ignoreCase = true)) RECORDING_ID_MATCH else RECORDING_ID_MISMATCH
@@ -332,7 +371,7 @@ internal fun metadataCandidateScore(target: MetadataSearchTarget, candidate: Met
 }
 
 internal fun metadataSearchCacheKey(target: MetadataSearchTarget): String = listOf(
-    "v5",
+    "v7",
     normalizeMetadataText(target.title),
     normalizeMetadataText(target.artist),
     normalizeMetadataText(target.album),
@@ -362,7 +401,7 @@ internal fun normalizeMetadataText(value: String?): String {
     }.trim()
 }
 
-private fun normalizedTextSimilarity(first: String?, second: String?): Int {
+internal fun normalizedTextSimilarity(first: String?, second: String?): Int {
     val left = normalizeMetadataText(first)
     val right = normalizeMetadataText(second)
     if (left.isEmpty() || right.isEmpty()) return 0
@@ -440,6 +479,10 @@ private const val RECORDING_ID_MATCH = 5_000
 private const val RECORDING_ID_MISMATCH = -5_000
 private const val RELEASE_ID_MATCH = 3_000
 private const val RELEASE_ID_MISMATCH = -1_500
+private const val VERSION_MISMATCH = -300
+private const val SAME_ALBUM = 60
+private const val COMPILATION = -150
+private const val UNOFFICIAL = -200
 private const val DURATION_CLOSE = 300
 private const val DURATION_NEAR = 200
 private const val DURATION_LOOSE = 75

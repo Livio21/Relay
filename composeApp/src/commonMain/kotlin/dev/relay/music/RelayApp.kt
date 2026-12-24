@@ -16,7 +16,8 @@ import dev.relay.music.extension.SourceSettingDefinition
 import dev.relay.music.extension.SourceAccountUi
 import dev.relay.music.extension.RepositoryDescriptor
 import dev.relay.music.lastfm.LastFmConnectionState
-import dev.relay.music.model.MetadataCandidate
+import dev.relay.music.model.DetailChoice
+import dev.relay.music.model.MetadataFind
 import dev.relay.music.model.MetadataOverride
 import dev.relay.music.model.AlbumChartSpec
 import dev.relay.music.model.ListeningEvent
@@ -51,9 +52,10 @@ data class RelayAppState(
     val playlists: List<Playlist>,
     /** Resolved tracks per playlist, loaded when a playlist is opened. */
     val playlistTracks: Map<Long, List<Track>> = emptyMap(),
-    val metadataCandidates: List<MetadataCandidate>,
-    val metadataSearchMessage: String?,
-    val metadataCandidateTrackKey: String?,
+    /** Songs whose details are being looked up, or were in the search that is open. */
+    val metadataFinds: Map<String, MetadataFind> = emptyMap(),
+    /** What the last change of details was, while it can still be taken back. */
+    val detailsUndo: String? = null,
     val metadataIgnoredTrackKeys: Set<String>,
     val lyricsText: String?,
     val lyricsTrackKey: String?,
@@ -196,8 +198,16 @@ data class RelayAppActions(
     val onMovePlaylistEntry: (Long, Int, Int) -> Unit = { _, _, _ -> },
     val onRenamePlaylist: (Long, String) -> Unit = { _, _ -> },
     val onDeletePlaylist: (Long) -> Unit = {},
+    /** Saves what was typed by hand; see [dev.relay.music.model.withEdits]. */
     val onSaveMetadataOverride: (Track, MetadataOverride) -> Unit,
-    val onSearchMetadata: (Track, String, String, Boolean) -> Unit,
+    /** Looks up every one of these songs, one after another. */
+    val onFindDetails: (List<Track>) -> Unit = {},
+    /** Looks up one song again, with other words. */
+    val onSearchMetadata: (Track, String, String) -> Unit,
+    val onStopFindingDetails: () -> Unit = {},
+    val onApplyDetails: (List<DetailChoice>) -> Unit = {},
+    val onResetDetails: (Track) -> Unit = {},
+    val onUndoDetails: () -> Unit = {},
     val onMetadataReviewIgnored: (Track) -> Unit,
     val onLoadLyrics: (Track) -> Unit,
     val onSaveLyrics: (Track, String) -> Unit,

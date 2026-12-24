@@ -161,14 +161,7 @@ internal class TrackRowState(
 private fun TrackButtons(title: String, row: TrackRowState) {
     row.selected?.let { selected ->
         // The box answers for the whole row while songs are being selected.
-        Box(
-            Modifier
-                .padding(horizontal = 12.dp)
-                .size(24.dp)
-                .border(1.dp, if (selected) RelayColors.Signal else RelayColors.Muted)
-                .padding(5.dp)
-                .background(if (selected) RelayColors.Signal else RelayColors.Ink),
-        )
+        SelectBox(selected, Modifier.padding(horizontal = 12.dp))
         return
     }
     RelayIconButton(

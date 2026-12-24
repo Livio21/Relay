@@ -48,7 +48,8 @@ internal class SongActions(
     /** Opens the page of a song's album or artist; null where the song has none. */
     val albumOf: (Track) -> (() -> Unit)? = { null },
     val artistOf: (Track) -> (() -> Unit)? = { null },
-    val onEditDetails: ((List<Track>) -> Unit)? = null,
+    /** Opens the details of songs, to look them up or, when true, to type them. */
+    val onEditDetails: ((List<Track>, Boolean) -> Unit)? = null,
     /** Removes the files from the phone. Null where the songs aren't files Relay can remove. */
     val onDelete: ((List<Track>) -> Unit)? = null,
 )
@@ -126,11 +127,8 @@ internal fun SongOptions(
                         }
                     }
                     else -> actions.onEditDetails?.let { edit ->
-                        OptionRow(
-                            if (several) "find and edit details" else "edit metadata",
-                            "Edit the title, artist, album or cover of $name",
-                            choose { edit(songs) },
-                        )
+                        OptionRow("find details", "Look up the title, artist, album and cover of $name", choose { edit(songs, false) })
+                        if (!several) OptionRow("edit by hand", "Type the title, artist, album or cover of $name", choose { edit(songs, true) })
                     }
                 }
             }

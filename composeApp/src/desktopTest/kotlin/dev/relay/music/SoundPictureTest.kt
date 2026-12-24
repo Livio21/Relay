@@ -29,7 +29,7 @@ class SoundPictureTest {
         try {
             var at = 0L
             return times.map { until ->
-                while (at < until) { scene.render(at * 1_000_000); at += 16; Thread.sleep(17) }
+                while (at < until) { scene.render(at * 1_000_000).close(); at += 16; Thread.sleep(17) }
                 scene.render(at * 1_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes
             }
         } finally {

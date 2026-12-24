@@ -36,7 +36,9 @@ class MetadataRepairCoordinator(
     sealed interface SearchOutcome {
         data class Candidates(
             val candidates: List<MetadataCandidate>,
+            /** Something about the match, such as the album, is one of several. */
             val reviewRequired: Boolean,
+            val songIsSure: Boolean,
         ) : SearchOutcome
         data class Failure(val message: String) : SearchOutcome
     }
@@ -60,7 +62,8 @@ class MetadataRepairCoordinator(
                 ArtworkCache.fetchLargest(context, fallbackUrl)
             }
         }
-        val artworkUri = artworkResult.getOrNull()
+        // A cover that can't be fetched must not take away the one that was there.
+        val artworkUri = artworkResult.getOrElse { saved(track)?.artworkUri }
         withContext(Dispatchers.IO) {
             dao.saveMetadataOverride(
                 MetadataOverrideEntity(
@@ -85,8 +88,19 @@ class MetadataRepairCoordinator(
         )
     }
 
+    private fun MetadataCandidateRanking.outcome() =
+        SearchOutcome.Candidates(candidates.distinctBy { listOf(it.songKey(), it.album, it.compilation) }.take(SHOWN_MATCHES), reviewRequired, songIsSure)
+
+    suspend fun saved(track: Track): MetadataOverrideEntity? =
+        withContext(Dispatchers.IO) { dao.metadataOverride(track.sourceId, track.id) }
+
+    /** Puts a song's saved details back to [entry], or to none at all. */
+    suspend fun restore(track: Track, entry: MetadataOverrideEntity?) = withContext(Dispatchers.IO) {
+        if (entry != null) dao.saveMetadataOverride(entry) else dao.removeMetadataOverride(track.sourceId, track.id)
+    }
+
     /** Serves the cached lookup when the source revision and query still match; otherwise MusicBrainz. */
-    suspend fun search(track: Track, title: String, artist: String, refresh: Boolean = false): SearchOutcome {
+    suspend fun search(track: Track, title: String, artist: String, refresh: Boolean = false, onBusy: () -> Unit = {}): SearchOutcome {
         val target = MetadataSearchTarget(
             title = title,
             artist = artist,
@@ -107,12 +121,13 @@ class MetadataRepairCoordinator(
             }?.candidates()
             if (cached != null) {
                 val ranking = rankMetadataCandidates(target, cached)
-                return SearchOutcome.Candidates(ranking.candidates, ranking.reviewRequired)
+                return ranking.outcome()
             }
         }
-        return musicBrainzApi.search(target, refresh).fold(
+        return musicBrainzApi.search(target, refresh, onBusy).fold(
             onSuccess = { ranking ->
-                withContext(Dispatchers.IO) {
+                // An empty answer isn't kept: trying again has to ask again.
+                if (ranking.ranked.isNotEmpty()) withContext(Dispatchers.IO) {
                     dao.saveMetadataLookup(
                         MetadataLookupEntity(
                             track.sourceId, track.id, track.sourceRevision, fingerprint,
@@ -120,9 +135,9 @@ class MetadataRepairCoordinator(
                         ),
                     )
                 }
-                SearchOutcome.Candidates(ranking.candidates, ranking.reviewRequired)
+                ranking.outcome()
             },
-            onFailure = { error -> SearchOutcome.Failure(error.message ?: "Could not search MusicBrainz.") },
+            onFailure = { error -> SearchOutcome.Failure(searchProblem(error)) },
         )
     }
 
@@ -212,6 +227,7 @@ class MetadataRepairCoordinator(
 
     private companion object {
         const val MAX_FAILURES_IN_A_ROW = 3
+        const val SHOWN_MATCHES = 12
         const val OLD_COVER_SIZE = 250
         const val METADATA_CACHE_MS = 7 * 24 * 60 * 60 * 1000L
     }
@@ -233,6 +249,11 @@ private fun MetadataLookupEntity.candidates(): List<MetadataCandidate>? = runCat
                     discNumber = item.optInt("discNumber").takeIf { it > 0 },
                     durationMs = item.optLong("durationMs").takeIf { it > 0 },
                     artistId = item.optString("artistId").takeIf { it.isNotBlank() },
+                    releaseDate = item.optString("releaseDate").takeIf { it.isNotBlank() },
+                    compilation = item.optBoolean("compilation"),
+                    official = item.optBoolean("official", true),
+                    single = item.optBoolean("single"),
+                    note = item.optString("note").takeIf { it.isNotBlank() },
                 )
             }
         }
@@ -252,4 +273,9 @@ private fun List<MetadataCandidate>.toCacheJson(): String = JSONArray(map { cand
         .put("discNumber", candidate.discNumber)
         .put("durationMs", candidate.durationMs)
         .put("artistId", candidate.artistId)
+        .put("releaseDate", candidate.releaseDate)
+        .put("compilation", candidate.compilation)
+        .put("official", candidate.official)
+        .put("single", candidate.single)
+        .put("note", candidate.note)
 }).toString()
