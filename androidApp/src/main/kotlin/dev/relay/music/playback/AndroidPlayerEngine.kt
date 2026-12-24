@@ -16,6 +16,7 @@ import dev.relay.music.model.Track
 import dev.relay.music.playback.PlaybackState
 import dev.relay.music.playback.PlayerEngine
 import dev.relay.music.playback.RepeatMode
+import dev.relay.music.player.HoldPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,10 +68,21 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
     private val positionTicker = object : Runnable {
         override fun run() {
             controller?.let(::publish)
-            if (controller?.isPlaying == true) {
-                mainHandler.postDelayed(this, POSITION_REFRESH_MS)
-            }
+            scheduleTicker(controller?.isPlaying == true)
         }
+    }
+
+    private fun scheduleTicker(playing: Boolean) {
+        mainHandler.removeCallbacks(positionTicker)
+        val winding = LivePlayback.wind.value != null || LivePlayback.wound != null
+        if (playing || winding) mainHandler.postDelayed(positionTicker, if (winding) WINDING_REFRESH_MS else POSITION_REFRESH_MS)
+    }
+
+    /** Winds like a tape while an arrow is held; null lets go. */
+    fun wind(direction: HoldPoint?) {
+        if (controller?.currentMediaItem == null && direction != null) return
+        LivePlayback.wind.value = direction
+        scheduleTicker(true)
     }
 
     init {
@@ -310,14 +322,15 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
 
     private fun publish(player: Player) {
         val previous = mutableState.value
+        val wound = LivePlayback.wound
         val currentIndex = player.currentMediaItemIndex.takeIf { it in previous.queue.indices } ?: -1
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it >= 0 }
             ?: previous.queue.getOrNull(currentIndex)?.durationMs
             ?: 0
         mutableState.value = previous.copy(
             currentIndex = currentIndex,
-            isPlaying = player.isPlayingOrAboutTo(),
-            positionMs = player.currentPosition.coerceAtLeast(0),
+            isPlaying = wound?.wasPlaying ?: player.isPlayingOrAboutTo(),
+            positionMs = (wound?.positionMs ?: player.currentPosition).coerceAtLeast(0),
             durationMs = duration,
             bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0),
             repeatMode = when (player.repeatMode) {
@@ -328,8 +341,7 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
             shuffleEnabled = previous.shuffleEnabled,
             error = null,
         )
-        mainHandler.removeCallbacks(positionTicker)
-        if (player.isPlaying) mainHandler.postDelayed(positionTicker, POSITION_REFRESH_MS)
+        scheduleTicker(player.isPlaying)
     }
 
     /** Loading the next part of a song is still playing it; only then do the button and an edit keep it going. */
@@ -396,6 +408,7 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
         const val SINGLE_UPDATES = 20
         const val SAME_PLACE_MS = 1_500L
         const val POSITION_REFRESH_MS = 500L
+        const val WINDING_REFRESH_MS = 33L
         const val EXTRA_SOURCE_ID = "relay.sourceId"
         const val EXTRA_TRACK_ID = "relay.trackId"
         const val EXTRA_DURATION_MS = "relay.durationMs"

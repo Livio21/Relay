@@ -46,6 +46,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.relay.music.library.LocalMusicSource
@@ -191,7 +192,7 @@ import dev.relay.music.playback.removeAllFromQueue
 import dev.relay.music.playback.savedPlace
 import androidx.core.content.edit
 import androidx.documentfile.provider.DocumentFile
-import dev.relay.music.playback.SleepTimerController
+import dev.relay.music.playback.LivePlayback
 import dev.relay.music.playback.QueueEdit
 import dev.relay.music.playback.appendToQueue
 import dev.relay.music.playback.moveInQueue
@@ -406,7 +407,6 @@ class MainActivity : ComponentActivity() {
             inner.perform(action)
         }
     }
-    private val sleepTimerController by lazy { SleepTimerController(playerEngine, activityScope) { it.key() } }
     private val lyricsController by lazy {
         LyricsController(activityScope, userLibraryDao, lyricsApi, messenger) { it.key() }
     }
@@ -774,6 +774,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val playbackState by playerEngine.state.collectAsState()
+            val sleep by LivePlayback.sleep.collectAsState()
+            val sleepLeftMs by produceState(sleep.leftMs, sleep) {
+                while (sleep.endsAtMs != null) {
+                    value = sleep.leftMs
+                    delay(1_000)
+                }
+                value = null
+            }
             // Plays recorded before snapshots existed still name their track when it is in the library.
             val listeningEvents = remember(playHistory, tracks) {
                 val libraryByKey = tracks.associateBy { it.key() }
@@ -831,7 +839,8 @@ class MainActivity : ComponentActivity() {
                     lyricsMessage = lyricsController.message,
                     artistPictures = artistPictures,
                     volume = volume,
-                    sleepTimer = sleepTimerController.current,
+                    sleepTimer = sleep.timer,
+                    sleepLeftMs = sleepLeftMs,
                     lastFmConnectionState = lastFmAccount.connectionState,
                     lastFmErrorMessage = lastFmAccount.errorMessage,
                     lastFmHistoryImportMessage = lastFmAccount.historyImportMessage,
@@ -918,7 +927,9 @@ class MainActivity : ComponentActivity() {
                     onVolumeStep = deviceVolume::step,
                     onSaveLyrics = lyricsController::save,
                     onFetchLyrics = lyricsController::fetch,
-                    onSelectSleepTimer = sleepTimerController::select,
+                    onSelectSleepTimer = LivePlayback::setSleepTimer,
+                    onWind = playerEngine::wind,
+                    onSaveQueue = ::saveQueueAsPlaylist,
                     onImportLyricsFile = { lyricsImportLauncher.launch(arrayOf("text/plain", "application/octet-stream")) },
                     onExportLyricsFile = ::launchLyricsExport,
                     onLastFmAction = lastFmAccount::handleAction,
@@ -2404,6 +2415,21 @@ class MainActivity : ComponentActivity() {
             messenger.info(
                 if (added) "Added to $playlistName." else "Already in $playlistName.",
             )
+        }
+    }
+
+    private fun saveQueueAsPlaylist(name: String) {
+        val cleanName = name.trim().take(100)
+        val queue = playerEngine.state.value.queue
+        if (cleanName.isEmpty() || queue.isEmpty()) return
+        activityScope.launch {
+            withContext(Dispatchers.IO) {
+                val id = userLibraryDao.createPlaylist(
+                    dev.relay.music.library.PlaylistEntity(name = cleanName, createdAtEpochMs = System.currentTimeMillis()),
+                )
+                userLibraryDao.replacePlaylistEntries(id, queue.distinctBy { it.key() })
+            }
+            messenger.info("Saved the queue as \"$cleanName\".", longLength = false)
         }
     }
 

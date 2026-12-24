@@ -42,6 +42,7 @@ import dev.relay.music.playback.effectiveCrossfadeMs
 import dev.relay.music.settings.RelaySettings
 import dev.relay.music.widget.NowPlayingWidget
 import dev.relay.music.metadata.ArtworkCache
+import dev.relay.music.model.SleepTimer
 import dev.relay.music.wallpaper.AlbumWallpaperService
 import dev.relay.music.wallpaper.WallpaperAudio
 import androidx.glance.appwidget.updateAll
@@ -52,6 +53,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.ConcurrentHashMap
@@ -78,6 +81,9 @@ class PlaybackService : MediaSessionService() {
     private var transitionFadePending = false
     /** Fade and ReplayGain both drive one player volume, so they are composed rather than set. */
     private var fadeVolume = 1f
+    private var windVolume = 1f
+    private var sleepVolume = 1f
+    private var winder: TapeWinder? = null
     private var preloaderFadeVolume = 0f
     private var trackGainDb: Float? = null
     private var preloaderGainDb: Float? = null
@@ -104,10 +110,19 @@ class PlaybackService : MediaSessionService() {
         snapshotScope.launch {
             for (snapshot in snapshotWrites) publishSnapshot(snapshot)
         }
-        player = ExoPlayer.Builder(this)
+        player = ExoPlayer.Builder(this, TappedRenderersFactory(this) { LivePlayback.tap = it })
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory()))
             .build()
             .apply { setAudioAttributes(AudioAttributes.DEFAULT, true) }
+        winder = TapeWinder(
+            requireNotNull(player),
+            mainHandler,
+            tap = { LivePlayback.tap },
+            normalSpeed = { audioSettings.playbackSpeed },
+            setVolume = { windVolume = it; applyVolume() },
+        )
+        mainScope.launch { LivePlayback.wind.collect { winder?.wind(it) } }
+        mainScope.launch { LivePlayback.sleep.collectLatest(::runSleepTimer) }
         // A new wallpaper on screen starts capture; Relay coming to the front retries a refused one.
         mainScope.launch {
             combine(WallpaperAudio.visibleEngines, WallpaperAudio.appShown) { _, _ -> }.collect { updateWallpaperVisualizer() }
@@ -132,6 +147,9 @@ class PlaybackService : MediaSessionService() {
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     this@PlaybackService.player?.let { lastFmTracker?.onMediaItemTransition(it, mediaItem) }
+                    winder?.abandon()
+                    // Only a song that follows by itself continues the sound; every other one restarts its clock.
+                    if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) LivePlayback.tap?.forget()
                     if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
                         this@PlaybackService.player?.let(::finishCrossfadeIfNeeded) == true
                     ) return
@@ -154,6 +172,10 @@ class PlaybackService : MediaSessionService() {
                         trackGainDb = db
                         applyVolume()
                     }
+                }
+
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) LivePlayback.setSleepTimer(SleepTimer.OFF)
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -197,6 +219,11 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         sessionPlaying = false
+        winder?.abandon()
+        winder = null
+        LivePlayback.wound = null
+        LivePlayback.tap = null
+        LivePlayback.setSleepTimer(SleepTimer.OFF)
         mainHandler.removeCallbacksAndMessages(null)
         releaseCrossfadePreloader()
         mediaSession?.release()
@@ -219,7 +246,7 @@ class PlaybackService : MediaSessionService() {
                 val settings = entity?.asSettings() ?: RelaySettings()
                 mainHandler.post {
                     audioSettings = settings
-                    player?.setPlaybackSpeed(settings.playbackSpeed)
+                    if (winder?.winding != true) player?.setPlaybackSpeed(settings.playbackSpeed)
                     crossfadePreloader?.setPlaybackSpeed(settings.playbackSpeed)
                     audioEffects?.apply(settings)
                     updateWallpaperVisualizer()
@@ -228,6 +255,25 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         }
+    }
+
+    /** Counts down here, so it holds with the screen off or the app closed. The last seconds fade out. */
+    private suspend fun runSleepTimer(choice: SleepChoice) {
+        sleepVolume = 1f
+        applyVolume()
+        player?.pauseAtEndOfMediaItems = choice.timer == SleepTimer.END_OF_TRACK
+        if (choice.endsAtMs == null) return
+        while (true) {
+            val left = choice.leftMs ?: return
+            if (left <= 0) break
+            if (left <= SLEEP_FADE_MS) {
+                sleepVolume = left / SLEEP_FADE_MS.toFloat()
+                applyVolume()
+            }
+            delay(if (left <= SLEEP_FADE_MS) TRACK_FADE_TICK_MS else minOf(1_000L, left - SLEEP_FADE_MS))
+        }
+        player?.pause()
+        LivePlayback.setSleepTimer(SleepTimer.OFF)
     }
 
     private fun attachAudioEffects(audioSessionId: Int) {
@@ -283,9 +329,9 @@ class PlaybackService : MediaSessionService() {
         val highestBoostDb = audioSettings.equalizerBandLevels.maxOrNull()?.coerceAtLeast(0)?.div(100f) ?: 0f
         // ponytail: output headroom limits EQ boosts; add a real PCM limiter only if clipping is observed.
         val equalizerHeadroom = if (audioSettings.equalizerEnabled) 10.0.pow(-highestBoostDb / 20.0).toFloat() else 1f
-        player?.volume = (fadeVolume * gain * equalizerHeadroom).coerceIn(0f, 1f)
+        player?.volume = (fadeVolume * windVolume * sleepVolume * gain * equalizerHeadroom).coerceIn(0f, 1f)
         val preloaderGain = if (audioSettings.loudnessNormalization) preloaderGainDb?.let(::replayGainVolume) ?: 1f else 1f
-        crossfadePreloader?.volume = (preloaderFadeVolume * preloaderGain * equalizerHeadroom).coerceIn(0f, 1f)
+        crossfadePreloader?.volume = (preloaderFadeVolume * sleepVolume * preloaderGain * equalizerHeadroom).coerceIn(0f, 1f)
     }
 
     private fun Metadata.replayGainTrackGainDb(): Float? {
@@ -355,7 +401,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun canCrossfade(): Boolean =
-        audioSettings.crossfadeMs > 0 && !audioSettings.equalizerEnabled && audioSettings.bassBoostStrength == 0
+        audioSettings.crossfadeMs > 0 && winder?.winding != true && LivePlayback.sleep.value.timer != SleepTimer.END_OF_TRACK && !audioSettings.equalizerEnabled && audioSettings.bassBoostStrength == 0
 
     private fun updateCrossfade(currentPlayer: ExoPlayer, nowMs: Long): Boolean {
         if (!canCrossfade()) return false
@@ -501,6 +547,7 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_WIDGET_PLAY_PAUSE = "dev.relay.music.action.WIDGET_PLAY_PAUSE"
         const val ACTION_WIDGET_PREVIOUS = "dev.relay.music.action.WIDGET_PREVIOUS"
         private const val TRACK_FADE_TICK_MS = 50L
+        private const val SLEEP_FADE_MS = 10_000L
         private const val REPLAY_GAIN_TAG = "replaygain_track_gain"
     }
 }
