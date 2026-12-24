@@ -1,7 +1,5 @@
 package dev.relay.music
 
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -17,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,33 +36,6 @@ import dev.relay.music.model.MetadataOverride
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
-
-@Composable
-internal fun MetadataBanner(onReview: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(RelayColors.Panel)
-            .padding(horizontal = 16.dp, vertical = if (LocalLandscape.current) 0.dp else 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BasicText(
-            text = "Some tracks need metadata",
-            style = RelayType.Metadata,
-            modifier = Modifier.weight(1f),
-        )
-        BasicText(
-            text = "REVIEW",
-            style = RelayType.Utility.copy(color = RelayColors.Signal),
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .semantics { contentDescription = "Review tracks that need metadata" }
-                .clickable(role = Role.Button, onClick = onReview)
-                .padding(start = 16.dp)
-                .wrapContentHeight(),
-        )
-    }
-}
 
 @Composable
 internal fun MetadataReview(

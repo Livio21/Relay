@@ -38,8 +38,8 @@ abstract class AppScreens {
         screenshot("$name.png", width, height, interact) { RelayAppContent(state, sampleActions(), initialDestination = page) }
     }
 
-    internal fun upright(name: String, state: RelayAppState, page: RelayDestination = playing, height: Int = 1688) =
-        draw(name, state, page, 780, height)
+    internal fun upright(name: String, state: RelayAppState, page: RelayDestination = playing, height: Int = 1688, interact: ImageComposeScene.() -> Unit = {}) =
+        draw(name, state, page, 780, height, interact)
 
     internal fun sideways(name: String, state: RelayAppState, page: RelayDestination = playing, interact: ImageComposeScene.() -> Unit = {}) =
         draw(name, state, page, 1600, 720, interact)

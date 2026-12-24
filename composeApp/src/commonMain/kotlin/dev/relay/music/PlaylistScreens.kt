@@ -2,36 +2,44 @@ package dev.relay.music
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import dev.relay.music.model.Track
+import androidx.compose.ui.unit.sp
 import dev.relay.music.model.Playlist
+import dev.relay.music.model.Track
+import dev.relay.music.playback.PLAY_ALL
 import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayIcon
+import dev.relay.music.ui.RelayIconButton
+import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
 
@@ -61,10 +69,10 @@ internal fun PlaylistDetailScreen(
             meta = when {
                 tracks == null -> "LOADING…"
                 loadedTracks.isEmpty() -> "EMPTY PLAYLIST"
-                else -> "${loadedTracks.size} TRACKS"
+                else -> trackCountLabel(loadedTracks.size).uppercase()
             },
             playDescription = "Play playlist ${playlist.name}",
-            onPlay = { onPlayTrack(0) },
+            onPlay = { onPlayTrack(PLAY_ALL) },
         )
         Rule()
         Row(
@@ -176,51 +184,53 @@ internal fun PlaylistDetailScreen(
 @Composable
 internal fun PlaylistScreen(
     playlists: List<Playlist>,
+    likedCount: Int,
+    onOpenLiked: () -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onPlayPlaylist: (Long) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
     onSelect: (Long) -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
     var menuPlaylist by remember { mutableStateOf<Playlist?>(null) }
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            BasicText("PLAYLISTS", style = RelayType.Title)
-            RelayTextField(
-                value = name,
-                onValueChange = { name = it },
-                textStyle = RelayType.Track.copy(color = RelayColors.Paper),
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            PlaylistListRow(
+                title = LIKED_TITLE,
+                meta = trackCountLabel(likedCount),
+                description = "Open liked tracks",
+                leading = { RelayIcon(RelayIcons.Heart, null, tint = RelayColors.Signal, size = 20.dp) },
+                onClick = onOpenLiked,
+            )
+            Rule()
+            playlists.forEach { playlist ->
+                PlaylistListRow(
+                    title = playlist.name,
+                    meta = trackCountLabel(playlist.trackCount),
+                    description = "Open playlist ${playlist.name}",
+                    onClick = { onSelect(playlist.id) },
+                    onLongClick = { menuPlaylist = playlist },
+                )
+                Rule()
+            }
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 16.dp)
-                    .border(width = 1.dp, color = RelayColors.Line)
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
-                    .semantics { contentDescription = "New playlist name" },
-            )
-            TransportAction(
-                label = "CREATE PLAYLIST",
-                description = "Create playlist",
-                enabled = name.isNotBlank(),
-                onClick = { onCreatePlaylist(name); name = "" },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            playlists.forEach { playlist ->
-                MovingName(
-                    text = playlist.name,
-                    style = RelayType.Track,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .border(width = 1.dp, color = RelayColors.Line)
-                        .semantics { contentDescription = "Open playlist ${playlist.name}" }
-                        .combinedClickable(
-                            role = Role.Button,
-                            onClick = { onSelect(playlist.id) },
-                            onLongClick = { menuPlaylist = playlist },
-                        )
-                        .padding(horizontal = 12.dp, vertical = 14.dp),
-                )
+                    .heightIn(min = 64.dp)
+                    .semantics(mergeDescendants = true) { contentDescription = "Create a new playlist" }
+                    .clickable(role = Role.Button) { creating = true }
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RelayIcon(RelayIcons.Add, null, tint = RelayColors.Signal, size = 22.dp)
+                BasicText("new playlist", style = PlaylistName.copy(color = RelayColors.Signal), modifier = Modifier.padding(start = 12.dp))
             }
+        }
+        if (creating) {
+            NewPlaylistSheet(
+                onCreate = { onCreatePlaylist(it); creating = false },
+                onDismiss = { creating = false },
+            )
         }
         menuPlaylist?.let { playlist ->
             PlaylistOptionsMenu(
@@ -234,6 +244,99 @@ internal fun PlaylistScreen(
     }
 }
 
+private const val LIKED_TITLE = "liked"
+private val PlaylistName get() = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp)
+
+@Composable
+private fun PlaylistListRow(
+    title: String,
+    meta: String,
+    description: String,
+    onClick: () -> Unit,
+    leading: (@Composable () -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                stateDescription = meta
+            }
+            .combinedClickable(role = Role.Button, onClick = onClick, onLongClickLabel = "Playlist options", onLongClick = onLongClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) Box(modifier = Modifier.width(32.dp)) { leading() }
+        Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
+            MovingName(title, PlaylistName)
+            BasicText(meta, style = RelayType.Kicker, modifier = Modifier.padding(top = 2.dp))
+        }
+        RelayIcon(RelayIcons.ChevronRight, null, tint = RelayColors.Muted, size = 18.dp)
+    }
+}
+
+/** Names a new playlist at the bottom of the screen, above the keyboard. */
+@Composable
+private fun BoxScope.NewPlaylistSheet(onCreate: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    CloseOnBack(onDismiss)
+    Box(
+        modifier = Modifier
+            .matchParentSize()
+            .background(RelayColors.Ink.copy(alpha = 0.62f))
+            .clickable(interactionSource = null, indication = null, onClickLabel = "Close new playlist", onClick = onDismiss),
+    )
+    Column(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .imePadding()
+            .background(RelayColors.Panel)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(bottom = 12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText("NEW PLAYLIST", style = RelayType.Kicker.copy(color = RelayColors.Signal), modifier = Modifier.weight(1f))
+            RelayIconButton(icon = RelayIcons.ChevronDown, description = "Close new playlist", onClick = onDismiss)
+        }
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            MetadataField("PLAYLIST NAME", name) { name = it }
+            TransportAction(
+                "CREATE PLAYLIST",
+                "Create playlist",
+                name.isNotBlank(),
+                { onCreate(name) },
+                Modifier.fillMaxWidth().padding(top = 12.dp),
+            )
+        }
+    }
+}
+
+/** The liked songs, shown the way an album is. */
+@Composable
+internal fun LikedPlaylistScreen(tracks: List<Track>, onPlayIndex: (Int) -> Unit, songList: SongList) {
+    CollectionDetail(
+        artworkUri = tracks.firstOrNull()?.artworkUri,
+        title = LIKED_TITLE,
+        subtitle = "PLAYLIST",
+        meta = if (tracks.isEmpty()) "EMPTY PLAYLIST" else trackCountLabel(tracks.size).uppercase(),
+        playDescription = "Play liked tracks",
+        onPlay = { onPlayIndex(PLAY_ALL) },
+    ) {
+        songList(
+            tracks,
+            playAtIndex(tracks, onPlayIndex),
+            "No liked tracks yet. Tap the heart on a track to add one.",
+            Modifier.weight(1f),
+        )
+    }
+}
+
 @Composable
 private fun BoxScope.PlaylistOptionsMenu(
     playlist: Playlist,
@@ -243,6 +346,7 @@ private fun BoxScope.PlaylistOptionsMenu(
     onDismiss: () -> Unit,
 ) {
     var confirmDelete by remember(playlist.id) { mutableStateOf(false) }
+    CloseOnBack(onDismiss)
     Column(
         modifier = Modifier
             .align(Alignment.BottomCenter)
@@ -277,6 +381,7 @@ internal fun BoxScope.PlaylistPickerOverlay(
     onDismiss: () -> Unit,
 ) {
     var newName by remember(track) { mutableStateOf("") }
+    CloseOnBack(onDismiss)
     Column(
         modifier = Modifier
             .align(Alignment.BottomCenter)

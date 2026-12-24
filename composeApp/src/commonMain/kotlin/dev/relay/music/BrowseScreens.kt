@@ -1,14 +1,7 @@
 package dev.relay.music
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.layout.Layout
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.LaunchedEffect
-import dev.relay.music.model.ArtistPicture
-import dev.relay.music.settings.LibraryDensity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,9 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -35,38 +25,36 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import dev.relay.music.haptics.HapticAction
-import dev.relay.music.haptics.LocalRelayHaptics
-import dev.relay.music.model.Playlist
+import dev.relay.music.model.ArtistPicture
 import dev.relay.music.model.Track
-import dev.relay.music.model.TrackFlags
-import dev.relay.music.playback.PlaybackState
+import dev.relay.music.playback.PLAY_ALL
+import dev.relay.music.settings.LibraryDensity
 import dev.relay.music.ui.RelayColors
-import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayIcon
-import dev.relay.music.ui.RelayIconButton
 import dev.relay.music.ui.RelayIcons
+import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.asThemedTitle
 import dev.relay.music.ui.relayBorder
@@ -75,63 +63,6 @@ internal enum class LibraryBrowseMode(val label: String) {
     TRACKS("TRACKS"),
     ALBUMS("ALBUMS"),
     ARTISTS("ARTISTS"),
-    LIKED("LIKED"),
-}
-
-/** Borderless library browse tabs with one underline that slides between them. */
-@Composable
-internal fun LibraryBrowseModes(
-    selected: LibraryBrowseMode,
-    onSelect: (LibraryBrowseMode) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = LocalRelayHaptics.current
-    BoxWithConstraints(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        val tabWidth = maxWidth / LibraryBrowseMode.entries.size
-        val indicatorOffset by animateDpAsState(
-            targetValue = tabWidth * selected.ordinal,
-            label = "library tab indicator",
-        )
-        Row(modifier = Modifier.fillMaxWidth()) {
-            LibraryBrowseMode.entries.forEach { mode ->
-                val isSelected = mode == selected
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics(mergeDescendants = true) {
-                            this.selected = isSelected
-                            contentDescription = "Show ${mode.label.lowercase()}"
-                        }
-                        .clickable(role = Role.Tab) {
-                            if (!isSelected) {
-                                haptics.perform(HapticAction.TAB_CHANGE)
-                                onSelect(mode)
-                            }
-                        },
-                ) {
-                    BasicText(
-                        mode.label.lowercase(),
-                        style = RelayType.HeroArtist.copy(
-                            fontSize = 18.sp,
-                            lineHeight = 20.sp,
-                            color = if (isSelected) RelayColors.Signal else RelayColors.Muted,
-                        ),
-                        maxLines = 1,
-                        modifier = Modifier.padding(vertical = 14.dp),
-                    )
-                    Box(Modifier.fillMaxWidth().height(2.dp))
-                }
-            }
-        }
-        Box(
-            Modifier
-                .offset(x = indicatorOffset)
-                .width(tabWidth)
-                .height(2.dp)
-                .align(Alignment.BottomStart)
-                .background(RelayColors.Signal),
-        )
-    }
 }
 
 @Composable
@@ -176,46 +107,6 @@ internal fun AlbumBrowser(
                 current = album.key == currentAlbumKey,
                 onOpen = onOpen,
             )
-        }
-    }
-}
-
-/** Small, low-priority recent strip for the bottom of Library. */
-@Composable
-internal fun RecentlyPlayedStrip(
-    tracks: List<Track>,
-    currentTrackKey: String?,
-    onPlay: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (tracks.isEmpty()) return
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        BasicText("RECENT", style = RelayType.Kicker.copy(fontSize = 8.sp))
-        tracks.take(3).forEachIndexed { index, track ->
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 40.dp)
-                    .clickable(role = Role.Button) { onPlay(index) },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(Modifier.size(32.dp).then(if (trackKey(track) == currentTrackKey) Modifier.border(1.dp, RelayColors.Signal) else Modifier)) {
-                    RelayCover(track.artworkUri, Modifier.fillMaxSize())
-                }
-                MovingName(
-                    text = track.title.asThemedTitle(),
-                    style = RelayType.TileTitle.copy(fontSize = 9.sp),
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
     }
 }
@@ -387,22 +278,24 @@ internal fun ArtistBrowser(
     }
 }
 
+/**
+ * The rows of a list of songs, with everything a song can do already filled in by the app: the songs,
+ * what a tap on one does, what an empty list says and where the list goes.
+ */
+internal typealias SongList = @Composable (List<Track>, (Track) -> Unit, String, Modifier) -> Unit
+
+/** Plays the tapped song at its place in [tracks], so the songs after it follow. */
+internal fun playAtIndex(tracks: List<Track>, play: (Int) -> Unit): (Track) -> Unit = { track ->
+    val index = tracks.indexOfFirst { trackKey(it) == trackKey(track) }
+    if (index >= 0) play(index)
+}
+
 @Composable
 internal fun AlbumDetail(
     album: AlbumGroup,
-    playbackState: PlaybackState,
-    favoriteTrackKeys: Set<String>,
-    trackFlags: Map<String, TrackFlags>,
-    playlists: List<Playlist>,
     onPlay: () -> Unit,
     onOpenTrack: (Int) -> Unit,
-    onFavoriteToggle: (Track) -> Unit,
-    onTrackFlagsChange: (Track, TrackFlags) -> Unit,
-    onMetadataReview: (Track) -> Unit,
-    onAddToPlaylist: (Long, Track) -> Unit,
-    onCreateAndAddToPlaylist: (String, Track) -> Unit,
-    onPlayNext: (Track) -> Unit,
-    onEnqueue: (Track) -> Unit,
+    songList: SongList,
     modifier: Modifier = Modifier,
 ) {
     CollectionDetail(
@@ -414,48 +307,20 @@ internal fun AlbumDetail(
         onPlay = onPlay,
         modifier = modifier,
     ) {
-        TrackList(
-            tracks = album.tracks,
-            playbackState = playbackState,
-            favoriteTrackKeys = favoriteTrackKeys,
-            trackFlags = trackFlags,
-            onTrackSelected = { track ->
-                val index = album.tracks.indexOfFirst { trackKey(it) == trackKey(track) }
-                if (index >= 0) onOpenTrack(index)
-            },
-            onFavoriteToggle = onFavoriteToggle,
-            onTrackFlagsChange = onTrackFlagsChange,
-            onMetadataReview = onMetadataReview,
-            playlists = playlists,
-            onAddToPlaylist = onAddToPlaylist,
-            onCreateAndAddToPlaylist = onCreateAndAddToPlaylist,
-            onPlayNext = onPlayNext,
-            onEnqueue = onEnqueue,
-            modifier = Modifier.weight(1f),
-        )
+        songList(album.tracks, playAtIndex(album.tracks, onOpenTrack), "", Modifier.weight(1f))
     }
 }
 
 @Composable
 internal fun ArtistDetail(
     artist: ArtistGroup,
-    playbackState: PlaybackState,
-    favoriteTrackKeys: Set<String>,
-    trackFlags: Map<String, TrackFlags>,
-    playlists: List<Playlist>,
     picture: ArtistPicture?,
     /** Null while artist pictures are switched off. */
     onFindPicture: ((String) -> Unit)?,
     onOpenPicturePage: (String) -> Unit,
     onPlayIndex: (Int) -> Unit,
     onOpenAlbum: (AlbumGroup) -> Unit,
-    onFavoriteToggle: (Track) -> Unit,
-    onTrackFlagsChange: (Track, TrackFlags) -> Unit,
-    onMetadataReview: (Track) -> Unit,
-    onAddToPlaylist: (Long, Track) -> Unit,
-    onCreateAndAddToPlaylist: (String, Track) -> Unit,
-    onPlayNext: (Track) -> Unit,
-    onEnqueue: (Track) -> Unit,
+    songList: SongList,
     modifier: Modifier = Modifier,
 ) {
     val pictureKey = remember(artist) { artist.pictureKey() }
@@ -466,7 +331,7 @@ internal fun ArtistDetail(
         subtitle = "ARTIST",
         meta = "${albumCountLabel(artist.albumCount)} · ${trackCountLabel(artist.trackCount)} · ${formatDuration(artist.durationMs)}",
         playDescription = "Play all tracks by ${artist.name}",
-        onPlay = { onPlayIndex(0) },
+        onPlay = { onPlayIndex(PLAY_ALL) },
         modifier = modifier,
     ) {
         if (picture != null) {
@@ -503,25 +368,7 @@ internal fun ArtistDetail(
             style = RelayType.Track,
             modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
         )
-        TrackList(
-            tracks = artist.tracks,
-            playbackState = playbackState,
-            favoriteTrackKeys = favoriteTrackKeys,
-            trackFlags = trackFlags,
-            onTrackSelected = { track ->
-                val index = artist.tracks.indexOfFirst { trackKey(it) == trackKey(track) }
-                if (index >= 0) onPlayIndex(index)
-            },
-            onFavoriteToggle = onFavoriteToggle,
-            onTrackFlagsChange = onTrackFlagsChange,
-            onMetadataReview = onMetadataReview,
-            playlists = playlists,
-            onAddToPlaylist = onAddToPlaylist,
-            onCreateAndAddToPlaylist = onCreateAndAddToPlaylist,
-            onPlayNext = onPlayNext,
-            onEnqueue = onEnqueue,
-            modifier = Modifier.weight(1f),
-        )
+        songList(artist.tracks, playAtIndex(artist.tracks, onPlayIndex), "", Modifier.weight(1f))
     }
 }
 
@@ -734,7 +581,7 @@ private fun BrowseEmpty(message: String, modifier: Modifier) {
     }
 }
 
-private fun trackCountLabel(count: Int): String = if (count == 1) "1 track" else "$count tracks"
+internal fun trackCountLabel(count: Int): String = if (count == 1) "1 track" else "$count tracks"
 
 private fun albumCountLabel(count: Int): String = if (count == 1) "1 album" else "$count albums"
 

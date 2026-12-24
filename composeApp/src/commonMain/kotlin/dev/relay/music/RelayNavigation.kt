@@ -16,6 +16,8 @@ internal data class RelayDestination(
     val view: Int,
     val reviewTrack: Track? = null,
     val selectedPlaylistId: Long? = null,
+    /** The liked songs, shown as the first playlist. */
+    val likedOpen: Boolean = false,
     val albumKey: String? = null,
     val artistKey: String? = null,
     val settingsSubmenu: SettingsSubmenu? = null,
@@ -38,7 +40,7 @@ internal data class RelayDestination(
     val pageOpen: Boolean
         get() = reviewTrack != null ||
             (view == LIBRARY_VIEW && (albumKey != null || artistKey != null)) ||
-            (view == PLAYLISTS_VIEW && selectedPlaylistId != null) ||
+            (view == PLAYLISTS_VIEW && (selectedPlaylistId != null || likedOpen)) ||
             settingsSubmenu != null || extensionsSubmenu != null || queueOpen || playerFrom != null ||
             lyricsOpen || lyricsEditorOpen || wallpaperEditorOpen
 
@@ -75,6 +77,7 @@ internal fun RelayDestination.pageIdentity(): List<Any?> = listOf(
     view,
     reviewTrack?.let(::trackKey),
     selectedPlaylistId,
+    likedOpen,
     albumKey,
     artistKey,
     settingsSubmenu,

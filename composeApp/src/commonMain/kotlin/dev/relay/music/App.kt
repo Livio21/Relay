@@ -1,11 +1,5 @@
 package dev.relay.music
 
-import dev.relay.music.ui.CoverAccent
-import dev.relay.music.settings.LandscapeChoice
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.runtime.staticCompositionLocalOf
-import dev.relay.music.player.PressPoint
-import dev.relay.music.model.artistPictureKey
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -14,68 +8,74 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
-import androidx.compose.ui.text.font.FontWeight
-import org.jetbrains.compose.resources.Font
-import relay.composeapp.generated.resources.Res
-import relay.composeapp.generated.resources.inter_variable
-import dev.relay.music.model.metadataHealth
-import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.relay.music.ui.RelayColors
-import dev.relay.music.ui.RelayIcon
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
-import dev.relay.music.model.Track
-import dev.relay.music.model.recentlyPlayedTracks
 import dev.relay.music.model.MetadataHealth
+import dev.relay.music.model.Track
+import dev.relay.music.model.artistPictureKey
+import dev.relay.music.model.metadataHealth
+import dev.relay.music.playback.PLAY_ALL
+import dev.relay.music.player.PressPoint
+import dev.relay.music.settings.LandscapeChoice
 import dev.relay.music.settings.activeShuffleProfile
+import dev.relay.music.ui.CoverAccent
+import dev.relay.music.ui.LocalPlayerParallax
+import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayFonts
+import dev.relay.music.ui.RelayIcon
+import dev.relay.music.ui.RelayIcons
+import dev.relay.music.ui.RelayPresentation
+import dev.relay.music.ui.RelayTheme
+import dev.relay.music.ui.RelayType
+import dev.relay.music.ui.TintPlace
+import dev.relay.music.ui.pagerParallaxOffset
+import dev.relay.music.ui.rememberRelayReduceMotion
 import dev.relay.music.wallpaper.WallpaperEditorScreen
 import dev.relay.music.wallpaper.WallpaperMoment
 import dev.relay.music.wallpaper.formatClock
-import dev.relay.music.ui.RelayFonts
-import dev.relay.music.ui.RelayPresentation
-import dev.relay.music.ui.RelayTheme
-import dev.relay.music.ui.TintPlace
-import dev.relay.music.ui.RelayType
-import dev.relay.music.ui.RelayIcons
-import dev.relay.music.ui.LocalPlayerParallax
-import dev.relay.music.ui.pagerParallaxOffset
-import dev.relay.music.ui.rememberRelayReduceMotion
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.Font
+import relay.composeapp.generated.resources.Res
+import relay.composeapp.generated.resources.inter_variable
 
 sealed interface LibraryUiState {
     data object Ready : LibraryUiState
@@ -139,28 +139,26 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     val listedTracks = remember(state.tracks, state.trackFlags, libraryQuery, librarySort) {
         libraryView(state.tracks, state.trackFlags, libraryQuery, librarySort)
     }
-    val likedTracks = remember(listedTracks, state.favoriteTrackKeys) {
-        likedTracks(listedTracks, state.favoriteTrackKeys)
+    val likedTracks = remember(visibleTracks, state.favoriteTrackKeys) {
+        likedTracks(visibleTracks, state.favoriteTrackKeys)
     }
     val allAlbums = remember(visibleTracks) { albumGroups(visibleTracks) }
     val allArtists = remember(visibleTracks) { artistGroups(visibleTracks) }
     val listedAlbums = remember(allAlbums, libraryQuery) { filterAlbums(allAlbums, libraryQuery) }
     val listedArtists = remember(allArtists, libraryQuery) { filterArtists(allArtists, libraryQuery) }
-    val recentTracks = remember(state.listeningEvents, visibleTracks) {
-        recentlyPlayedTracks(state.listeningEvents, visibleTracks)
-    }
     val playingAlbumKey = remember(state.playback.currentTrack, allAlbums) {
         val playingKey = state.playback.currentTrack?.let(::trackKey) ?: return@remember null
         allAlbums.firstOrNull { album -> album.tracks.any { trackKey(it) == playingKey } }?.key
     }
-    val tracksNeedingMetadata = remember(visibleTracks, state.metadataIgnoredTrackKeys) {
-        visibleTracks.filter {
+    val incompleteTrackCount = remember(visibleTracks, state.metadataIgnoredTrackKeys) {
+        visibleTracks.count {
             it.metadataHealth() == MetadataHealth.NEEDS_REVIEW && trackKey(it) !in state.metadataIgnoredTrackKeys
         }
     }
     val pagerStartPage = PAGER_START_PAGE + pagerPageDelta(NOW_PLAYING_VIEW, navigation.root.view)
     val pagerState = rememberPagerState(initialPage = pagerStartPage) { Int.MAX_VALUE }
     val navigationScope = rememberCoroutineScope()
+    val layers = remember { OpenLayers() }
     val currentView = pagerState.currentPage % PAGE_TITLES.size
     var pagerTarget by remember { mutableStateOf<Int?>(null) }
     val reduceMotion = rememberRelayReduceMotion() || RelayPresentation.reducedMotion
@@ -197,9 +195,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     }
     fun playTracks(tracks: List<Track>, startIndex: Int) {
         if (tracks.isEmpty()) return
-        val index = startIndex.coerceIn(0, tracks.lastIndex)
         val play = actions.onPlayTracks
-        if (play != null) play(tracks, index) else tracks.getOrNull(index)?.let(actions.onTrackSelected)
+        if (play != null) play(tracks, startIndex) else actions.onTrackSelected(tracks[maxOf(startIndex, 0)])
     }
     // Upright there are no covers to browse, and the next turn starts from the setting again.
     LaunchedEffect(landscape) {
@@ -230,7 +227,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     }
     SideEffect {
         actions.onBackActionChanged(
-            when {
+            layers.closeNewest ?: when {
                 sectionMenuOpen -> ({ sectionMenuOpen = false })
                 navigation.canGoBack -> ::goBack
                 else -> null
@@ -261,7 +258,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
         backgroundParallax = ambientParallax,
         backgroundStrength = { flow.blend(::tintOf) },
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalOpenLayers provides layers) { BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         if (destination.wallpaperEditorOpen) {
             WallpaperEditorScreen(
                 initial = state.settings.wallpaperPreset,
@@ -372,6 +369,26 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 PlayingScreen(playerFor(page))
             }
         }
+        // Every list of songs has the same rows; a page only says which songs and what a tap does.
+        fun songListOn(page: RelayDestination): SongList = { tracks, onSelected, emptyMessage, modifier ->
+            TrackList(
+                tracks = tracks,
+                playbackState = state.playback,
+                favoriteTrackKeys = state.favoriteTrackKeys,
+                trackFlags = state.trackFlags,
+                onTrackSelected = onSelected,
+                onFavoriteToggle = actions.onFavoriteToggle,
+                onTrackFlagsChange = actions.onTrackFlagsChange,
+                onMetadataReview = { navigateTo(page.copy(reviewTrack = it)) },
+                playlists = state.playlists,
+                onAddToPlaylist = actions.onAddToPlaylist,
+                onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
+                onPlayNext = actions.onPlayNext,
+                onEnqueue = actions.onEnqueue,
+                emptyMessage = emptyMessage,
+                modifier = modifier,
+            )
+        }
         val section: @Composable (RelayDestination) -> Unit = { page ->
             when (page.view) {
                 0 -> when (state.library) {
@@ -389,187 +406,113 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 LibraryUiState.Ready -> if (state.tracks.isEmpty()) {
                     EmptyLibrary()
                 } else {
-                    if (page.reviewTrack == null) {
-                        val openAlbum = page.albumKey?.let { key -> allAlbums.firstOrNull { it.key == key } }
-                        val openArtist = page.artistKey?.let { key -> allArtists.firstOrNull { it.key == key } }
-                        when {
-                            openAlbum != null -> AlbumDetail(
-                                album = openAlbum,
-                                playbackState = state.playback,
-                                favoriteTrackKeys = state.favoriteTrackKeys,
-                                trackFlags = state.trackFlags,
-                                playlists = state.playlists,
-                                onPlay = { playTracks(openAlbum.tracks, 0) },
-                                onOpenTrack = { index ->
-                                    playTracks(openAlbum.tracks, index)
-                                    navigateTo(page.copy(playerFrom = PlayerEntry.SONG))
-                                },
-                                onFavoriteToggle = actions.onFavoriteToggle,
-                                onTrackFlagsChange = actions.onTrackFlagsChange,
-                                onMetadataReview = { navigateTo(page.copy(view = LIBRARY_VIEW, reviewTrack = it)) },
-                                onAddToPlaylist = actions.onAddToPlaylist,
-                                onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
-                                onPlayNext = actions.onPlayNext,
-                                onEnqueue = actions.onEnqueue,
-                            )
-                            openArtist != null -> ArtistDetail(
-                                artist = openArtist,
-                                picture = state.artistPictures[openArtist.pictureKey()].takeIf { state.settings.appearance.artistPicture },
-                                onFindPicture = actions.onFindArtistPicture.takeIf { state.settings.appearance.artistPicture },
-                                onOpenPicturePage = actions.onOpenExternalUrl,
-                                playbackState = state.playback,
-                                favoriteTrackKeys = state.favoriteTrackKeys,
-                                trackFlags = state.trackFlags,
-                                playlists = state.playlists,
-                                onPlayIndex = { index -> playTracks(openArtist.tracks, index) },
-                                onOpenAlbum = { album ->
-                                    navigateTo(page.copy(view = LIBRARY_VIEW, artistKey = null, albumKey = album.key))
-                                },
-                                onFavoriteToggle = actions.onFavoriteToggle,
-                                onTrackFlagsChange = actions.onTrackFlagsChange,
-                                onMetadataReview = { navigateTo(page.copy(view = LIBRARY_VIEW, reviewTrack = it)) },
-                                onAddToPlaylist = actions.onAddToPlaylist,
-                                onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
-                                onPlayNext = actions.onPlayNext,
-                                onEnqueue = actions.onEnqueue,
-                            )
-                            else -> Column(modifier = Modifier.fillMaxSize()) {
-                                if (tracksNeedingMetadata.isNotEmpty()) {
-                                    MetadataBanner(onReview = {
-                                        navigateTo(page.copy(view = LIBRARY_VIEW, reviewTrack = tracksNeedingMetadata.first()))
-                                    })
-                                    Rule()
+                    val openAlbum = page.albumKey?.let { key -> allAlbums.firstOrNull { it.key == key } }
+                    val openArtist = page.artistKey?.let { key -> allArtists.firstOrNull { it.key == key } }
+                    when {
+                        openAlbum != null -> AlbumDetail(
+                            album = openAlbum,
+                            onPlay = { playTracks(openAlbum.tracks, PLAY_ALL) },
+                            onOpenTrack = { index ->
+                                playTracks(openAlbum.tracks, index)
+                                navigateTo(page.copy(playerFrom = PlayerEntry.SONG))
+                            },
+                            songList = songListOn(page),
+                        )
+                        openArtist != null -> ArtistDetail(
+                            artist = openArtist,
+                            picture = state.artistPictures[openArtist.pictureKey()].takeIf { state.settings.appearance.artistPicture },
+                            onFindPicture = actions.onFindArtistPicture.takeIf { state.settings.appearance.artistPicture },
+                            onOpenPicturePage = actions.onOpenExternalUrl,
+                            onPlayIndex = { index -> playTracks(openArtist.tracks, index) },
+                            onOpenAlbum = { album ->
+                                navigateTo(page.copy(view = LIBRARY_VIEW, artistKey = null, albumKey = album.key))
+                            },
+                            songList = songListOn(page),
+                        )
+                        else -> Column(modifier = Modifier.fillMaxSize()) {
+                            val browseModes: @Composable (Modifier) -> Unit = { modifier ->
+                                RelayTabs(
+                                    labels = LibraryBrowseMode.entries.map { it.label.lowercase() },
+                                    selected = libraryBrowse.ordinal,
+                                    onSelect = { libraryBrowse = LibraryBrowseMode.entries[it] },
+                                    modifier = modifier,
+                                )
+                            }
+                            val toolbar: @Composable (Modifier) -> Unit = { modifier ->
+                                LibraryToolbar(
+                                    query = libraryQuery,
+                                    sort = librarySort,
+                                    density = state.settings.appearance.libraryView,
+                                    onQueryChange = { libraryQuery = it },
+                                    onSortChange = { librarySort = it },
+                                    onDensityChange = { actions.onAppearanceChange(state.settings.appearance.copy(libraryView = it)) },
+                                    showSort = libraryBrowse == LibraryBrowseMode.TRACKS,
+                                    showDensity = libraryBrowse == LibraryBrowseMode.ALBUMS,
+                                    modifier = modifier,
+                                )
+                            }
+                            if (landscape) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    browseModes(Modifier.weight(1f))
+                                    toolbar(Modifier.weight(1f))
                                 }
-                                val browseModes: @Composable (Modifier) -> Unit = { modifier ->
-                                    LibraryBrowseModes(
-                                        selected = libraryBrowse,
-                                        onSelect = { libraryBrowse = it },
-                                        modifier = modifier,
-                                    )
-                                }
-                                val toolbar: @Composable (Modifier) -> Unit = { modifier ->
-                                    LibraryToolbar(
-                                        query = libraryQuery,
-                                        sort = librarySort,
-                                        density = state.settings.appearance.libraryView,
-                                        onQueryChange = { libraryQuery = it },
-                                        onSortChange = { librarySort = it },
-                                        onDensityChange = { actions.onAppearanceChange(state.settings.appearance.copy(libraryView = it)) },
-                                        showSort = libraryBrowse == LibraryBrowseMode.TRACKS || libraryBrowse == LibraryBrowseMode.LIKED,
-                                        showDensity = libraryBrowse == LibraryBrowseMode.ALBUMS,
-                                        modifier = modifier,
-                                    )
-                                }
-                                if (landscape) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        browseModes(Modifier.weight(1f))
-                                        toolbar(Modifier.weight(1f))
-                                    }
-                                } else {
-                                    browseModes(Modifier)
-                                    Rule()
-                                    toolbar(Modifier)
-                                }
+                            } else {
+                                browseModes(Modifier)
                                 Rule()
-                                when (libraryBrowse) {
-                                    LibraryBrowseMode.TRACKS -> TrackList(
-                                        tracks = listedTracks,
-                                        playbackState = state.playback,
-                                        favoriteTrackKeys = state.favoriteTrackKeys,
-                                        trackFlags = state.trackFlags,
-                                        onTrackSelected = actions.onTrackSelected,
-                                        onFavoriteToggle = actions.onFavoriteToggle,
-                                        onTrackFlagsChange = actions.onTrackFlagsChange,
-                                        onMetadataReview = { navigateTo(page.copy(view = LIBRARY_VIEW, reviewTrack = it)) },
-                                        playlists = state.playlists,
-                                        onAddToPlaylist = actions.onAddToPlaylist,
-                                        onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
-                                        onPlayNext = actions.onPlayNext,
-                                        onEnqueue = actions.onEnqueue,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    LibraryBrowseMode.ALBUMS -> AlbumBrowser(
-                                        albums = listedAlbums,
-                                        emptyMessage = if (libraryQuery.isBlank()) {
-                                            "No albums found."
-                                        } else {
-                                            "No albums match this search."
-                                        },
-                                        onOpen = { album ->
-                                            navigateTo(page.copy(view = LIBRARY_VIEW, albumKey = album.key, artistKey = null))
-                                        },
-                                        density = state.settings.appearance.libraryView,
-                                        currentAlbumKey = playingAlbumKey,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    LibraryBrowseMode.ARTISTS -> ArtistSections(
-                                        artists = listedArtists,
-                                        currentTrackKey = state.playback.currentTrack?.let(::trackKey),
-                                        onOpenArtist = { artist ->
-                                            navigateTo(page.copy(view = LIBRARY_VIEW, artistKey = artist.key, albumKey = null))
-                                        },
-                                        onPlayTrack = { artist, index -> playTracks(artist.tracks, index) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    LibraryBrowseMode.LIKED -> TrackList(
-                                        tracks = likedTracks,
-                                        playbackState = state.playback,
-                                        favoriteTrackKeys = state.favoriteTrackKeys,
-                                        trackFlags = state.trackFlags,
-                                        onTrackSelected = actions.onTrackSelected,
-                                        onFavoriteToggle = actions.onFavoriteToggle,
-                                        onTrackFlagsChange = actions.onTrackFlagsChange,
-                                        onMetadataReview = { navigateTo(page.copy(view = LIBRARY_VIEW, reviewTrack = it)) },
-                                        playlists = state.playlists,
-                                        onAddToPlaylist = actions.onAddToPlaylist,
-                                        onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
-                                        onPlayNext = actions.onPlayNext,
-                                        onEnqueue = actions.onEnqueue,
-                                        emptyMessage = if (libraryQuery.isBlank()) {
-                                            "No liked tracks yet."
-                                        } else {
-                                            "No liked tracks match this search."
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                if (!landscape && libraryQuery.isBlank() && recentTracks.isNotEmpty()) {
-                                    RecentlyPlayedStrip(
-                                        tracks = recentTracks,
-                                        currentTrackKey = state.playback.currentTrack?.let(::trackKey),
-                                        onPlay = { index -> playTracks(recentTracks, index) },
-                                    )
-                                }
+                                toolbar(Modifier)
+                            }
+                            Rule()
+                            when (libraryBrowse) {
+                                LibraryBrowseMode.TRACKS -> songListOn(page)(
+                                    listedTracks,
+                                    actions.onTrackSelected,
+                                    "No tracks match this search.",
+                                    Modifier.weight(1f),
+                                )
+                                LibraryBrowseMode.ALBUMS -> AlbumBrowser(
+                                    albums = listedAlbums,
+                                    emptyMessage = if (libraryQuery.isBlank()) {
+                                        "No albums found."
+                                    } else {
+                                        "No albums match this search."
+                                    },
+                                    onOpen = { album ->
+                                        navigateTo(page.copy(view = LIBRARY_VIEW, albumKey = album.key, artistKey = null))
+                                    },
+                                    density = state.settings.appearance.libraryView,
+                                    currentAlbumKey = playingAlbumKey,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                LibraryBrowseMode.ARTISTS -> ArtistSections(
+                                    artists = listedArtists,
+                                    currentTrackKey = state.playback.currentTrack?.let(::trackKey),
+                                    onOpenArtist = { artist ->
+                                        navigateTo(page.copy(view = LIBRARY_VIEW, artistKey = artist.key, albumKey = null))
+                                    },
+                                    onPlayTrack = { artist, index -> playTracks(artist.tracks, index) },
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
                         }
-                    } else {
-                        val reviewTrack = page.reviewTrack
-                        MetadataReview(
-                            track = reviewTrack,
-                            candidates = state.metadataCandidates.takeIf { trackKey(reviewTrack) == state.metadataCandidateTrackKey }.orEmpty(),
-                            searchMessage = state.metadataSearchMessage.takeIf { trackKey(reviewTrack) == state.metadataCandidateTrackKey },
-                            onCancel = ::goBack,
-                            onSearch = actions.onSearchMetadata,
-                            onIgnore = {
-                                actions.onMetadataReviewIgnored(reviewTrack)
-                                goBack()
-                            },
-                            onSave = { override ->
-                                actions.onSaveMetadataOverride(reviewTrack, override)
-                                goBack()
-                            },
-                        )
                     }
                 }
                 }
                 NOW_PLAYING_VIEW -> playerPage(page)
                 PLAYLISTS_VIEW -> {
                     val openPlaylist = state.playlists.firstOrNull { it.id == page.selectedPlaylistId }
-                    if (openPlaylist == null) {
+                    if (page.likedOpen) {
+                        LikedPlaylistScreen(
+                            tracks = likedTracks,
+                            onPlayIndex = { index -> playTracks(likedTracks, index) },
+                            songList = songListOn(page),
+                        )
+                    } else if (openPlaylist == null) {
                         PlaylistScreen(
                             playlists = state.playlists,
+                            likedCount = likedTracks.size,
+                            onOpenLiked = { navigateTo(page.copy(view = PLAYLISTS_VIEW, likedOpen = true)) },
                             onCreatePlaylist = actions.onCreatePlaylist,
-                            onPlayPlaylist = { playlistId -> actions.onPlayPlaylist(playlistId, 0) },
+                            onPlayPlaylist = { playlistId -> actions.onPlayPlaylist(playlistId, PLAY_ALL) },
                             onDeletePlaylist = actions.onDeletePlaylist,
                         ) { playlistId ->
                             actions.onOpenPlaylist(playlistId)
@@ -747,7 +690,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     offlineDownloads = state.offlineDownloads,
                     downloadRepairProgress = state.downloadRepairProgress,
                     onRepairDownloads = actions.onRepairDownloads,
-                    incompleteTrackCount = tracksNeedingMetadata.size,
+                    incompleteTrackCount = incompleteTrackCount,
                     metadataFillProgress = state.metadataFillProgress,
                     onFillMetadata = actions.onFillMetadata,
                     onDeleteDownload = actions.onDeleteDownload,
@@ -817,6 +760,25 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     onClear = actions.onClearQueue,
                 )
                 page.playerFrom != null -> playerPage(page)
+                page.reviewTrack != null -> {
+                    val reviewTrack = page.reviewTrack
+                    val searched = trackKey(reviewTrack) == state.metadataCandidateTrackKey
+                    MetadataReview(
+                        track = reviewTrack,
+                        candidates = state.metadataCandidates.takeIf { searched }.orEmpty(),
+                        searchMessage = state.metadataSearchMessage.takeIf { searched },
+                        onCancel = ::goBack,
+                        onSearch = actions.onSearchMetadata,
+                        onIgnore = {
+                            actions.onMetadataReviewIgnored(reviewTrack)
+                            goBack()
+                        },
+                        onSave = { override ->
+                            actions.onSaveMetadataOverride(reviewTrack, override)
+                            goBack()
+                        },
+                    )
+                }
                 else -> section(page)
             }
         }
@@ -907,7 +869,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 onClose = { sectionMenuOpen = false },
             )
         }
-        }
+        } }
     }
 }
 
