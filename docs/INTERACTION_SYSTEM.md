@@ -16,12 +16,13 @@ From the outside in:
 | Layer | What it is | Examples | How it closes |
 | --- | --- | --- | --- |
 | **Section** | a pivot page | `library`, `playing`, `playlists`, `insights`, `sources`, `settings` | lateral only: swipe, the next-title sliver, the section menu |
-| **Tab** | a view of the current section | library `tracks / albums / artists / liked`, insights ranges | in place; the underline slides |
+| **Tab** | a view of the current section | library `tracks / albums / artists`, sources `sources / repositories`, insights ranges | in place; the underline slides |
 | **Page** | a pushed screen with its own back entry | album, artist, playlist, playing (from the small player), lyrics, queue, settings categories, source, repository, metadata review, editors | swipe right, the large name at the top, or system back pops one page |
-| **Sheet** | temporary content over the page | Now Playing `options`, value pickers, shuffle-profile editor | its X, a tap on the scrim, or system back |
+| **Submenu** | opens under the player and pushes it up | Now Playing `queue` and `options` | its button again, its arrow, pushing it down, or system back |
+| **Sheet** | temporary content over the page | value pickers, shuffle-profile editor | its X, a tap on the scrim, or system back |
 | **Dialog** | confirmation only — destructive or irreversible | delete / replace confirmations | cancel or confirm |
 
-**Back peels one layer.** A sheet closes before its page. At a section root there is no back
+**Back peels one layer.** A song's options, a submenu, the section menu or a sheet closes before its page. At a section root there is no back
 history: Android's back asks to exit. Settings categories are pages like any other since
 1.4.0, so back from one lands on the settings list.
 
@@ -39,8 +40,8 @@ That is what makes system back correct.
 `RelayNavigationState` holds the destination and a page back stack only. Three transitions:
 
 - `replace(next)` — lateral pivot move; clears the page stack.
-- `pushPage(next)` — page entry; the sheet that opened it is dropped from the back entry,
-  so backing out of the queue or editor lands on the plain Now Playing page.
+- `pushPage(next)` — page entry; the submenu that opened it is dropped from the back entry.
+  The queue editor is the exception: back from it returns to the open queue.
 - `update(next)` — a tab or sheet changes in place without a back entry.
 
 `RelayDestination.pageOpen` is the single test for "this is a page": the large name of the page
@@ -51,19 +52,32 @@ entry. `extensionsTab` and `playerSheet` are deliberately not in it.
 
 The hub is a single persistent layer outside the `HorizontalPager`, above all page content.
 
-- **Section hub** — giant lowercase title, orange chevron, and a 64 dp sliver of the next
-  section's title. The title opens the section menu; the sliver goes to the next section.
-  Only the title peeks, never the next section's content.
-- **Page heading** — the name of the page you came from (`MetroPageHeading`), about 170 dp high,
+- **Section names** (`SectionTitleBand`) — the giant lowercase title, orange chevron, and the
+  start of the next section's title. The names follow the finger, at their own speed, so
+  they and the page arrive together. A tap on the next name goes there.
+- **Section menu** (`MetroSectionMenu`) — a tap on the title opens it, and so does pulling the
+  title down; it follows the finger, blurs the page behind it and closes when pushed back up.
+- **Page heading** — the name of the page you came from (drawn by `PageFlowOverlay`), about 170 dp high,
   light, 62 % opaque, cut by the top and right edges, with a small orange arrow at its left.
   The top 130 dp minus the status bar goes back. It is sized in dp, so a large system font
   can't push it into the content, and it never wraps or scrolls. Sideways a normal heading
   takes its place, because the large one leaves no room.
 - The page's own name is the content's title, never a second header.
 
-## 4. Sheets and dialogs
+## 4. Submenus, sheets and dialogs
 
-There is one sheet shell (`RelaySheet`): the page dims (ink scrim), a full-width panel rises
+`WithSubmenu` (`Submenu.kt`) is the one submenu. It takes less than half of the height and
+pushes the player up by its own height, so the buttons stay on screen and keep working. What
+moves up goes under the section or page name, which is blurred over it (`frostedTop`).
+Android versions without blur get a darker shade instead. Pages don't turn and don't swipe
+back while a submenu is open.
+
+`Pull` is the one state for everything that opens by dragging: the section menu and the
+submenus. A release past 35 % of the way, or a quick flick, finishes the move; anything less
+falls back. A new touch takes over from a running animation.
+
+
+For the rest there is one sheet shell (`RelaySheet`): the page dims (ink scrim), a full-width panel rises
 from the bottom, the title is printed **once** in the header as an orange kicker and the
 close X sits at the right. Choice rows are ≥ 56 dp, selected values are in the accent colour
 with a check. System back, the X and a scrim tap close it.
@@ -74,13 +88,17 @@ dialogs remain only for confirmations.
 ## 5. Section chrome
 
 - **Library**: pivot tabs with one sliding underline; below them exactly one toolbar row —
-  search field, `CLEAR` when the query is non-empty, sort (track/liked views) and the
+  search field, `CLEAR` when the query is non-empty, sort (tracks) and the
   album layout button (3-up → 2-up → list). No separate density row and no result-count row.
   The current album keeps its 2 dp signal outline.
 - **Settings**: a plain list of names. Each one opens as a page. `appearance` has a page of its
   own (`AppearanceScreen.kt`), with a preview that stays in view while the choices scroll.
-- **Now Playing**: a layout of parts over one set of functions (§8). Lyrics and queue are
-  pages, options is the sheet.
+- **Song rows**: every list of songs uses `TrackList`, with a heart and an options button on each
+  row. The options open inside the row, in the tabs play, organize and metadata.
+- **Playlists**: liked songs come first and behave like a playlist, then the listener's own.
+- **Now Playing**: a layout of parts over one set of functions (§8). The Standard cover is as wide
+  as the screen; on short screens its height is cropped. Queue and options are submenus. Edit in the queue
+  opens the queue page, and lyrics are a page.
 - **All other pages** keep the shared `CollectionHeader` grammar: back hub, hero title,
   primary action at the top, then content.
 
@@ -89,7 +107,8 @@ dialogs remain only for confirmations.
 | Move | Motion |
 | --- | --- |
 | Pivot swipe | the pager follows the finger and snaps; layers inside Now Playing ease with the offset (see §7) |
-| Hub title, sibling section | slide ~6 % of the width + fade, 220 ms in / 180 ms out in the swipe direction |
+| Section names | follow the pager's offset, so they stop where the finger stops |
+| Section menu, submenus | follow the finger, then finish or fall back |
 | Tab underline | `animateDpAsState` — the 2 dp signal underline slides between equal-width tabs |
 | Page push and back | sideways by one screen width in 520 ms, or as far as the finger moves it (`PageFlow.kt`) |
 | Moving names and covers | the tapped name grows into the large heading and the tapped cover travels to its place on the next page; if the tapped one has scrolled away it fades |
@@ -142,7 +161,8 @@ without touching what a button does.
 Show every state of these when a change touches them:
 
 - Hub: section at rest, page with the large name, mid-swipe between two sections, sheet open.
-- Sheet: options sheet, a picker, the profile editor.
+- Section menu half pulled and open; queue and options submenus, also with an empty queue and on a short screen.
+- Sheet: a picker, the profile editor.
 - Upright and sideways, and each Now Playing layout.
 - Library: each tab, empty query / search query, each album layout.
 - Page: album, artist, playlist, lyrics, queue, a settings category, source detail, repository, review, editors.
@@ -156,7 +176,9 @@ render all of these into `composeApp/build/screenshots/` on every desktop test r
 | --- | --- |
 | destinations, back logic | `RelayNavigation.kt`, `RelayDestinationTest.kt` |
 | sideways pages, moving names and covers | `PageFlow.kt`, `PageFlowTest.kt`, `FlowScreensTest.kt` |
-| headings | `MetroChrome.kt` |
+| section names and menu | `MetroChrome.kt` |
+| submenus and dragging | `Submenu.kt`, `PullTest.kt`, `PlayerSheetScreensTest.kt` |
+| song rows and their options | `LibraryScreens.kt` (`TrackList`, `TrackOptions`) |
 | player functions, parts and layouts | `PlayerFunctions.kt`, `PlayerParts.kt`, `player/`, `PlayerScreens.kt` |
 | lyrics page | `LyricsPage.kt` |
 | background, accent, listener's choices | `ui/RelayBackdrop.kt`, `ui/Accent.kt`, `ui/RelayTheme.kt`, `settings/Appearance.kt`, `AppearanceScreen.kt` |

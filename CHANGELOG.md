@@ -4,6 +4,31 @@ All notable changes to Relay are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning follows [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+Tested with automated checks and rendered screens, and **not on a phone**.
+
+### Added
+
+- **Queue and options open under the player.** They push it up, the cover slides under the blurred title, and the buttons stay in reach. Push them down, press the button again or use back to close them. Edit opens the queue page.
+- **The section menu follows the finger.** Pull the title down to open it. A tap still works.
+- **Hearts** on every song, and a song's options open inside its own row.
+- **Liked songs** are the first playlist.
+- **Sources and repositories** each have a tab.
+
+### Changed
+
+- The cover on the Standard player is as wide as the screen, and the play button is bigger.
+- The section names move with the finger between pages.
+- The queue shows the order that will play. Turning shuffle off brings the original order back.
+- The library no longer shows the metadata notice and the recently played strip.
+
+### Fixed
+
+- With shuffle on, a newly started album or playlist plays shuffled.
+- Playlists show how many songs they hold before they are opened.
+- The metadata of any song can be edited, not only of songs that Relay flagged.
+
 ## [1.4.0] - 2026-12-23
 
 The new design. It was tested with automated checks and rendered screens, and **not on a phone**. The parts that need a real device to judge are the sound reaction of the live wallpaper, volume and vibration, turning the phone, picking a background picture, and the online lookups for covers and artist pictures.

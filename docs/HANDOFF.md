@@ -2,6 +2,25 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Queue under the player, hearts and playlists (2026-12-24, branch `design/branch-parts`)
+
+The owner's design round from the `test` branch, rebuilt on 1.4.0 after three rounds of mockups.
+**Not merged and not released:** both wait for the owner's word after trying it. `test` itself is unchanged.
+
+- **Owner's choices:** the queue pushes the player up as on `test`; Edit opens 1.4.0's queue page;
+  lyrics are 1.4.0's page; the cover is full width; the parallax between sections stays.
+- **Where:** `Submenu.kt` (`Pull`, `WithSubmenu`, `frostedTop`), `MetroChrome.kt` (names and menu),
+  `LibraryScreens.kt` (`TrackList`, `TrackOptions`), `PlaylistScreens.kt`, `ExtensionsScreens.kt`.
+- **Shuffle:** the queue itself is kept in playing order, and the started order is kept beside it.
+- **Watch out:** don't build the back action in `RelayAppContent` with an elvis into a `when` that
+  makes lambdas. The compiler then loses the place of everything below it, and every open page
+  starts anew. `aSongsOptionsStayOpenWhileTheSongPlaysOn` guards this.
+
+**Not checked on a device:** smoothness of the blur and the dragging, Android's own back gesture
+beside the sideways swipes, vibration, and whether a change of shuffle is free of a gap in the sound.
+
+**1.4.0 release:** published 2026-12-24 as a pre-release from `58373ef`, `Relay-1.4.0.apk`.
+
 ## The new design and the wallpaper fixes (2026-12-23, 1.4.0)
 
 Built from the owner's approved plan and mockups. The rules are in `docs/INTERACTION_SYSTEM.md`;
