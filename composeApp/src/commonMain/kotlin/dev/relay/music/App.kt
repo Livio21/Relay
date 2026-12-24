@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.relay.music.player.PlayerPart
 import dev.relay.music.model.MetadataHealth
 import dev.relay.music.model.Track
 import dev.relay.music.model.artistPictureKey
@@ -870,6 +871,16 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 else -> section(page)
             }
         }
+        // A layout without a cover has nowhere else to show the picture of the music.
+        val layoutHasCover = RelayPresentation.layout.let { if (landscape) it.landscape else it.portrait }.parts.any { it.part == PlayerPart.COVER }
+        if (state.playback.currentTrack != null && (state.settings.appearance.visualizerFills || !layoutHasCover)) {
+            PictureBehindPlayer(state.settings.appearance.visualizer) {
+                flow.blend { index ->
+                    if (index == 0) pagerState.blend { if (it % PAGE_TITLES.size == NOW_PLAYING_VIEW) 1f else 0f }
+                    else if (flow.shown.getOrNull(index)?.showsPlayer == true) 1f else 0f
+                }
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -942,7 +953,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 shown = { flow.blend { index -> if (index == 0) rootBar() else if (flow.shown.getOrNull(index)?.hasSmallPlayer == true) 1f else 0f } },
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) { SmallPlayer(playerFor(destination), onOpen = { openPlayer() }) }
-            PageFlowOverlay(flow, croppedTitles = !landscape)
+            PageFlowOverlay(flow, croppedTitles = !landscape, topInset = topInset)
         }
         if (sectionMenu.shown) MetroSectionMenu(
             pull = sectionMenu,

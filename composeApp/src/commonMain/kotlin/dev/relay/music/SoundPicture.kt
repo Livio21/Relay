@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -110,6 +111,21 @@ internal fun rememberPictureFade(shown: Boolean): () -> Float {
     val fade = remember { Animatable(0f) }
     LaunchedEffect(shown) { fade.animateTo(if (shown) 1f else 0f, tween(PICTURE_FADE_MS)) }
     return { fade.value }
+}
+
+/** The picture of the music is held back this much where the words and buttons lie on it. */
+private const val BEHIND_TEXT = 0.5f
+
+/**
+ * The picture over the app's whole background, also behind the phone's own bars. It comes and goes
+ * with the player, which is [shown] from 0 to 1, and costs nothing on the other pages.
+ */
+@Composable
+internal fun PictureBehindPlayer(choice: VisualizerChoice, shown: () -> Float) {
+    val newest by rememberUpdatedState(shown)
+    val inView by remember { derivedStateOf { newest() > 0f } }
+    val fade = rememberPictureFade(choice != VisualizerChoice.OFF)
+    if (inView) SoundPicture(choice, Modifier.fillMaxSize().graphicsLayer { alpha = newest() * fade() * BEHIND_TEXT })
 }
 
 /** The chosen picture of the music, filling its place. */

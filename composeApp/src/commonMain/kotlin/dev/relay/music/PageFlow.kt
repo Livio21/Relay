@@ -61,6 +61,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.util.lerp
@@ -93,6 +94,7 @@ private val CROPPED_TITLE = 170.dp
 private val CROPPED_LEFT = 40.dp
 /** Baseline of the cropped title, measured from the top edge of the screen. */
 private val CROPPED_BASELINE = 103.dp
+private val BAR_FADE = 6.dp
 private const val CROPPED_OPACITY = 0.62f
 private const val LONGEST_TITLE = 60
 private const val WEIGHT_STEPS = 12f
@@ -474,7 +476,7 @@ internal fun PageStrip(
 
 /** The moving cover and the names, drawn above the pages. */
 @Composable
-internal fun PageFlowOverlay(flow: PageFlow, croppedTitles: Boolean) {
+internal fun PageFlowOverlay(flow: PageFlow, croppedTitles: Boolean, topInset: Dp = 0.dp) {
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val density = LocalDensity.current
     val cropped = RelayType.HeroTitle.copy(
@@ -487,27 +489,28 @@ internal fun PageFlowOverlay(flow: PageFlow, croppedTitles: Boolean) {
     Canvas(Modifier.fillMaxSize()) {
         val left = floor(flow.position).toInt()
         val part = flow.position - left
+        val edge = topInset.toPx()
         flow.cover?.let { drawTravelling(it, part) }
         fun croppedLook(text: String, shift: Float, opacity: Float) =
             NameLook(text, cropped, CROPPED_LEFT.toPx() + shift, CROPPED_BASELINE.toPx(), size.width, 0f, opacity)
-        flow.title?.let { drawName(measurer, it.from.look(it.fromPlace), it.to.look(it.toPlace), part) }
+        flow.title?.let { drawName(measurer, it.from.look(it.fromPlace), it.to.look(it.toPlace), part, edge) }
         if (!croppedTitles) {
             if (part > 0f) flow.croppedTitle(left)?.second?.let { spot ->
                 val rest = flow.placeOf(left, spot) ?: return@let
-                drawName(measurer, spot.look(rest), spot.look(rest.translate(-size.width, 0f)).copy(opacity = 0f), part)
+                drawName(measurer, spot.look(rest), spot.look(rest.translate(-size.width, 0f)).copy(opacity = 0f), part, edge)
             }
             return@Canvas
         }
         // The page you came from: whole at the top edge, or leaving as another page opens over it.
         flow.croppedTitle(left - 1)?.let { (text, _) ->
             val look = croppedLook(text, -part * size.width * 2, CROPPED_OPACITY * max(0f, 1f - part * 1.8f))
-            drawName(measurer, look, look, 0f)
+            drawName(measurer, look, look, 0f, edge)
         }
         // The page being left: its own title grows into the cropped one.
         if (part > 0f) flow.croppedTitle(left)?.let { (text, spot) ->
             val end = croppedLook(text, 0f, CROPPED_OPACITY)
             val start = spot?.let { flow.placeOf(left, it) }?.let(spot::look) ?: croppedLook(text, size.width * 0.4f, 0f)
-            drawName(measurer, start, end, part)
+            drawName(measurer, start, end, part, edge)
         }
     }
 }
@@ -538,9 +541,10 @@ private fun TitleSpot.look(place: Rect) = NameLook(
 /**
  * Draws a name [part] of the way between two resting places. At either end it is the resting text
  * itself, to the pixel, and in between its size, width, colour and weight all change with the way,
- * so there is nothing left to switch when the real text takes over.
+ * so there is nothing left to switch when the real text takes over. Above [edge] lies the phone's own
+ * bar with its clock, where the name fades out.
  */
-private fun DrawScope.drawName(measurer: TextMeasurer, from: NameLook, to: NameLook, part: Float) {
+private fun DrawScope.drawName(measurer: TextMeasurer, from: NameLook, to: NameLook, part: Float, edge: Float) {
     val opacity = lerp(from.opacity, to.opacity, part).coerceIn(0f, 1f)
     if (opacity <= 0f || (from.text.isEmpty() && to.text.isEmpty())) return
     fun measure(look: NameLook) = measurer.measure(look.text, look.style, softWrap = false, maxLines = 1, constraints = Constraints())
@@ -562,7 +566,8 @@ private fun DrawScope.drawName(measurer: TextMeasurer, from: NameLook, to: NameL
     }) { drawText(laidOut, color = color.copy(alpha = color.alpha * share), blendMode = blend) }
     // A text that has scrolled is cut at its box; one at its start keeps the room its first letter leans into.
     clipRect(left = if (scrolled > 0f) x else x - height, top = 0f, right = right.coerceAtLeast(x), bottom = size.height) {
-        if (whole != null && fade == 0f) {
+        val underBar = edge > 0f && baseline - height < edge
+        if (whole != null && fade == 0f && !underBar) {
             one(whole, to.style.fontSize.toPx(), opacity, BlendMode.SrcOver)
             return@clipRect
         }
@@ -575,6 +580,12 @@ private fun DrawScope.drawName(measurer: TextMeasurer, from: NameLook, to: NameL
             }
             if (fade > 0f) drawRect(
                 Brush.horizontalGradient(MARQUEE_FADE to Color.Black, 1f to Color.Black.copy(alpha = 1f - fade), startX = x, endX = right),
+                topLeft = box.topLeft,
+                size = box.size,
+                blendMode = BlendMode.DstIn,
+            )
+            if (underBar) drawRect(
+                Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = edge - BAR_FADE.toPx(), endY = edge + BAR_FADE.toPx()),
                 topLeft = box.topLeft,
                 size = box.size,
                 blendMode = BlendMode.DstIn,

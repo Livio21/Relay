@@ -177,9 +177,6 @@ internal fun PlayerError(player: PlayerFunctions) {
     }
 }
 
-/** The picture of the music is held back this much where the words and buttons lie on it. */
-private const val BEHIND_TEXT = 0.5f
-
 /**
  * The playing screen: the layout the listener or the theme picked, for the way the screen is held.
  * The queue and the options open under it and push it up, behind the title in the top [titleHeight].
@@ -221,11 +218,6 @@ internal fun PlayingScreen(
         // A wheel beside the cover has its buttons in the middle of the screen, and they stay in view.
         pushLimit = { if (landscape && side.parts.any { part -> part.part == PlayerPart.WHEEL }) it / 2 - titleHeight / 2 - 52.dp else it },
     ) {
-        // A layout without a cover has nowhere else to show the picture of the music.
-        if (player.held.visualizerFills || side.parts.none { it.part == PlayerPart.COVER }) {
-            val fade = rememberPictureFade(player.held.visualizer != VisualizerChoice.OFF)
-            SoundPicture(player.held.visualizer, Modifier.fillMaxSize().graphicsLayer { alpha = fade() * BEHIND_TEXT })
-        }
         Box(Modifier.padding(top = titleHeight)) {
             PlayerLayoutScreen(player, side)
             SleepTag(player, Modifier.align(Alignment.TopEnd))
