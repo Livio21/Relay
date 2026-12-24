@@ -162,7 +162,7 @@ internal fun PressPoint.icon(player: PlayerFunctions): ImageVector = when (this)
     PressPoint.NEXT -> RelayIcons.Next
     PressPoint.SHUFFLE -> RelayIcons.Shuffle
     PressPoint.REPEAT -> RelayIcons.Repeat
-    PressPoint.FAVOURITE -> RelayIcons.Heart
+    PressPoint.FAVOURITE -> if (player.favourite) RelayIcons.HeartFilled else RelayIcons.Heart
     PressPoint.LYRICS -> RelayIcons.Lyrics
     PressPoint.COVERS -> RelayIcons.Grid
     PressPoint.QUEUE -> RelayIcons.Queue

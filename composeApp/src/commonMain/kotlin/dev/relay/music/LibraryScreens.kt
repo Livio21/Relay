@@ -213,7 +213,7 @@ internal fun TrackOptions(
 @Composable
 private fun TrackButtons(title: String, favorite: Boolean, optionsOpen: Boolean, onFavoriteToggle: () -> Unit, onOptions: () -> Unit) {
     RelayIconButton(
-        icon = RelayIcons.Heart,
+        icon = if (favorite) RelayIcons.HeartFilled else RelayIcons.Heart,
         description = if (favorite) "Remove $title from liked" else "Add $title to liked",
         onClick = onFavoriteToggle,
         tint = if (favorite) RelayColors.Signal else RelayColors.Muted,

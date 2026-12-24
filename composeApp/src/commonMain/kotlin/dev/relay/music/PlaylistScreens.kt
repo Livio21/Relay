@@ -199,7 +199,7 @@ internal fun PlaylistScreen(
                 title = LIKED_TITLE,
                 meta = trackCountLabel(likedCount),
                 description = "Open liked tracks",
-                leading = { RelayIcon(RelayIcons.Heart, null, tint = RelayColors.Signal, size = 20.dp) },
+                leading = { RelayIcon(RelayIcons.HeartFilled, null, tint = RelayColors.Signal, size = 20.dp) },
                 onClick = onOpenLiked,
             )
             Rule()

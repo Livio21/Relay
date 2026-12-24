@@ -23,4 +23,10 @@ class SongListScreensTest : AppScreens() {
         upright("playlists-liked", liked, RelayDestination(PLAYLISTS_VIEW, likedOpen = true))
         sideways("playlists-liked-sideways", liked, RelayDestination(PLAYLISTS_VIEW, likedOpen = true))
     }
+
+    @Test
+    fun sources() {
+        upright("sources", liked, RelayDestination(EXTENSIONS_VIEW))
+        upright("sources-repositories", liked, RelayDestination(EXTENSIONS_VIEW)) { tap(500f, 180f) }
+    }
 }
