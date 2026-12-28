@@ -196,6 +196,8 @@ internal fun SettingsScreen(
                     SettingsSubmenu.AUDIO -> onAudioSettingsChange != null
                     SettingsSubmenu.SYNC -> onSyncExport != null && onSyncImport != null
                     SettingsSubmenu.WALLPAPER -> onOpenAlbumWallpaperPicker != null
+                    // Opens from appearance.
+                    SettingsSubmenu.COVER -> false
                     else -> true
                 }
                 if (offered) SettingsMenuItem(item.title) { onOpenSubmenu(item) }
@@ -251,7 +253,7 @@ internal fun SettingsScreen(
                 WallpaperSettings(settings, wallpaperMoment, wallpaperProblem, onWallpaperSettingsChange, onOpenAlbumWallpaperPicker, onEditComposition)
             }
             // Has a screen of its own, with a preview that stays in view.
-            SettingsSubmenu.APPEARANCE -> Unit
+            SettingsSubmenu.APPEARANCE, SettingsSubmenu.COVER -> Unit
             SettingsSubmenu.ADVANCED -> {
                 onExportDiagnostics?.let { export ->
                     TransportAction(
@@ -277,6 +279,7 @@ internal enum class SettingsSubmenu(val title: String) {
     BACKUP("backup and restore"),
     SYNC("device sync"),
     APPEARANCE("appearance"),
+    COVER("cover"),
     THEME_PACKS("theme packs"),
     WALLPAPER("wallpaper"),
     ADVANCED("advanced"),

@@ -9,7 +9,16 @@ versioning follows [SemVer](https://semver.org/).
 ### Added
 
 - **The cover tilts** under a finger or the mouse, and with the phone. The side you press sinks.
-- **Cover materials:** CD case (the default), paper sleeve, foil, brushed metal and worn sleeve, each with its own shine. Material, shine, tilt and phone movement are under Settings → appearance, and "None" and "Off" bring back the plain cover. Android versions before 13 show one soft band of light in place of the material.
+- **Cover materials:** CD case (the default), paper sleeve, foil, brushed metal and worn sleeve, each with its own shine. Android versions before 13 show one soft band of light in place of the material.
+- **Cover page** under Settings → appearance, with a live cover to try things on: material, shine, and tilt and speed for touch and for phone movement, each with its own on and off.
+- **A material for one album.** Hold the cover on now playing and pick "material for this album". The cover page lists those albums.
+- **Song details inside downloads.** Title, artist, album and cover are written into the song file when a download finishes.
+- **Fix song details** finds downloads with missing details, shows what it found and writes it into the files after you confirm.
+- **Backups in a chosen folder.** When the Relay folder you pick holds a backup, Relay asks whether to restore it.
+
+### Changed
+
+- The material and the visualiser stay on the cover while it moves between screens.
 
 ## [1.5.0] - 2026-12-24
 

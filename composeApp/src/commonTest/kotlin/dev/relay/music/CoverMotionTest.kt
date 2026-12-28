@@ -2,6 +2,7 @@ package dev.relay.music
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import dev.relay.music.settings.CoverTurn
 import dev.relay.music.ui.PhoneLevel
 import kotlin.math.cos
 import kotlin.math.sin
@@ -23,7 +24,7 @@ class CoverMotionTest {
         assertFalse(motion.step(1f / 60f))
         motion.press(Offset(100f, 0f), Size(100f, 100f))
         assertTrue(motion.rest() in 10..50)
-        assertEquals(listOf(1f, -1f, 1f, -1f), listOf(motion.x, motion.y, motion.lightX, motion.lightY))
+        assertEquals(listOf(9f, -9f, 1f, -1f), listOf(motion.x, motion.y, motion.lightX, motion.lightY))
         // A finger on the cover wins over the phone.
         motion.lean(-1f, 0f)
         assertFalse(motion.step(1f / 60f))
@@ -33,6 +34,23 @@ class CoverMotionTest {
         // A hand that shakes a little changes nothing.
         motion.lean(0.01f, -0.01f)
         assertFalse(motion.step(1f / 60f))
+    }
+
+    @Test
+    fun touchAndPhoneEachHaveTheirOwnTiltAndSpeed() {
+        val motion = CoverMotion().apply {
+            touch = CoverTurn(degrees = 20, speed = 100)
+            phone = CoverTurn(degrees = 4, speed = 0)
+        }
+        motion.press(Offset(100f, 50f), Size(100f, 100f))
+        val quick = motion.rest()
+        assertEquals(20f, motion.x)
+        motion.release()
+        motion.rest()
+        motion.lean(1f, 0f)
+        val slow = motion.rest()
+        assertEquals(4f, motion.x)
+        assertTrue(slow > quick * 4, "$slow $quick")
     }
 
     /** The phone lying flat, with its right side [right] and its top edge [top] radians lower. */

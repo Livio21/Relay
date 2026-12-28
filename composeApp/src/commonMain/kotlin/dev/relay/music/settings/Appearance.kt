@@ -40,10 +40,9 @@ enum class CoverMaterial(val number: Int, val label: String) {
     WORN(5, "Worn sleeve"),
 }
 
-enum class CoverShine(val amount: Float, val label: String) { SOFT(0.6f, "Soft"), NORMAL(1f, "Normal"), STRONG(1.4f, "Strong") }
-
-/** How far the cover turns when a corner is pressed, in degrees. */
-enum class CoverTilt(val degrees: Float, val label: String) { OFF(0f, "Off"), SMALL(5f, "Small"), NORMAL(9f, "Normal"), LARGE(14f, "Large") }
+/** How the cover follows a finger or the phone: [degrees] at most, and quicker with a higher [speed]. */
+@Serializable
+data class CoverTurn(val on: Boolean = true, val degrees: Int = 9, val speed: Int = 50)
 
 enum class LyricsSize(val sp: Int) { SMALL(26), MEDIUM(32), LARGE(40) }
 
@@ -70,17 +69,30 @@ data class Appearance(
     /** A quiet line of bars behind the page title. */
     val titleVisualizer: Boolean = false,
     val coverMaterial: CoverMaterial = CoverMaterial.CD_CASE,
-    val coverShine: CoverShine = CoverShine.NORMAL,
-    val coverTilt: CoverTilt = CoverTilt.NORMAL,
+    /** Albums with a material of their own: the album's key and the material's number. */
+    val albumMaterials: Map<String, Int> = emptyMap(),
+    val coverShinePercent: Int = 100,
+    /** Under a finger or the mouse. */
+    val coverTouch: CoverTurn = CoverTurn(),
     /** Only counts where there is a phone to move. */
-    val coverFollowsPhone: Boolean = true,
-)
+    val coverPhone: CoverTurn = CoverTurn(),
+) {
+    /** The material this album has instead of the one for every album. */
+    fun materialOf(albumKey: String?): CoverMaterial? = albumMaterials[albumKey]?.let { number -> CoverMaterial.entries.firstOrNull { it.number == number } }
+
+    /** Null gives the album the same material as the others. */
+    fun withMaterial(albumKey: String, material: CoverMaterial?): Appearance =
+        copy(albumMaterials = if (material == null) albumMaterials - albumKey else albumMaterials + (albumKey to material.number))
+}
 
 val TEXT_SIZE_PERCENT = 85..125
+val COVER_SHINE_PERCENT = 0..150
+val COVER_DEGREES = 1..20
+val COVER_SPEED = 0..100
 
 /** Where the listener's own background picture lives in the store that keeps theme pictures. */
 const val OWN_PICTURE_PACK = "relay.own-picture"
-const val MAX_APPEARANCE_JSON_CHARS = 4 * 1024
+const val MAX_APPEARANCE_JSON_CHARS = 256 * 1024
 
 fun encodeAppearance(appearance: Appearance): String = appearanceJson.encodeToString(appearance.checked())
 
@@ -91,7 +103,19 @@ fun decodeAppearance(raw: String): Appearance? = raw.takeIf { it.length <= MAX_A
 private fun Appearance.checked() = copy(
     picture = picture?.takeIf(PICTURE_NAME::matches),
     textSizePercent = textSizePercent?.coerceIn(TEXT_SIZE_PERCENT),
+    // The newest ones stay, and together they fit in what may be read back.
+    albumMaterials = albumMaterials.entries
+        .filter { (album, material) -> album.length <= MAX_ALBUM_KEY_CHARS && CoverMaterial.entries.any { it.number == material } }
+        .takeLast(MAX_ALBUM_MATERIALS).associate { it.key to it.value },
+    coverShinePercent = coverShinePercent.coerceIn(COVER_SHINE_PERCENT),
+    coverTouch = coverTouch.checked(),
+    coverPhone = coverPhone.checked(),
 )
+
+private fun CoverTurn.checked() = copy(degrees = degrees.coerceIn(COVER_DEGREES), speed = speed.coerceIn(COVER_SPEED))
+
+private const val MAX_ALBUM_MATERIALS = 200
+private const val MAX_ALBUM_KEY_CHARS = 200
 
 private val PICTURE_NAME = Regex("[0-9a-f]{24}\\.(jpg|png|webp)")
 

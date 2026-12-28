@@ -20,6 +20,7 @@ import dev.relay.music.model.Track
 import dev.relay.music.playback.RepeatMode
 import dev.relay.music.playback.ShuffleProfile
 import dev.relay.music.player.PressPoint
+import dev.relay.music.settings.CoverMaterial
 import dev.relay.music.settings.VisualizerChoice
 import dev.relay.music.ui.RelayType
 
@@ -38,6 +39,10 @@ internal class HeldOptions(
     val visualizer: VisualizerChoice = VisualizerChoice.OFF,
     val onVisualizerFills: (Boolean) -> Unit = {},
     val visualizerFills: Boolean = false,
+    /** What this album has instead of the material for every album. */
+    val albumMaterial: CoverMaterial? = null,
+    /** Null where the song has no album. */
+    val onAlbumMaterial: ((CoverMaterial?) -> Unit)? = null,
     val speed: Float = 1f,
     val onSpeed: ((Float) -> Unit)? = null,
     val equalizer: String = "off",
@@ -52,6 +57,8 @@ internal class HeldOptions(
 private fun SheetRows(rows: @Composable ColumnScope.() -> Unit) =
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp), content = rows)
 
+internal fun materialName(own: CoverMaterial?): String = own?.label ?: "Same as the others"
+
 /** One of several choices, with the one in use marked. */
 @Composable
 private fun ChoiceRow(label: String, description: String, chosen: Boolean, onChoose: () -> Unit) =
@@ -64,6 +71,15 @@ internal fun HeldSheet(player: PlayerFunctions, sheet: PlayerSheet) {
     when (sheet) {
         PlayerSheet.QUEUE, PlayerSheet.OPTIONS -> Unit
         PlayerSheet.COVER -> CoverRows(player)
+        PlayerSheet.COVER_MATERIAL -> SheetRows {
+            (listOf(null) + CoverMaterial.entries).forEach { material ->
+                val name = materialName(material).lowercase()
+                ChoiceRow(name, "Material for ${player.album}: $name", material == held.albumMaterial) {
+                    held.onAlbumMaterial?.invoke(material)
+                    close()
+                }
+            }
+        }
         PlayerSheet.SHUFFLE -> SheetRows {
             val on = player.playback.shuffleEnabled
             player.options.onShuffleEnabledChange?.let {
@@ -132,6 +148,12 @@ private fun CoverRows(player: PlayerFunctions) = SheetRows {
             value = if (held.visualizerFills) "on" else "off",
         )
     }
+    if (held.onAlbumMaterial != null) OptionRow(
+        "material for this album",
+        "Choose the material for ${player.album}",
+        { player.onSheet(PlayerSheet.COVER_MATERIAL) },
+        value = materialName(held.albumMaterial).lowercase(),
+    )
     held.onSpeed?.let { change ->
         OptionRow("speed", "Change the playback speed", { change(nextSpeed(held.speed)) }, value = "${held.speed}×")
     }

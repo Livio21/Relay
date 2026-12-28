@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -34,7 +35,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import dev.relay.music.settings.CoverMaterial
-import dev.relay.music.settings.CoverTilt
+import dev.relay.music.settings.CoverTurn
 import dev.relay.music.ui.COVER_MATERIAL_SHADER
 import dev.relay.music.ui.LocalPlayerParallax
 import dev.relay.music.ui.PhoneLevel
@@ -46,10 +47,11 @@ import dev.relay.music.ui.shaderBrush
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.pow
 import kotlinx.coroutines.channels.Channel
 
 /**
- * How a cover is turned: [x] from left to right and [y] from top to bottom, each from -1 to 1. The side
+ * How a cover is turned, in degrees: [x] from left to right and [y] from top to bottom. The side
  * that is pressed sinks. [lightX] and [lightY] say how far the light has followed the finger.
  */
 @Stable
@@ -58,6 +60,12 @@ internal class CoverMotion {
     var y by mutableFloatStateOf(0f); private set
     var lightX by mutableFloatStateOf(0f); private set
     var lightY by mutableFloatStateOf(0f); private set
+    var touch = CoverTurn()
+    var phone = CoverTurn()
+    /** The one that moved the cover last says how far it turns and how quickly. */
+    private var byTouch = true
+    private var showing = false
+    /** Where to go, each way from -1 to 1. */
     private var goal = Offset.Zero
     private var lightGoal = Offset.Zero
     private var pressed = false
@@ -69,6 +77,7 @@ internal class CoverMotion {
         if (size.minDimension <= 0f) return
         pressed = true
         val to = Offset((at.x / size.width * 2f - 1f).coerceIn(-1f, 1f), (at.y / size.height * 2f - 1f).coerceIn(-1f, 1f))
+        byTouch = true
         go(to, to)
     }
 
@@ -80,8 +89,26 @@ internal class CoverMotion {
     /** The phone was tilted. The light stays where it is in the room, and a finger on the cover wins. */
     fun lean(x: Float, y: Float) {
         // A hand is never still, and a change this small can't be seen.
-        if (pressed || (abs(x - goal.x) < SMALLEST_LEAN && abs(y - goal.y) < SMALLEST_LEAN)) return
+        if (pressed || showing || (abs(x - goal.x) < SMALLEST_LEAN && abs(y - goal.y) < SMALLEST_LEAN)) return
+        byTouch = false
         go(Offset(x, y), Offset.Zero)
+    }
+
+    /** Goes to the four corners and stops in each, so a new tilt and a new speed can both be seen. */
+    suspend fun show(asTouch: Boolean) {
+        showing = true
+        try {
+            for (corner in CORNERS) {
+                if (pressed) return
+                byTouch = asTouch
+                go(corner, if (asTouch) corner else Offset.Zero)
+                val from = withFrameNanos { it }
+                do { val now = withFrameNanos { it } } while (!pressed && now - from < CORNER_NANOS)
+            }
+            if (!pressed) release()
+        } finally {
+            showing = false
+        }
     }
 
     private fun go(to: Offset, light: Offset) {
@@ -92,12 +119,14 @@ internal class CoverMotion {
 
     /** Moves on by [seconds]. Returns false once it has arrived. */
     fun step(seconds: Float): Boolean {
-        val part = 1f - exp(-seconds.coerceIn(0f, 0.05f) / SETTLE_SECONDS)
-        val left = abs(goal.x - x) + abs(goal.y - y) + abs(lightGoal.x - lightX) + abs(lightGoal.y - lightY)
+        val turn = if (byTouch) touch else phone
+        val part = 1f - exp(-seconds.coerceIn(0f, 0.05f) / settleSeconds(turn.speed))
+        val to = goal * turn.degrees.toFloat()
+        val left = (abs(to.x - x) + abs(to.y - y)) / turn.degrees + abs(lightGoal.x - lightX) + abs(lightGoal.y - lightY)
         val arrived = left < 0.002f
         fun next(now: Float, to: Float) = if (arrived) to else now + (to - now) * part
-        x = next(x, goal.x)
-        y = next(y, goal.y)
+        x = next(x, to.x)
+        y = next(y, to.y)
         lightX = next(lightX, lightGoal.x)
         lightY = next(lightY, lightGoal.y)
         return !arrived
@@ -115,11 +144,16 @@ internal class CoverMotion {
     }
 
     private companion object {
-        /** It gets there in about a third of a second. */
-        const val SETTLE_SECONDS = 0.075f
+        /** At speed 50 it gets there in about a third of a second. */
+        fun settleSeconds(speed: Int) = 0.1875f * 0.16f.pow(speed / 100f)
+        val CORNERS = listOf(Offset(-0.9f, -0.8f), Offset(0.9f, -0.6f), Offset(0.8f, 0.9f), Offset(-0.9f, 0.7f))
+        const val CORNER_NANOS = 700_000_000L
         const val SMALLEST_LEAN = 0.012f
     }
 }
+
+/** Asks the cover to show how it turns; each new [count] shows it again. */
+internal data class CoverTrial(val asTouch: Boolean, val count: Int)
 
 /**
  * A cover that turns under a finger, the mouse or with the phone, with the chosen material on it. It
@@ -128,26 +162,39 @@ internal class CoverMotion {
  * way to another page it keeps its material, its turn and all else that [content] draws.
  */
 @Composable
-internal fun TiltingCover(cover: String?, modifier: Modifier, whole: Boolean, content: @Composable BoxScope.((Painter) -> Unit) -> Unit) {
-    val material = RelayPresentation.coverMaterial
-    val degrees = RelayPresentation.coverTilt.degrees
-    val turns = cover != null && RelayPresentation.coverTilt != CoverTilt.OFF && !rememberRelayReduceMotion() && !RelayPresentation.reducedMotion
+internal fun TiltingCover(
+    cover: String?,
+    modifier: Modifier,
+    whole: Boolean,
+    material: CoverMaterial = RelayPresentation.coverMaterial,
+    trial: CoverTrial? = null,
+    content: @Composable BoxScope.((Painter) -> Unit) -> Unit,
+) {
+    val touch = RelayPresentation.coverTouch
+    val phone = RelayPresentation.coverPhone
+    val followsPhone = phoneCanMove && phone.on
+    val turns = cover != null && (touch.on || followsPhone) && !rememberRelayReduceMotion() && !RelayPresentation.reducedMotion
     val surface = LocalFlowSurface.current
     val parallax by rememberUpdatedState(LocalPlayerParallax.current)
     // Not while pages slide: the cover is on its way then and has to arrive flat.
     val inView by remember(surface) { derivedStateOf { surface?.resting != false && abs(parallax()) < 0.5f } }
     val motion = remember { CoverMotion() }
+    SideEffect {
+        motion.touch = touch
+        motion.phone = phone
+    }
     if (turns) LaunchedEffect(motion) { motion.run() }
-    if (turns && inView && phoneCanMove && RelayPresentation.coverFollowsPhone) {
+    if (turns && trial != null) LaunchedEffect(trial) { motion.show(trial.asTouch) }
+    if (turns && inView && followsPhone) {
         val level = remember { PhoneLevel() }
         PhoneMovement { rotation, quarterTurns, seconds ->
             level.turned(rotation, quarterTurns, seconds)
             motion.lean(level.x, level.y)
         }
     }
-    LaunchedEffect(turns, inView) { if (!turns || !inView) motion.release() }
+    LaunchedEffect(turns, inView, followsPhone) { if (!turns || !inView || !followsPhone) motion.release() }
     var picture by remember(cover) { mutableStateOf<Painter?>(null) }
-    val watch = if (!turns) Modifier else Modifier.pointerInput(motion) {
+    val watch = if (!turns || !touch.on) Modifier else Modifier.pointerInput(motion) {
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -162,8 +209,8 @@ internal fun TiltingCover(cover: String?, modifier: Modifier, whole: Boolean, co
         Box(
             Modifier.fillMaxSize().graphicsLayer {
                 if (!turns) return@graphicsLayer
-                rotationY = motion.x * degrees
-                rotationX = -motion.y * degrees
+                rotationY = motion.x
+                rotationX = -motion.y
                 cameraDistance = CAMERA_WIDTHS * size.width / CAMERA_UNIT
             },
         ) {
@@ -171,14 +218,14 @@ internal fun TiltingCover(cover: String?, modifier: Modifier, whole: Boolean, co
             val shape = picture?.intrinsicSize
             if (cover != null && shape != null && material != CoverMaterial.NONE) {
                 val place = if (whole && shape.isSpecified && shape.minDimension > 0f) Modifier.align(Alignment.Center).aspectRatio(shape.width / shape.height) else Modifier.fillMaxSize()
-                MaterialOnCover(material, RelayPresentation.coverShine.amount, degrees, motion, place)
+                MaterialOnCover(material, RelayPresentation.coverShine, motion, place)
             }
         }
     }
 }
 
 @Composable
-private fun MaterialOnCover(material: CoverMaterial, shine: Float, degrees: Float, motion: CoverMotion, modifier: Modifier) {
+private fun MaterialOnCover(material: CoverMaterial, shine: Float, motion: CoverMotion, modifier: Modifier) {
     val hides = remember { shaderBrush(COVER_MATERIAL_SHADER) }
     val lights = remember { shaderBrush(COVER_MATERIAL_SHADER) }
     if (hides == null || lights == null) return PlainShine(shine, motion, modifier)
@@ -194,8 +241,8 @@ private fun MaterialOnCover(material: CoverMaterial, shine: Float, degrees: Floa
         ) {
             numbers[0] = size.width
             numbers[1] = size.height
-            numbers[2] = motion.x * degrees * RADIANS
-            numbers[3] = motion.y * degrees * RADIANS
+            numbers[2] = motion.x * RADIANS
+            numbers[3] = motion.y * RADIANS
             numbers[4] = motion.lightX
             numbers[5] = motion.lightY
             numbers[6] = material.number.toFloat()
@@ -211,7 +258,8 @@ private fun MaterialOnCover(material: CoverMaterial, shine: Float, degrees: Floa
 /** One soft band of light, for phones that can't run the materials. */
 @Composable
 private fun PlainShine(shine: Float, motion: CoverMotion, modifier: Modifier) = Canvas(modifier.clipToBounds()) {
-    val middle = Offset(size.width * (0.4f + 0.5f * motion.x), size.height * (0.4f + 0.5f * motion.y))
+    fun way(turned: Float) = 0.4f + 0.5f * (turned / 9f).coerceIn(-1f, 1f)
+    val middle = Offset(size.width * way(motion.x), size.height * way(motion.y))
     val reach = Offset(size.width, size.height) * 0.3f
     drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.2f * shine), Color.Transparent), middle - reach, middle + reach))
 }

@@ -156,6 +156,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
         val playingKey = state.playback.currentTrack?.let(::trackKey) ?: return@remember null
         allAlbums.firstOrNull { album -> album.tracks.any { trackKey(it) == playingKey } }?.key
     }
+    /** Also known for a song that isn't in the library. */
+    val albumOfSong = playingAlbumKey ?: state.playback.currentTrack?.albumKey()
     val playingArtistKey = remember(state.playback.currentTrack, allArtists) {
         val playingKey = state.playback.currentTrack?.let(::trackKey)
         allArtists.firstOrNull { artist -> artist.tracks.any { trackKey(it) == playingKey } }?.key
@@ -392,6 +394,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     onVisualizer = { actions.onAppearanceChange(settings.appearance.copy(visualizer = it)) },
                     visualizerFills = settings.appearance.visualizerFills,
                     onVisualizerFills = { actions.onAppearanceChange(settings.appearance.copy(visualizerFills = it)) },
+                    albumMaterial = settings.appearance.materialOf(albumOfSong),
+                    onAlbumMaterial = albumOfSong?.let { key -> { actions.onAppearanceChange(settings.appearance.withMaterial(key, it)) } },
                     speed = settings.playbackSpeed,
                     onSpeed = actions.onAudioSettingsChange?.let { change -> { change(settings.copy(playbackSpeed = it)) } },
                     equalizer = settings.equalizerName,
@@ -774,6 +778,12 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     albums = allAlbums,
                     onChange = actions.onAppearanceChange,
                     onPickPicture = actions.onPickOwnPicture,
+                    onOpenCover = { navigateTo(page.copy(settingsSubmenu = SettingsSubmenu.COVER)) },
+                ) else if (page.settingsSubmenu == SettingsSubmenu.COVER) CoverScreen(
+                    appearance = state.settings.appearance,
+                    cover = state.playback.currentTrack?.artworkUri,
+                    albums = allAlbums,
+                    onChange = actions.onAppearanceChange,
                 ) else SettingsScreen(
                     state.settings,
                     actions.onResumeQueueChange,

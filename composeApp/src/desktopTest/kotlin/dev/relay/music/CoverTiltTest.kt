@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.CoverMaterial
-import dev.relay.music.settings.CoverTilt
+import dev.relay.music.settings.CoverTurn
 import dev.relay.music.settings.PlayerLayoutChoice
 import dev.relay.music.ui.COVER_MATERIAL_SHADER
 import dev.relay.music.ui.applyAppearance
@@ -103,7 +103,7 @@ class CoverTiltTest {
 
     @Test
     fun nothingTurnsWhenTiltIsOffOrMotionIsReduced() {
-        listOf(Appearance(coverTilt = CoverTilt.OFF), Appearance(reducedMotion = true)).forEach { appearance ->
+        listOf(Appearance(coverTouch = CoverTurn(on = false)), Appearance(reducedMotion = true)).forEach { appearance ->
             cover(appearance) {
                 val flat = settle()
                 touch(PointerEventType.Press, 480f, 480f)

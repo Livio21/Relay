@@ -9,14 +9,25 @@ The owner asked for a cover that tilts, with a material on it, moved by touch an
 - **One place:** `TiltingCover` in `CoverTilt.kt` wraps the cover in `CoverAndPicture`, so every layout has it. It only watches
   touches and never takes them, so taps, holds and slides are handled where they were.
 - **Shader:** `CoverMaterialShader.kt` holds all five materials. It is drawn twice, first what the material hides, then the light it adds.
-- **At rest** no frame loop runs. The cover flattens while pages slide, because it has to arrive flat.
+- **At rest** no frame loop runs. The cover flattens while pages slide, because it has to arrive flat. The material and the
+  visualiser are drawn on the travelling cover too, so nothing appears after it lands.
 - **Phone movement:** `PhoneMovement` is the only platform part. Android reads the game rotation sensor (no permission), only while
   the player is in view and the app is in front. `PhoneLevel` makes a new way of holding the phone level after a few seconds.
   Desktop and iOS have no sensor part; there the mouse or a finger tilts the cover.
 - **Reduced motion** (the phone's or Relay's) keeps the cover flat. The material stays.
-- **Storage:** four new fields in the appearance JSON with defaults, so there is no new column.
+- **Options:** `CoverScreen.kt`, a page of its own behind Settings → appearance. `CoverTurn` holds on, degrees and speed, once for
+  touch and once for phone movement. The cover on the page shows each change by moving to its corners once.
+- **One album:** `Appearance.albumMaterials` maps an album key to a material, the newest 200 are kept. Now playing sets it
+  under the cover's held options.
+- **Storage:** fields in the appearance JSON with defaults, so there is no new column. The first preview's shine, tilt and phone
+  choices are not carried over.
+- **Backup in a chosen folder:** after a folder is picked, Relay looks in its backup folders and offers the newest file it can read,
+  through the existing restore.
+- **Song details in files:** `SongRewriter` writes a copy with the tags, checks it, and only then replaces the song. A song that is
+  playing or next is skipped. WAV, raw AAC and WebM cannot take the details.
 
-**Not checked on a device:** smoothness, battery use, the sensor's feel and direction, and how the tilt gets along with the slides.
+**Not checked on a device:** smoothness, battery use, the sensor's feel and direction, how the tilt gets along with the slides,
+the backup question, and writing details into files in a real music folder.
 
 ## 1.5.0 (2026-12-24)
 

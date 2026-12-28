@@ -51,9 +51,11 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -63,9 +65,6 @@ import dev.relay.music.playback.PlaybackState
 import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
-import dev.relay.music.settings.CoverMaterial
-import dev.relay.music.settings.CoverShine
-import dev.relay.music.settings.CoverTilt
 import dev.relay.music.settings.LandscapeChoice
 import dev.relay.music.settings.LibraryDensity
 import dev.relay.music.settings.LyricsSize
@@ -81,7 +80,6 @@ import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.TintPlace
-import dev.relay.music.ui.phoneCanMove
 import dev.relay.music.ui.readableOn
 import dev.relay.music.ui.relayBorder
 import kotlin.math.roundToInt
@@ -97,6 +95,7 @@ internal fun AppearanceScreen(
     albums: List<AlbumGroup>,
     onChange: (Appearance) -> Unit,
     onPickPicture: (() -> Unit)?,
+    onOpenCover: () -> Unit,
 ) {
     var preview by remember { mutableStateOf(PreviewOf.PLAYER) }
     var turned by remember { mutableIntStateOf(0) }
@@ -109,7 +108,7 @@ internal fun AppearanceScreen(
     val picture: @Composable (Modifier) -> Unit = { AppearancePreview(preview, turned, appearance, player, albums, it) }
     val choices: @Composable (Modifier) -> Unit = {
         Column(it.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-            AppearanceChoices(appearance, ::change, onPickPicture)
+            AppearanceChoices(appearance, ::change, onPickPicture, onOpenCover)
         }
     }
     if (LocalLandscape.current) {
@@ -134,6 +133,7 @@ private fun AppearanceChoices(
     appearance: Appearance,
     change: (PreviewOf, Appearance) -> Unit,
     onPickPicture: (() -> Unit)?,
+    onOpenCover: () -> Unit,
 ) {
     Setting("background") {
         BackgroundChoice.entries.forEach { choice ->
@@ -179,7 +179,8 @@ private fun AppearanceChoices(
             Choice(it.label, appearance.landscape == it) { change(PreviewOf.SIDEWAYS, appearance.copy(landscape = it)) }
         }
     }
-    TextSize((RelayChrome.typeScale * 100).roundToInt()) { change(PreviewOf.LIBRARY, appearance.copy(textSizePercent = it)) }
+    val textSize = (RelayChrome.typeScale * 100).roundToInt()
+    StepSlider("text size", "$textSize%", textSize, TEXT_SIZE_PERCENT, TEXT_STEP) { change(PreviewOf.LIBRARY, appearance.copy(textSizePercent = it)) }
     Setting("lyrics size") {
         LyricsSize.entries.forEach {
             Choice(it.label, appearance.lyricsSize == it) { change(PreviewOf.LYRICS, appearance.copy(lyricsSize = it)) }
@@ -190,30 +191,7 @@ private fun AppearanceChoices(
             Choice(label, appearance.artistPicture == on) { change(PreviewOf.PLAYER, appearance.copy(artistPicture = on)) }
         }
     }
-    val material = appearance.coverMaterial != CoverMaterial.NONE
-    Setting("cover material") {
-        CoverMaterial.entries.forEach {
-            Choice(it.label, appearance.coverMaterial == it) { change(PreviewOf.PLAYER, appearance.copy(coverMaterial = it)) }
-        }
-    }
-    Setting("cover shine", enabled = material) {
-        CoverShine.entries.forEach {
-            Choice(it.label, appearance.coverShine == it, material) { change(PreviewOf.PLAYER, appearance.copy(coverShine = it)) }
-        }
-    }
-    Setting("cover tilt") {
-        CoverTilt.entries.forEach {
-            Choice(it.label, appearance.coverTilt == it) { change(PreviewOf.PLAYER, appearance.copy(coverTilt = it)) }
-        }
-    }
-    if (phoneCanMove) {
-        val tilts = appearance.coverTilt != CoverTilt.OFF
-        Setting("tilt with the phone", enabled = tilts) {
-            listOf("On" to true, "Off" to false).forEach { (label, on) ->
-                Choice(label, appearance.coverFollowsPhone == on, tilts) { change(PreviewOf.PLAYER, appearance.copy(coverFollowsPhone = on)) }
-            }
-        }
-    }
+    Setting("cover") { Choice("Material, shine and tilt", null, onClick = onOpenCover) }
     Setting("visualiser on the playing screen") {
         VisualizerChoice.entries.forEach {
             Choice(it.label.replaceFirstChar(Char::uppercase), appearance.visualizer == it) { change(PreviewOf.PLAYER, appearance.copy(visualizer = it)) }
@@ -242,12 +220,12 @@ private fun AppearanceChoices(
         }
     }
     Box(Modifier.padding(top = 14.dp)) { Rule() }
-    // The picture stays stored, so choosing it again needs no new pick.
-    Choice("Reset to theme", null) { change(PreviewOf.PLAYER, Appearance(picture = appearance.picture)) }
+    // The picture stays stored, so choosing it again needs no new pick. Materials picked for single albums stay too.
+    Choice("Reset to theme", null) { change(PreviewOf.PLAYER, Appearance(picture = appearance.picture, albumMaterials = appearance.albumMaterials)) }
 }
 
 @Composable
-private fun Setting(name: String, enabled: Boolean = true, choices: @Composable () -> Unit) {
+internal fun Setting(name: String, enabled: Boolean = true, choices: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 14.dp).alpha(if (enabled) 1f else 0.35f)) {
         BasicText(name, style = RelayType.Metadata.copy(fontSize = RelayType.Metadata.fontSize * 1.25f))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) { choices() }
@@ -256,7 +234,7 @@ private fun Setting(name: String, enabled: Boolean = true, choices: @Composable 
 
 /** One choice as plain text, in the accent colour when it is the current one. Null [selected] makes it an action. */
 @Composable
-private fun Choice(label: String, selected: Boolean?, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun Choice(label: String, selected: Boolean?, enabled: Boolean = true, onClick: () -> Unit) {
     val pressed = if (selected == null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
     else Modifier.selectable(selected, enabled, Role.RadioButton, onClick = onClick)
     Box(pressed.heightIn(min = 48.dp).widthIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
@@ -283,41 +261,40 @@ private fun Swatch(label: String, color: Color, selected: Boolean, onClick: () -
     )
 }
 
-/** Moves in steps, so a new size is saved a few times during a drag and not at every pixel. */
+/** Moves in steps, so a new value is saved a few times during a drag and not at every pixel. */
 @Composable
-private fun TextSize(percent: Int, onChange: (Int) -> Unit) {
-    val current by rememberUpdatedState(percent)
+internal fun StepSlider(name: String, reading: String, value: Int, range: IntRange, step: Int, enabled: Boolean = true, onChange: (Int) -> Unit) {
+    val current by rememberUpdatedState(value)
     val save by rememberUpdatedState(onChange)
     var width by remember { mutableIntStateOf(0) }
-    val room = TEXT_SIZE_PERCENT.last - TEXT_SIZE_PERCENT.first
-    fun moveTo(size: Float) {
-        val step = (size / TEXT_STEP).roundToInt() * TEXT_STEP
-        step.coerceIn(TEXT_SIZE_PERCENT).let { if (it != current) save(it) }
+    val room = range.last - range.first
+    fun moveTo(to: Float) {
+        val next = (range.first + ((to - range.first) / step).roundToInt() * step).coerceIn(range)
+        if (next != current) save(next)
     }
     fun moveToFinger(x: Float) {
-        if (width > 0) moveTo(TEXT_SIZE_PERCENT.first + room * x / width)
+        if (width > 0) moveTo(range.first + room * x / width)
     }
-    Setting("text size  $percent%") {
+    val moved = if (!enabled) Modifier else Modifier
+        .pointerInput(Unit) { detectTapGestures { moveToFinger(it.x) } }
+        .dragAlong(::moveToFinger)
+        .focusable()
+    Setting("$name  $reading", enabled) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(48.dp)
                 .onSizeChanged { width = it.width }
-                .pointerInput(Unit) { detectTapGestures { moveToFinger(it.x) } }
-                .dragAlong(::moveToFinger)
-                .focusable()
+                .then(moved)
                 .semantics {
-                    contentDescription = "Text size"
-                    progressBarRangeInfo = ProgressBarRangeInfo(
-                        current.toFloat(),
-                        TEXT_SIZE_PERCENT.first.toFloat()..TEXT_SIZE_PERCENT.last.toFloat(),
-                        room / TEXT_STEP - 1,
-                    )
-                    setProgress { moveTo(it); true }
+                    contentDescription = name
+                    stateDescription = reading
+                    progressBarRangeInfo = ProgressBarRangeInfo(current.toFloat(), range.first.toFloat()..range.last.toFloat(), room / step - 1)
+                    if (enabled) setProgress { moveTo(it); true } else disabled()
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-            val fraction = ((percent - TEXT_SIZE_PERCENT.first) / room.toFloat()).coerceIn(0f, 1f)
+            val fraction = ((value - range.first) / room.toFloat()).coerceIn(0f, 1f)
             Bar(3.dp) { fraction }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 Box(Modifier.padding(start = (maxWidth - KNOB) * fraction).size(KNOB).background(RelayColors.Paper))
