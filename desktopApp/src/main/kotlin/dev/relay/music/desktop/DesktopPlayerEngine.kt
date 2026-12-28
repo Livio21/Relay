@@ -4,6 +4,8 @@ import dev.relay.music.model.Track
 import dev.relay.music.playback.PlaybackState
 import dev.relay.music.playback.PlayerEngine
 import dev.relay.music.playback.RepeatMode
+import dev.relay.music.playback.SoundMemory
+import dev.relay.music.wallpaper.WallpaperAudioFrame
 import java.io.File
 import java.net.URI
 import kotlinx.coroutines.CoroutineScope
@@ -19,10 +21,24 @@ internal class DesktopPlayerEngine(
     audioFactory: () -> DesktopAudio = { NativeAudio() },
 ) : PlayerEngine {
     private val audio: DesktopAudio?
+    private var loaded = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutableState: MutableStateFlow<PlaybackState>
     override val state: StateFlow<PlaybackState>
         get() = mutableState
+
+    private val sound = SoundMemory(seconds = 2)
+    private val newestSound = ShortArray(SOUND_FRAMES * 2)
+    private var soundTotal = 0L
+
+    /** Lets the song that is on finish, then stops there. */
+    @Volatile
+    var stopAfterSong = false
+
+    /** Counts every time a song starts from a file, so a song on repeat counts as a new play. */
+    @Volatile
+    var songsStarted = 0
+        private set
 
     init {
         val audioResult = runCatching(audioFactory)
@@ -32,7 +48,7 @@ internal class DesktopPlayerEngine(
         )
         scope.launch {
             while (true) {
-                delay(500)
+                delay(POLL_MS)
                 pollPlayback()
             }
         }
@@ -42,6 +58,7 @@ internal class DesktopPlayerEngine(
     override fun setQueue(tracks: List<Track>, startIndex: Int, playWhenReady: Boolean, startPositionMs: Long) {
         val previous = mutableState.value
         if (tracks.isEmpty() || startIndex !in tracks.indices) {
+            loaded = false
             audio?.pause()
             mutableState.value = PlaybackState(repeatMode = previous.repeatMode, shuffleEnabled = previous.shuffleEnabled)
             return
@@ -52,10 +69,21 @@ internal class DesktopPlayerEngine(
         }
         val track = tracks[startIndex]
         val file = runCatching { File(URI(track.playbackUri)) }.getOrNull()?.takeIf(File::isFile)
-        if (file == null || !backend.load(file)) {
-            mutableState.value = previous.copy(isPlaying = false, error = "Could not open ${track.title}.")
+        loaded = file != null && backend.load(file)
+        if (!loaded) {
+            backend.pause()
+            mutableState.value = previous.copy(
+                queue = tracks,
+                currentIndex = startIndex,
+                isPlaying = false,
+                positionMs = 0,
+                durationMs = 0,
+                bufferedPositionMs = 0,
+                error = "Could not open ${track.title.ifBlank { "this song" }}.",
+            )
             return
         }
+        songsStarted++
         val duration = backend.durationMs().coerceAtLeast(0)
         val position = startPositionMs.coerceIn(0, duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
         backend.seekTo(position)
@@ -71,9 +99,22 @@ internal class DesktopPlayerEngine(
         )
     }
 
+    /** The queue around the song that is on, which plays on without a gap. */
+    @Synchronized
+    fun rearrangeQueue(tracks: List<Track>, currentIndex: Int) {
+        val current = mutableState.value
+        val same = current.currentTrack?.playbackUri
+        if (loaded && same != null && tracks.getOrNull(currentIndex)?.playbackUri == same) {
+            mutableState.value = current.copy(queue = tracks, currentIndex = currentIndex)
+        } else {
+            setQueue(tracks, currentIndex, playWhenReady = current.isPlaying)
+        }
+    }
+
     @Synchronized
     override fun play() {
         if (mutableState.value.currentTrack == null || audio == null) return
+        if (!loaded) return setQueue(mutableState.value.queue, mutableState.value.currentIndex, playWhenReady = true)
         if (mutableState.value.durationMs > 0 && mutableState.value.positionMs >= mutableState.value.durationMs) {
             audio.seekTo(0)
         }
@@ -120,6 +161,30 @@ internal class DesktopPlayerEngine(
         audio?.setPlaybackSpeed(speed)
     }
 
+    fun setVolume(percent: Int) {
+        audio?.setVolume(percent / 100f)
+    }
+
+    /** Where the song is now. The state only tells where it was when something last changed. */
+    fun livePositionMs(): Long = audio?.positionMs() ?: 0
+
+    /** What is sounding now, for the pictures of the music. */
+    fun soundFrame(): WallpaperAudioFrame {
+        val backend = audio?.takeIf { mutableState.value.isPlaying } ?: return WallpaperAudioFrame.Silent
+        synchronized(sound) {
+            val rate = backend.soundRate
+            val total = backend.latestSound(newestSound)
+            if (rate == 0 || total == 0L) return WallpaperAudioFrame.Silent
+            val added = (total - soundTotal).coerceIn(0, SOUND_FRAMES.toLong()).toInt()
+            val first = SOUND_FRAMES - added
+            sound.add((total - added) * 1_000_000 / rate, added, 2, rate) { frame, channel ->
+                newestSound[(first + frame) * 2 + channel].toInt()
+            }
+            soundTotal = total
+            return sound.frameAt(sound.endUs - 1_000)
+        }
+    }
+
     @Synchronized
     override fun release() {
         scope.cancel()
@@ -131,18 +196,20 @@ internal class DesktopPlayerEngine(
         val backend = audio ?: return
         val current = mutableState.value
         if (!current.isPlaying || current.currentTrack == null) return
-        val duration = backend.durationMs().coerceAtLeast(0)
-        val position = backend.positionMs().coerceAtLeast(0)
-        if (duration > 0 && position >= duration) {
-            val target = completionTarget(current.currentIndex, current.queue.size, current.repeatMode)
-            if (target == null) {
-                backend.pause()
-                mutableState.value = current.copy(isPlaying = false, positionMs = duration, durationMs = duration)
-            } else {
-                setQueue(current.queue, target, playWhenReady = true)
-            }
-        } else {
-            mutableState.value = current.copy(positionMs = position, durationMs = duration, bufferedPositionMs = duration)
+        if (!backend.ended()) return
+        val target = completionTarget(current.currentIndex, current.queue.size, current.repeatMode)
+        if (target == null || stopAfterSong) {
+            stopAfterSong = false
+            backend.pause()
+            mutableState.value = current.copy(isPlaying = false, positionMs = current.durationMs)
+            return
+        }
+        // A song that can't be opened is passed over, once around the queue at most.
+        var next: Int? = target
+        repeat(current.queue.size) {
+            setQueue(current.queue, next ?: return, playWhenReady = true)
+            if (loaded) return
+            next = completionTarget(mutableState.value.currentIndex, current.queue.size, current.repeatMode)
         }
     }
 
@@ -173,3 +240,7 @@ internal fun manualMoveTarget(currentIndex: Int, queueSize: Int, delta: Int, wra
 private fun Throwable.usefulMessage(): String =
     generateSequence(this) { it.cause }.mapNotNull { it.message?.takeIf(String::isNotBlank) }.firstOrNull()
         ?: this::class.simpleName.orEmpty().ifBlank { "unknown native audio error" }
+
+/** How soon the next song follows after one ends. */
+private const val POLL_MS = 50L
+private const val SOUND_FRAMES = 8_192

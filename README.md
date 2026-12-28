@@ -24,7 +24,7 @@ adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```
 
 A desktop build for macOS exists (`./gradlew :desktopApp:packageDmg`) but is
-not yet part of a stable release.
+not yet part of a stable release. See [docs/MACOS.md](docs/MACOS.md).
 
 ## Contributing
 

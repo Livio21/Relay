@@ -2,6 +2,18 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Relay for Mac (2026-12-28)
+
+The owner asked for a macOS build. It is on branch `macos-app`, from 1.5.0; `docs/MACOS.md` says how it is made and what it lacks.
+
+- **Shared screens:** `RelayAppState.features` holds what a platform can do, all of it by default, and the screens hide the rest.
+  Android passes nothing and shows what it did before.
+- **Mac app:** the old launcher listed files by name. It now reads tags and covers, keeps likes, playlists, lyrics, plays,
+  settings and the queue, and has a menu bar and keys (space, Escape, Command with P, O, R and the arrows).
+
+**Not checked on a Mac:** all of it so far. It was run on Linux with the same code; AAC, Apple Lossless and AIFF are read by
+macOS and compile only there.
+
 ## 1.5.0 (2026-12-24)
 
 The owner tried the third preview, approved it and asked for finer wheel steps and the release.

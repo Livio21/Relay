@@ -100,7 +100,7 @@ export JAVA_HOME=/Library/Java/JavaVirtualMachines/amazon-corretto-17.jdk/Conten
 ## Current platform status
 
 - Android is the primary working app.
-- macOS has a packaged desktop build and local WAV/MP3/FLAC player path.
+- macOS has a first app for local music with the shared screens; `docs/MACOS.md` lists what it lacks.
 - iOS targets exist in shared code, but there is no iOS app launcher yet.
 - Remote music sources remain extensions, not a built-in core source.
 

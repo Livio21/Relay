@@ -187,12 +187,17 @@ internal fun SettingsScreen(
     onOpenSubmenu: (SettingsSubmenu) -> Unit,
     onOpenAlbumWallpaperPicker: (() -> Unit)? = null,
     supportsAudioQuality: Boolean = false,
+    features: Set<HostFeature> = HostFeature.entries.toSet(),
 ) {
     if (submenu == null) {
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
             SettingsSubmenu.entries.forEach { item ->
                 val offered = when (item) {
-                    SettingsSubmenu.AUDIO -> onAudioSettingsChange != null
+                    SettingsSubmenu.AUDIO -> onAudioSettingsChange != null && HostFeature.SOUND_EFFECTS in features
+                    SettingsSubmenu.TRACKING -> HostFeature.TRACKING in features
+                    SettingsSubmenu.METADATA -> HostFeature.EDIT_DETAILS in features
+                    SettingsSubmenu.BACKUP -> HostFeature.BACKUP in features
+                    SettingsSubmenu.ADVANCED -> onExportDiagnostics != null
                     SettingsSubmenu.SYNC -> onSyncExport != null && onSyncImport != null
                     SettingsSubmenu.WALLPAPER -> onOpenAlbumWallpaperPicker != null
                     else -> true
@@ -211,7 +216,7 @@ internal fun SettingsScreen(
         PageTitle(submenu.title)
         when (submenu) {
             SettingsSubmenu.PLAYBACK -> {
-                PlaybackSettings(settings, onResumeQueueChange, onAudioSettingsChange, onPickShuffleSeed)
+                PlaybackSettings(settings, onResumeQueueChange, onAudioSettingsChange, onPickShuffleSeed, HostFeature.SOUND_EFFECTS in features)
             }
             SettingsSubmenu.AUDIO -> {
                 AudioSettings(settings, onAudioSettingsChange, supportsAudioQuality)
@@ -223,7 +228,7 @@ internal fun SettingsScreen(
                 MetadataSettings(incompleteTrackCount, metadataFillProgress, onFillMetadata, onReviewIncomplete)
             }
             SettingsSubmenu.STORAGE -> {
-                StorageSettings(settings, settings.storageRootUri != null, onChooseStorageRoot, offlineDownloads, onDeleteDownload, onDeleteAllDownloads, onDownloadLimitChange, onDownloadAutoCleanupChange, onEvictExceededDownloads, downloadRepairProgress, onRepairDownloads)
+                StorageSettings(settings, settings.storageRootUri != null, onChooseStorageRoot, offlineDownloads, onDeleteDownload, onDeleteAllDownloads, onDownloadLimitChange, onDownloadAutoCleanupChange, onEvictExceededDownloads, downloadRepairProgress, onRepairDownloads, HostFeature.DOWNLOADS in features)
             }
             SettingsSubmenu.BACKUP -> {
                 BackupSettings(settings, onBackupExport, onBackupImport, onBackupScheduleChange, onAutoBackupExpiryChange)
@@ -362,6 +367,7 @@ internal fun PlaybackSettings(
     onResumeQueueChange: (Boolean) -> Unit,
     onAudioSettingsChange: ((RelaySettings) -> Unit)?,
     onPickShuffleSeed: ((String) -> Unit)? = null,
+    fades: Boolean = true,
 ) {
     var picker by remember { mutableStateOf<PlaybackPicker?>(null) }
     var editingShuffleProfile by remember { mutableStateOf(false) }
@@ -381,39 +387,41 @@ internal fun PlaybackSettings(
             ) {
                 picker = PlaybackPicker.SPEED
             }
-            SettingsChoice(
-                "FADE IN",
-                fadeLabel(settings.fadeInMs),
-                "Choose track fade in duration",
-            ) {
-                picker = PlaybackPicker.FADE_IN
-            }
-            SettingsChoice(
-                "FADE OUT",
-                fadeLabel(settings.fadeOutMs),
-                "Choose track fade out duration",
-            ) {
-                picker = PlaybackPicker.FADE_OUT
-            }
-            SettingsChoice(
-                "CROSSFADE",
-                fadeLabel(settings.crossfadeMs),
-                "Choose overlap duration between compatible tracks",
-            ) {
-                picker = PlaybackPicker.CROSSFADE
-            }
-            if (settings.crossfadeMs > 0) {
-                BasicText(
-                    "Crossfade replaces fade-out when it can overlap tracks. Effects use sequential fades; a failed preload returns to a normal transition.",
-                    style = RelayType.Metadata,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            } else if (settings.fadeInMs > 0 || settings.fadeOutMs > 0) {
-                BasicText(
-                    "Fades apply when tracks change. They do not overlap tracks.",
-                    style = RelayType.Metadata,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+            if (fades) {
+                SettingsChoice(
+                    "FADE IN",
+                    fadeLabel(settings.fadeInMs),
+                    "Choose track fade in duration",
+                ) {
+                    picker = PlaybackPicker.FADE_IN
+                }
+                SettingsChoice(
+                    "FADE OUT",
+                    fadeLabel(settings.fadeOutMs),
+                    "Choose track fade out duration",
+                ) {
+                    picker = PlaybackPicker.FADE_OUT
+                }
+                SettingsChoice(
+                    "CROSSFADE",
+                    fadeLabel(settings.crossfadeMs),
+                    "Choose overlap duration between compatible tracks",
+                ) {
+                    picker = PlaybackPicker.CROSSFADE
+                }
+                if (settings.crossfadeMs > 0) {
+                    BasicText(
+                        "Crossfade replaces fade-out when it can overlap tracks. Effects use sequential fades; a failed preload returns to a normal transition.",
+                        style = RelayType.Metadata,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                } else if (settings.fadeInMs > 0 || settings.fadeOutMs > 0) {
+                    BasicText(
+                        "Fades apply when tracks change. They do not overlap tracks.",
+                        style = RelayType.Metadata,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
             }
             SettingsChoice(
                 "SHUFFLE PROFILE",
@@ -1383,6 +1391,7 @@ internal fun StorageSettings(
     onEvictExceededDownloads: () -> Unit = {},
     repairProgress: String? = null,
     onRepairDownloads: () -> Unit = {},
+    downloadsMusic: Boolean = true,
 ) {
     var confirmDeleteAll by remember { mutableStateOf(false) }
     val totalDownloadBytes = downloads.sumOf { it.sizeBytes }
@@ -1400,7 +1409,8 @@ internal fun StorageSettings(
 
     Column {
         BasicText(
-            if (hasStorageRoot) "Relay indexes music and downloads here. Sync and backups remain separate." else "Choose a Relay folder for music, downloads, sync, and backups.",
+            if (!downloadsMusic) "Relay lists and plays the music in this folder and the folders inside it."
+            else if (hasStorageRoot) "Relay indexes music and downloads here. Sync and backups remain separate." else "Choose a Relay folder for music, downloads, sync, and backups.",
             style = RelayType.Metadata,
         )
         TransportAction(
@@ -1410,6 +1420,7 @@ internal fun StorageSettings(
             onChooseStorageRoot,
             Modifier.fillMaxWidth().padding(top = 16.dp),
         )
+        if (!downloadsMusic) return@Column
 
         SettingsValueRow(
             label = "storage limit",

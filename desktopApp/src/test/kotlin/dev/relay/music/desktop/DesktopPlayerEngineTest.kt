@@ -61,12 +61,58 @@ class DesktopPlayerEngineTest {
         engine.release()
     }
 
+    @Test
+    fun aQueueChangedAroundTheSongLetsItPlayOn() {
+        val audio = FakeAudio()
+        val engine = DesktopPlayerEngine { audio }
+        val tracks = songs(3)
+        engine.setQueue(tracks, 0, playWhenReady = true)
+        audio.position = 4_000
+        engine.rearrangeQueue(tracks.reversed(), 2)
+        assertEquals(1, audio.loads)
+        assertEquals(2, engine.state.value.currentIndex)
+        assertEquals(4_000, engine.livePositionMs())
+
+        engine.rearrangeQueue(tracks.drop(1), 0)
+        assertEquals(2, audio.loads, "taking the song out starts the next one")
+        assertTrue(engine.state.value.isPlaying)
+        engine.release()
+    }
+
+    @Test
+    fun aSongThatCannotBeOpenedIsPassedOver() {
+        val audio = FakeAudio()
+        val engine = DesktopPlayerEngine { audio }
+        val tracks = songs(3)
+        engine.setQueue(tracks, 0, playWhenReady = true)
+        audio.refuses = File(java.net.URI(tracks[1].playbackUri))
+        audio.position = audio.duration
+        engine.pollPlayback()
+        assertEquals(2, engine.state.value.currentIndex)
+        assertTrue(engine.state.value.isPlaying)
+
+        engine.stopAfterSong = true
+        engine.setRepeatMode(RepeatMode.ALL)
+        audio.position = audio.duration
+        engine.pollPlayback()
+        assertEquals(2, engine.state.value.currentIndex)
+        assertFalse(engine.state.value.isPlaying)
+        engine.release()
+    }
+
+    private fun songs(count: Int) = List(count) {
+        val file = File.createTempFile("relay-desktop-songs-$it", ".mp3").apply { deleteOnExit() }
+        Track("$it", "desktop-local", file.toURI().toString(), "Track $it", "Artist")
+    }
+
     private class FakeAudio : DesktopAudio {
+        var loads = 0
+        var refuses: File? = null
         var duration = 10_000L
         var position = 0L
         var closed = false
 
-        override fun load(file: File): Boolean { position = 0; return true }
+        override fun load(file: File): Boolean { position = 0; loads++; return file != refuses }
         override fun play() = Unit
         override fun pause() = Unit
         override fun seekTo(positionMs: Long) { position = positionMs }

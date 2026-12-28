@@ -260,6 +260,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
             )
         }
     }
+    val editsDetails = HostFeature.EDIT_DETAILS in state.features
+    val hasEffects = HostFeature.SOUND_EFFECTS in state.features
     val swipesBack = destination.playerSheet == null && destination.coversOpen != true && !(landscape && destination.isLyrics)
     Apart {
         val closeNewest = layers.closeNewest
@@ -374,7 +376,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     onReshuffle = actions.onShuffleQueue,
                     onOpenShuffleSettings = openShuffleSettings,
                     onEditLyrics = track?.let { { navigateTo(page.copy(lyricsEditorOpen = true)) } },
-                    onFetchLyrics = actions.onFetchLyrics,
+                    onFetchLyrics = actions.onFetchLyrics.takeIf { HostFeature.FIND_LYRICS in state.features },
                     onImportLyricsFile = actions.onImportLyricsFile,
                     onExportLyricsFile = actions.onExportLyricsFile,
                     onSelectSleepTimer = actions.onSelectSleepTimer,
@@ -395,11 +397,11 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     speed = settings.playbackSpeed,
                     onSpeed = actions.onAudioSettingsChange?.let { change -> { change(settings.copy(playbackSpeed = it)) } },
                     equalizer = settings.equalizerName,
-                    onNextEqualizer = actions.onAudioSettingsChange?.let { change -> { change(settings.withNextEqualizer()) } },
-                    onOpenSound = { navigateTo(RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.AUDIO)) },
+                    onNextEqualizer = actions.onAudioSettingsChange?.takeIf { hasEffects }?.let { change -> { change(settings.withNextEqualizer()) } },
+                    onOpenSound = { navigateTo(RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.AUDIO)) }.takeIf { hasEffects },
                     onOpenAlbum = playingAlbumKey?.let { { navigateTo(RelayDestination(LIBRARY_VIEW, albumKey = it)) } },
                     onOpenArtist = playingArtistKey?.let { { navigateTo(RelayDestination(LIBRARY_VIEW, artistKey = it)) } },
-                    onEditDetails = track?.let { { openDetails(RelayDestination(LIBRARY_VIEW), listOf(it), false) } },
+                    onEditDetails = track?.takeIf { editsDetails }?.let { { openDetails(RelayDestination(LIBRARY_VIEW), listOf(it), false) } },
                 ),
                 presses = mapOf<PressPoint, () -> Unit>(
                     PressPoint.PLAY_PAUSE to actions.onPlayPause,
@@ -500,7 +502,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 allArtists.firstOrNull { it.tracks.any { song -> trackKey(song) == trackKey(track) } }?.key?.takeIf { it != page.artistKey }
                     ?.let { { navigateTo(page.copy(view = LIBRARY_VIEW, artistKey = it, albumKey = null)) } }
             },
-            onEditDetails = { songs, byHand -> openDetails(page, songs, byHand) },
+            onEditDetails = { songs: List<Track>, byHand: Boolean -> openDetails(page, songs, byHand) }.takeIf { editsDetails },
             onDelete = actions.onDeleteTracks,
         )
         // Every list of songs has the same rows; a page only says which songs and what a tap does.
@@ -680,7 +682,11 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     onRemoveAlbumChart = actions.onRemoveAlbumChart,
                     onExportAlbumChart = actions.onExportAlbumChart,
                 )
-                EXTENSIONS_VIEW -> ExtensionsScreen(
+                EXTENSIONS_VIEW -> if (HostFeature.SOURCES !in state.features) BasicText(
+                    "Sources can't be added on this device yet. Relay plays the music in your folder.",
+                    style = RelayType.Metadata,
+                    modifier = Modifier.padding(16.dp),
+                ) else ExtensionsScreen(
                     settings = state.settings,
                     repositoryCatalogs = state.repositoryCatalogs,
                     repositoryMessages = state.repositoryMessages,
@@ -862,6 +868,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     onOpenSubmenu = { submenu ->
                         navigateTo(page.copy(view = SETTINGS_VIEW, settingsSubmenu = submenu))
                     },
+                    features = state.features,
                 )
             }
         }

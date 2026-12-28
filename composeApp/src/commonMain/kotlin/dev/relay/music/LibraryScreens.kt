@@ -300,7 +300,7 @@ internal fun TrackRow(
     }
 }
 
-internal fun trackKey(track: Track): String = "${track.sourceId}\u0000${track.id}"
+fun trackKey(track: Track): String = "${track.sourceId}\u0000${track.id}"
 
 @Composable
 internal fun EmptyLibrary() {

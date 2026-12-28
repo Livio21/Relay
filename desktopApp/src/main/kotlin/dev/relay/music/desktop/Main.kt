@@ -1,227 +1,253 @@
 package dev.relay.music.desktop
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyShortcut
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.awt.awtEventOrNull
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.FrameWindowScope
+import androidx.compose.ui.window.MenuBar
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
-import dev.relay.music.LibraryUiState
+import androidx.compose.ui.window.rememberWindowState
+import dev.relay.music.HostFeature
 import dev.relay.music.RelayApp
 import dev.relay.music.RelayAppActions
 import dev.relay.music.RelayAppState
 import dev.relay.music.lastfm.LastFmConnectionState
-import dev.relay.music.model.Track
-import dev.relay.music.model.TrackFlags
-import dev.relay.music.playback.QueueEdit
+import dev.relay.music.model.LocalProfile
 import dev.relay.music.playback.appendToQueue
 import dev.relay.music.playback.moveInQueue
 import dev.relay.music.playback.playNextInQueue
 import dev.relay.music.playback.removeFromQueue
-import dev.relay.music.playback.queueToStart
-import dev.relay.music.playback.shuffledQueue
-import dev.relay.music.playback.unshuffledQueue
-import dev.relay.music.settings.RelaySettings
-import dev.relay.music.settings.activeShuffleProfile
+import dev.relay.music.trackKey
+import java.awt.Desktop
+import java.awt.Dimension
+import java.awt.FileDialog
+import java.awt.Frame
+import java.awt.desktop.QuitStrategy
 import java.io.File
-import java.util.prefs.Preferences
+import java.net.URI
+import java.util.TimeZone
+import javax.imageio.ImageIO
 import javax.swing.JFileChooser
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 
-fun main() = application {
-    val engine = remember { DesktopPlayerEngine() }
-    var musicRoot by remember { mutableStateOf(savedMusicRoot()) }
-    // The order the queue was started in, to return to when shuffle is turned off.
-    var startedOrder by remember { mutableStateOf(emptyList<Track>()) }
-    var libraryRevision by remember { mutableStateOf(0) }
-    var settings by remember {
-        mutableStateOf(RelaySettings(storageRootUri = musicRoot?.toURI()?.toString()))
-    }
-    val library by produceState<DesktopLibrary>(DesktopLibrary.Loading, musicRoot, libraryRevision) {
-        value = musicRoot?.let { root ->
-            withContext(Dispatchers.IO) {
-                runCatching { DesktopLibrary.Ready(localTracks(root)) }
-                    .getOrElse { DesktopLibrary.Failed(it.message ?: "Could not read the music folder.") }
+fun main() {
+    System.setProperty("apple.awt.application.name", "Relay")
+    System.setProperty("apple.awt.application.appearance", "NSAppearanceNameDarkAqua")
+    // Command-Q closes the window like its own button does, so the queue and settings are saved.
+    if (isMac) runCatching { Desktop.getDesktop().setQuitStrategy(QuitStrategy.CLOSE_ALL_WINDOWS) }
+    application {
+        val scope = rememberCoroutineScope()
+        val relay = remember { DesktopRelay(relayFolder(), scope).also(DesktopRelay::start) }
+        val saved = remember { relay.store.data }
+        val window = rememberWindowState(size = DpSize(saved.windowWidth.dp, saved.windowHeight.dp))
+        // What Relay's own back does now, null on a main page.
+        var back by remember { mutableStateOf<(() -> Unit)?>(null) }
+        val icon = remember {
+            DesktopRelay::class.java.getResourceAsStream("/relay.png")?.use { BitmapPainter(ImageIO.read(it).toComposeImageBitmap()) }
+        }
+        LaunchedEffect(window) {
+            // Only a size the person chose: a window can settle a little smaller by itself as it opens.
+            delay(1_500)
+            snapshotFlow { window.size }.drop(1).collectLatest { size ->
+                relay.store.update { copy(windowWidth = size.width.value.toInt(), windowHeight = size.height.value.toInt()) }
             }
-        } ?: DesktopLibrary.FolderRequired
-    }
-
-    Window(onCloseRequest = { engine.release(); exitApplication() }, title = "Relay") {
-        val playback by engine.state.collectAsState()
-        val tracks = (library as? DesktopLibrary.Ready)?.tracks.orEmpty()
-
-        LaunchedEffect(settings.playbackSpeed) {
-            engine.setPlaybackSpeed(settings.playbackSpeed)
         }
-
-        fun applyQueueEdit(edit: QueueEdit?) {
-            edit ?: return
-            val oldTrack = playback.currentTrack
-            val newTrack = edit.queue.getOrNull(edit.currentIndex)
-            val keepPosition = oldTrack != null && newTrack?.sourceId == oldTrack.sourceId && newTrack.id == oldTrack.id
-            engine.setQueue(
-                edit.queue,
-                edit.currentIndex,
-                playWhenReady = playback.isPlaying,
-                startPositionMs = if (keepPosition) playback.positionMs else 0,
-            )
+        Window(
+            onCloseRequest = { relay.close(); exitApplication() },
+            state = window,
+            title = "Relay",
+            icon = icon,
+            // Space is play and pause, also right after a button was clicked. Text fields take the typed space, Enter presses buttons.
+            onPreviewKeyEvent = { it.key == Key.Spacebar && it.type != KeyEventType.Unknown },
+            onKeyEvent = { event ->
+                val goBack = back
+                when {
+                    event.isPlainSpace() -> { relay.playPause(); true }
+                    event.key == Key.Escape && event.type == KeyEventType.KeyDown && goBack != null -> { goBack(); true }
+                    else -> false
+                }
+            },
+        ) {
+            LaunchedEffect(Unit) { this@Window.window.minimumSize = Dimension(360, 560) }
+            RelayMenu(relay)
+            RelayWindow(relay, onBack = { back = it })
         }
-
-        fun startQueue(list: List<Track>, index: Int) {
-            startedOrder = list
-            val start = queueToStart(list, index, playback.shuffleEnabled, settings.activeShuffleProfile())
-            engine.setQueue(start.queue, start.currentIndex)
-        }
-
-        fun reshuffle() {
-            if (playback.queue.size < 2) return
-            val queue = shuffledQueue(playback.queue, playback.currentIndex, settings.activeShuffleProfile())
-            engine.setQueue(queue, 0, playback.isPlaying, playback.positionMs)
-        }
-
-        RelayApp(
-            state = RelayAppState(
-                tracks = tracks,
-                playback = playback,
-                library = when (val result = library) {
-                    DesktopLibrary.Loading -> LibraryUiState.Ready
-                    DesktopLibrary.FolderRequired -> LibraryUiState.StorageRequired
-                    is DesktopLibrary.Failed -> LibraryUiState.Error(result.message)
-                    is DesktopLibrary.Ready -> LibraryUiState.Ready
-                },
-                favoriteTrackKeys = emptySet(),
-                trackFlags = emptyMap<String, TrackFlags>(),
-                settings = settings,
-                playlists = emptyList(),
-                metadataIgnoredTrackKeys = emptySet(),
-                lyricsText = null,
-                lyricsTrackKey = null,
-                lyricsMessage = null,
-                lastFmConnectionState = LastFmConnectionState.SETUP_REQUIRED,
-                lastFmErrorMessage = null,
-                repositoryCatalogs = emptyMap(),
-                repositoryMessages = emptyMap(),
-            ),
-            actions = RelayAppActions(
-                onTrackSelected = { track ->
-                    tracks.indexOfFirst { it.sourceId == track.sourceId && it.id == track.id }
-                        .takeIf { it >= 0 }
-                        ?.let { startQueue(tracks, it) }
-                },
-                onPlayTracks = ::startQueue,
-                onPlayPause = { if (playback.isPlaying) engine.pause() else engine.play() },
-                onPrevious = engine::skipPrevious,
-                onNext = engine::skipNext,
-                onSeekTo = engine::seekTo,
-                onRetry = { libraryRevision++ },
-                onFavoriteToggle = {},
-                onTrackFlagsChange = { _, _ -> },
-                onResumeQueueChange = { settings = settings.copy(resumeQueue = it) },
-                onChooseStorageRoot = {
-                    JFileChooser(musicRoot).apply {
-                        dialogTitle = "Choose Relay music folder"
-                        fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
-                        isAcceptAllFileFilterUsed = false
-                    }.takeIf { it.showOpenDialog(window) == JFileChooser.APPROVE_OPTION }
-                        ?.selectedFile
-                        ?.takeIf(File::isDirectory)
-                        ?.absoluteFile
-                        ?.let { selected ->
-                            saveMusicRoot(selected)
-                            musicRoot = selected
-                            settings = settings.copy(storageRootUri = selected.toURI().toString())
-                            engine.setQueue(emptyList(), -1, playWhenReady = false)
-                        }
-                },
-                onBackupExport = {},
-                onBackupImport = {},
-                onBackupScheduleChange = {},
-                onAutoBackupExpiryChange = {},
-                onCreatePlaylist = {},
-                onAddToPlaylist = { _, _ -> },
-                onSaveMetadataOverride = { _, _ -> },
-                onSearchMetadata = { _, _, _ -> },
-                onMetadataReviewIgnored = {},
-                onLoadLyrics = {},
-                onSaveLyrics = { _, _ -> },
-                onFetchLyrics = {},
-                onLastFmAction = {},
-                onBackActionChanged = {},
-                onAudioSettingsChange = { updated -> settings = updated },
-                onShuffleEnabledChange = { enabled ->
-                    if (enabled != playback.shuffleEnabled) {
-                        engine.setShuffleEnabled(enabled)
-                        if (enabled) {
-                            startedOrder = playback.queue
-                            reshuffle()
-                        } else {
-                            applyQueueEdit(unshuffledQueue(playback.queue, playback.currentIndex, startedOrder))
-                        }
-                    }
-                },
-                onRepeatModeChange = engine::setRepeatMode,
-                onShuffleQueue = ::reshuffle,
-                onPlayQueueIndex = engine::seekToIndex,
-                onRemoveQueueIndex = { index ->
-                    applyQueueEdit(removeFromQueue(playback.queue, playback.currentIndex, index))
-                },
-                onMoveQueueIndex = { from, to ->
-                    applyQueueEdit(moveInQueue(playback.queue, playback.currentIndex, from, to))
-                },
-                onClearQueue = { engine.setQueue(emptyList(), -1, playWhenReady = false) },
-                onPlayNext = { songs ->
-                    applyQueueEdit(playNextInQueue(playback.queue, playback.currentIndex, songs))
-                },
-                onEnqueue = { songs ->
-                    applyQueueEdit(appendToQueue(playback.queue, playback.currentIndex, songs))
-                },
-                onApplyThemePack = { id -> settings = settings.copy(activeThemePackId = id) },
-                onRemoveThemePack = { id ->
-                    settings = settings.copy(
-                        themePacks = settings.themePacks.filterNot { it.id == id },
-                        activeThemePackId = settings.activeThemePackId.takeUnless { it == id },
-                    )
-                },
-                onAppearanceChange = { settings = settings.copy(appearance = it) },
-                onWallpaperSettingsChange = { settings = it },
-            ),
-        )
     }
 }
 
-private sealed interface DesktopLibrary {
-    data object Loading : DesktopLibrary
-    data object FolderRequired : DesktopLibrary
-    data class Ready(val tracks: List<Track>) : DesktopLibrary
-    data class Failed(val message: String) : DesktopLibrary
+/** A typed space that no text field took. */
+private fun KeyEvent.isPlainSpace(): Boolean =
+    awtEventOrNull?.let { it.id == java.awt.event.KeyEvent.KEY_TYPED && it.keyChar == ' ' } == true
+
+private fun DesktopRelay.playPause() = if (engine.state.value.isPlaying) engine.pause() else engine.play()
+
+@Composable
+private fun FrameWindowScope.RelayMenu(relay: DesktopRelay) = MenuBar {
+    fun shortcut(key: Key) = KeyShortcut(key, meta = isMac, ctrl = !isMac)
+    Menu("File") {
+        Item("Choose Music Folder…", shortcut = shortcut(Key.O)) { chooseFolder(window, relay) }
+        Item("Refresh Library", shortcut = shortcut(Key.R)) { relay.readLibrary() }
+    }
+    Menu("Playback") {
+        Item("Play or Pause", shortcut = shortcut(Key.P)) { relay.playPause() }
+        Item("Next Song", shortcut = shortcut(Key.DirectionRight)) { relay.engine.skipNext() }
+        Item("Previous Song", shortcut = shortcut(Key.DirectionLeft)) { relay.engine.skipPrevious() }
+        Separator()
+        Item("Louder", shortcut = shortcut(Key.DirectionUp)) { relay.changeVolume(5) }
+        Item("Quieter", shortcut = shortcut(Key.DirectionDown)) { relay.changeVolume(-5) }
+    }
 }
 
-private fun localTracks(music: File): List<Track> {
-    require(music.isDirectory) { "The selected music folder is unavailable." }
-    return music.walkTopDown()
-        .onFail { _, error -> throw error }
-        .filter { file -> file.isFile && file.extension.lowercase() in SUPPORTED_EXTENSIONS }
-        .map { file ->
-            val uri = file.absoluteFile.toURI().toString()
-            Track(uri, "desktop-local", uri, file.nameWithoutExtension, "")
+@Composable
+private fun FrameWindowScope.RelayWindow(relay: DesktopRelay, onBack: ((() -> Unit)?) -> Unit) {
+    val engine = relay.engine
+    val store = relay.store
+    // While a song simply plays on, only its time moves; the rest of the app is left alone.
+    val live = engine.state.collectAsState()
+    val playback by remember { derivedStateOf { live.value.copy(positionMs = 0, bufferedPositionMs = 0) } }
+    val livePositionMs = remember { { relay.positionMs } }
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) { delay(60_000); value = System.currentTimeMillis() }
+    }
+    val tracks = relay.tracks
+    RelayApp(
+        state = RelayAppState(
+            tracks = tracks,
+            playback = playback,
+            livePositionMs = livePositionMs,
+            library = relay.library,
+            favoriteTrackKeys = store.data.liked,
+            trackFlags = relay.flags,
+            settings = relay.settings,
+            features = emptySet<HostFeature>(),
+            playlists = relay.playlists,
+            playlistTracks = relay.playlistTracks,
+            metadataIgnoredTrackKeys = emptySet(),
+            lyricsText = relay.lyrics,
+            lyricsTrackKey = relay.lyricsKey,
+            lyricsMessage = null,
+            lastFmConnectionState = LastFmConnectionState.SETUP_REQUIRED,
+            lastFmErrorMessage = null,
+            repositoryCatalogs = emptyMap(),
+            repositoryMessages = emptyMap(),
+            volume = store.data.volume,
+            localProfile = LocalProfile(store.data.profileName, store.data.createdAtEpochMs),
+            listeningEvents = relay.listeningEvents,
+            nowEpochMs = now,
+            utcOffsetMs = TimeZone.getDefault().getOffset(now).toLong(),
+            sleepTimer = relay.sleepTimer,
+            sleepLeftMs = relay::sleepLeftMs,
+        ),
+        actions = RelayAppActions(
+            onTrackSelected = { track -> tracks.indexOf(track).takeIf { it >= 0 }?.let { relay.startQueue(tracks, it) } },
+            onPlayTracks = relay::startQueue,
+            onPlayPause = { relay.playPause() },
+            onPrevious = engine::skipPrevious,
+            onNext = engine::skipNext,
+            onSeekTo = engine::seekTo,
+            onRetry = { relay.readLibrary() },
+            onFavoriteToggle = { track -> trackKey(track).let { store.update { withLiked(listOf(it), it !in liked) } } },
+            onLikedChange = { songs, on -> store.update { withLiked(songs.map(::trackKey), on) } },
+            onTrackFlagsChange = { songs, change -> store.update { withFlags(songs.map(::trackKey), change) } },
+            onResumeQueueChange = { relay.changeSettings(relay.settings.copy(resumeQueue = it)) },
+            onChooseStorageRoot = { chooseFolder(window, relay) },
+            onBackupExport = {},
+            onBackupImport = {},
+            onBackupScheduleChange = {},
+            onAutoBackupExpiryChange = {},
+            onCreatePlaylist = { name -> store.update { withPlaylist(name) } },
+            onAddToPlaylist = relay::addToPlaylist,
+            onCreateAndAddToPlaylist = { name, songs -> store.update { withPlaylist(name, songs.map(::trackKey)) } },
+            onPlayPlaylist = { id, index -> relay.playlistTracks[id]?.takeIf { it.isNotEmpty() }?.let { relay.startQueue(it, index) } },
+            onRemovePlaylistEntry = relay::removePlaylistEntry,
+            onMovePlaylistEntry = relay::movePlaylistEntry,
+            onRenamePlaylist = { id, name ->
+                name.trim().take(100).takeIf { it.isNotEmpty() }?.let { store.update { changePlaylist(id) { list -> list.copy(name = it) } } }
+            },
+            onDeletePlaylist = { id -> store.update { copy(playlists = playlists.filterNot { it.id == id }) } },
+            onSaveMetadataOverride = { _, _ -> },
+            onSearchMetadata = { _, _, _ -> },
+            onMetadataReviewIgnored = {},
+            onLoadLyrics = relay::loadLyrics,
+            onSaveLyrics = relay::saveLyrics,
+            onFetchLyrics = {},
+            onImportLyricsFile = { importLyrics(window, relay) },
+            onSelectSleepTimer = relay::sleep,
+            onLastFmAction = {},
+            onProfileNameChange = { name -> store.update { copy(profileName = name.trim().take(40)) } },
+            onBackActionChanged = onBack,
+            onAudioSettingsChange = relay::changeSettings,
+            onShuffleEnabledChange = relay::changeShuffle,
+            onRepeatModeChange = engine::setRepeatMode,
+            onShuffleQueue = relay::shuffleQueue,
+            onPlayQueueIndex = engine::seekToIndex,
+            onRemoveQueueIndex = { index -> relay.applyQueueEdit(removeFromQueue(playback.queue, playback.currentIndex, index)) },
+            onMoveQueueIndex = { from, to -> relay.applyQueueEdit(moveInQueue(playback.queue, playback.currentIndex, from, to)) },
+            onClearQueue = relay::clearQueue,
+            onSaveQueue = relay::saveQueue,
+            soundFrame = engine::soundFrame,
+            onPlayNext = { songs -> relay.applyQueueEdit(playNextInQueue(playback.queue, playback.currentIndex, songs)) },
+            onEnqueue = { songs -> relay.applyQueueEdit(appendToQueue(playback.queue, playback.currentIndex, songs)) },
+            onApplyThemePack = { id -> relay.changeSettings(relay.settings.copy(activeThemePackId = id)) },
+            onOpenExternalUrl = { url -> if (url.startsWith("https://")) runCatching { Desktop.getDesktop().browse(URI(url)) } },
+            onVolumeStep = relay::changeVolume,
+            onAppearanceChange = { relay.changeSettings(relay.settings.copy(appearance = it)) },
+        ),
+    )
+}
+
+private fun chooseFolder(window: Frame, relay: DesktopRelay) {
+    val title = "Choose your music folder"
+    val chosen = if (isMac) {
+        // The Mac's own window for choosing, which Java otherwise only offers for files.
+        System.setProperty("apple.awt.fileDialogForDirectories", "true")
+        try {
+            chooseFile(window, title, relay.musicRoot)
+        } finally {
+            System.setProperty("apple.awt.fileDialogForDirectories", "false")
         }
-        .toList()
-        .sortedBy { it.title.lowercase() }
+    } else {
+        JFileChooser(relay.musicRoot).run {
+            dialogTitle = title
+            fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+            if (showOpenDialog(window) == JFileChooser.APPROVE_OPTION) selectedFile else null
+        }
+    }
+    chosen?.takeIf(File::isDirectory)?.let(relay::changeMusicRoot)
 }
 
-private fun savedMusicRoot(): File? {
-    val saved = preferences.get(MUSIC_ROOT_KEY, null)?.let(::File)?.takeIf(File::isDirectory)
-    return saved ?: File(System.getProperty("user.home"), "Music").takeIf(File::isDirectory)
+private fun importLyrics(window: Frame, relay: DesktopRelay) {
+    val track = relay.engine.state.value.currentTrack ?: return
+    val file = chooseFile(window, "Choose a lyrics file", relay.musicRoot) { it.endsWith(".lrc", true) || it.endsWith(".txt", true) } ?: return
+    if (file.length() < 256 * 1024) runCatching { relay.saveLyrics(track, file.readText()) }
 }
 
-private fun saveMusicRoot(root: File) {
-    preferences.put(MUSIC_ROOT_KEY, root.absolutePath)
+private fun chooseFile(window: Frame, title: String, start: File?, accepts: (String) -> Boolean = { true }): File? {
+    val dialog = FileDialog(window, title, FileDialog.LOAD)
+    dialog.directory = start?.path
+    dialog.setFilenameFilter { _, name -> accepts(name) }
+    dialog.isVisible = true
+    return dialog.file?.let { File(dialog.directory, it) }
 }
-
-private val preferences: Preferences by lazy { Preferences.userRoot().node("dev/relay/music") }
-private val SUPPORTED_EXTENSIONS = setOf("wav", "mp3", "flac")
-private const val MUSIC_ROOT_KEY = "musicRoot"

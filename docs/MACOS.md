@@ -1,0 +1,44 @@
+# Relay for Mac
+
+`desktopApp` is Relay for Apple silicon Macs with macOS 11 or later. It shows the same screens as the Android app, from
+`composeApp`, so a change there reaches both. What only a computer needs is in `desktopApp`:
+
+| File | What it does |
+| --- | --- |
+| `Main.kt` | The window, the menu bar, and `RelayAppState` and `RelayAppActions` for the shared screens |
+| `DesktopRelay.kt` | Joins the library, the player and what is saved |
+| `DesktopLibrary.kt` | Reads the songs, tags and covers in the music folder |
+| `DesktopPlayerEngine.kt` | The queue, repeat, and going on to the next song |
+| `NativeAudio.kt`, `cpp/relay_audio.c` | The sound: miniaudio for MP3, FLAC and WAV, macOS itself for AAC, Apple Lossless and AIFF |
+| `DesktopStore.kt` | Settings, likes, playlists, lyrics, plays and the queue, in `~/Library/Application Support/Relay/relay.json` |
+
+`RelayAppState.features` says which `HostFeature`s a platform has. The shared screens hide the rest, so a feature that comes
+to the Mac later only has to be added to that set and given its actions.
+
+## Not on the Mac yet
+
+- Looking up or editing song details, and fetching lyrics online
+- Last.fm, backups, and playing together with other devices
+- Sources and downloads
+- Equaliser, bass, fades and crossfade
+- Deleting song files, importing theme packs, an own background picture
+- Media keys and the Now Playing panel of macOS
+- OGG and Opus files
+
+Changing the speed also changes the pitch.
+
+## Build
+
+On a Mac with JDK 17 and the Android SDK:
+
+```bash
+./gradlew :desktopApp:run          # try it
+./gradlew :desktopApp:test
+./gradlew :desktopApp:packageDmg   # desktopApp/build/compose/binaries/main/dmg
+```
+
+The `macos-app` workflow does the same on GitHub's Mac. The app has no Apple certificate, so macOS stops it the first time:
+open it once, then choose **System Settings > Privacy & Security > Open Anyway**.
+
+On Linux `:desktopApp:run` and `:desktopApp:test` work too, for development. `RELAY_HOME` moves the saved files, and
+`RELAY_AUDIO_NULL=1` plays to nowhere on a computer without speakers.

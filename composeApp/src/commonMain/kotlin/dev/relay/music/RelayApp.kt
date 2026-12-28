@@ -38,6 +38,9 @@ import dev.relay.music.ui.applyAppearance
 import dev.relay.music.ui.applyThemePack
 import androidx.compose.ui.graphics.ImageBitmap
 
+/** Parts of Relay that not every device it runs on has yet. What is missing is left out of the menus. */
+enum class HostFeature { SOUND_EFFECTS, TRACKING, EDIT_DETAILS, FIND_LYRICS, BACKUP, DOWNLOADS, SOURCES }
+
 /** Everything Relay renders. Platform hosts assemble this from their own services and storage. */
 data class RelayAppState(
     val tracks: List<Track>,
@@ -51,6 +54,7 @@ data class RelayAppState(
     val favoriteTrackKeys: Set<String>,
     val trackFlags: Map<String, TrackFlags>,
     val settings: RelaySettings,
+    val features: Set<HostFeature> = HostFeature.entries.toSet(),
     /** True on hosts with source extensions, where the quality preference can be applied. */
     val supportsAudioQuality: Boolean = false,
     val playlists: List<Playlist>,

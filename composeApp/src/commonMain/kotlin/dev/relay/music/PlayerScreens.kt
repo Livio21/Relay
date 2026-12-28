@@ -335,7 +335,7 @@ private fun PlayerOptionsMenu(player: PlayerFunctions, shown: Set<PressPoint>) {
             OptionRow("sleep timer", "Choose when playback should pause", { player.onSheet(PlayerSheet.SLEEP) }, value = options.sleepValue)
         }
         options.onEditLyrics?.let { OptionRow("edit lyrics", "Edit local lyrics", it) }
-        OptionRow("fetch lyrics", FETCH_LYRICS_LABEL, { player.fetchLyrics?.invoke() }, value = "", enabled = player.fetchLyrics != null)
+        if (options.onFetchLyrics != null) OptionRow("fetch lyrics", FETCH_LYRICS_LABEL, { player.fetchLyrics?.invoke() }, value = "", enabled = player.fetchLyrics != null)
         options.onImportLyricsFile?.let { OptionRow("import lyrics file", "Import an .lrc file for this track", it) }
         options.onExportLyricsFile?.let { OptionRow("export lyrics file", "Save this track's lyrics as an .lrc file", it) }
     }
@@ -352,6 +352,7 @@ private val PlayerFunctions.fetchLyrics: (() -> Unit)?
 
 @Composable
 internal fun FetchLyricsAction(player: PlayerFunctions, modifier: Modifier = Modifier) {
+    if (player.options.onFetchLyrics == null) return
     val fetch = player.fetchLyrics
     TransportAction("FETCH LYRICS", FETCH_LYRICS_LABEL, fetch != null, { fetch?.invoke() }, modifier)
 }

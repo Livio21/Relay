@@ -22,6 +22,7 @@ relicenses these dependencies.
 | org.jetbrains.kotlinx:kotlinx-coroutines-core / -android | 1.11.0 | Apache-2.0 |
 | org.jetbrains.kotlinx:kotlinx-serialization-json | 1.11.0 | Apache-2.0 |
 | com.squareup.okio:okio | 3.16.20 | Apache-2.0 |
+| net.jthink:jaudiotagger (Mac app only) | 3.0.1 | LGPL-2.1-or-later |
 | com.google.zxing:core | 3.5.3 | Apache-2.0 |
 | com.journeyapps:zxing-android-embedded | 4.3.0 | Apache-2.0 |
 

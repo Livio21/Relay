@@ -1,0 +1,72 @@
+name: macos-app
+
+# Builds Relay for Apple silicon Macs. It isn't signed with an Apple certificate, see docs/MACOS.md.
+on:
+  push:
+    branches: [macos-app]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Mac app tests, with the real audio library
+        run: ./gradlew :desktopApp:test
+
+      - name: Build the app
+        run: ./gradlew :desktopApp:packageDmg
+
+      - name: Check the app
+        run: |
+          app=$(find desktopApp/build/compose/binaries/main/app -name Relay.app -maxdepth 2)
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo -archs "$app/Contents/MacOS/Relay"
+          plutil -p "$app/Contents/Info.plist"
+
+      # Opens the packaged app with one song and leaves a picture of it beside the app.
+      - name: Open the app once
+        run: |
+          app=$(find "$PWD/desktopApp/build/compose/binaries/main/app" -name Relay.app -maxdepth 2)
+          mkdir -p check/home check/music
+          say -o check/music/hello.aiff "Relay on a Mac"
+          afconvert -f m4af -d aac check/music/hello.aiff "check/music/Hello from a Mac.m4a"
+          rm check/music/hello.aiff
+          printf '{"musicRoot":"%s/check/music"}' "$PWD" > check/home/relay.json
+          RELAY_HOME="$PWD/check/home" RELAY_AUDIO_NULL=1 "$app/Contents/MacOS/Relay" > check/relay.log 2>&1 &
+          relay=$!
+          sleep 20
+          kill -0 "$relay"
+          screencapture -x check/relay.png || true
+          grep -q "Hello from a Mac" check/home/library.json
+          kill "$relay"
+          cat check/relay.log
+
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: relay-macos
+          path: desktopApp/build/compose/binaries/main/dmg/*.dmg
+          retention-days: 5
+
+      - name: Upload the check
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relay-macos-check
+          path: check
+          retention-days: 5

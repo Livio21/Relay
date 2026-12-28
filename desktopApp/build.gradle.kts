@@ -2,6 +2,7 @@ plugins {
     id("org.jetbrains.kotlin.jvm")
     alias(libs.plugins.jetbrains.compose)
     alias(libs.plugins.kotlin.compose.compiler)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
@@ -13,29 +14,43 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.ktor.serialization.kotlinx.json)
+    implementation(libs.jaudiotagger)
     testImplementation(kotlin("test"))
 }
 
-val nativeOutput = layout.buildDirectory.dir("generated/native/macos-arm64")
+// The app ships for Apple silicon. The Linux library is for running and testing it on other computers.
+val onMac = System.getProperty("os.name").startsWith("Mac")
+val nativeOutput = layout.buildDirectory.dir("generated/native")
 val compileNativeAudio = tasks.register<Exec>("compileNativeAudio") {
-    val javaHome = javaToolchains.launcherFor {
+    val javaInclude = javaToolchains.launcherFor {
         languageVersion.set(JavaLanguageVersion.of(17))
-    }.get().metadata.installationPath.asFile
-    val output = nativeOutput.get().file("librelay_audio.dylib").asFile
+    }.get().metadata.installationPath.asFile.resolve("include")
+    val sources = fileTree("src/main/cpp")
+    val output = nativeOutput.get().file(System.mapLibraryName("relay_audio")).asFile
+    inputs.files(sources)
+    outputs.file(output)
     doFirst { output.parentFile.mkdirs() }
     commandLine(
-        "clang", "-dynamiclib", "-O2",
-        "-I${javaHome.resolve("include")}",
-        "-I${javaHome.resolve("include/darwin")}",
-        "-o", output,
-        file("src/main/cpp/relay_audio.c"),
-        "-framework", "AudioToolbox", "-framework", "AudioUnit", "-framework", "CoreAudio",
+        if (onMac) listOf("clang", "-dynamiclib", "-arch", "arm64", "-mmacosx-version-min=11.0") else listOf("cc", "-shared", "-fPIC"),
+    )
+    args("-O2", "-I$javaInclude", "-I${javaInclude.resolve(if (onMac) "darwin" else "linux")}")
+    args("-o", output, file("src/main/cpp/relay_audio.c"))
+    args(
+        if (onMac) listOf("AudioToolbox", "AudioUnit", "CoreAudio", "CoreFoundation").flatMap { listOf("-framework", it) }
+        else listOf("-lm", "-lpthread", "-ldl"),
     )
 }
 
 tasks.processResources {
     dependsOn(compileNativeAudio)
-    from(nativeOutput) { into("native/macos-arm64") }
+    from(nativeOutput) { into("native") }
+}
+
+tasks.test {
+    // Plays to nowhere, since a build server has no speakers.
+    environment("RELAY_AUDIO_NULL", "1")
+    // File names in any language, which a Mac has by itself.
+    if (!onMac) environment("LC_ALL", "C.UTF-8")
 }
 
 compose.desktop {
@@ -44,8 +59,23 @@ compose.desktop {
         nativeDistributions {
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg)
             packageName = "Relay"
+            description = "Relay music player"
+            modules("jdk.unsupported")
             // Mirrors RELAY_VERSION's numeric triple (see gradle.properties).
             packageVersion = providers.gradleProperty("RELAY_VERSION").get().removeSuffix("-SNAPSHOT")
+            macOS {
+                bundleID = "dev.relay.music.desktop"
+                appCategory = "public.app-category.music"
+                minimumSystemVersion = "11.0"
+                iconFile.set(file("icons/Relay.icns"))
+                // macOS shows these when it asks whether Relay may open the folder.
+                infoPlist {
+                    extraKeysRawXml = listOf(
+                        "NSAppleMusicUsageDescription", "NSDesktopFolderUsageDescription", "NSDocumentsFolderUsageDescription",
+                        "NSDownloadsFolderUsageDescription", "NSRemovableVolumesUsageDescription", "NSNetworkVolumesUsageDescription",
+                    ).joinToString("\n") { "<key>$it</key><string>Relay plays the music in the folder you choose.</string>" }
+                }
+            }
         }
     }
 }
