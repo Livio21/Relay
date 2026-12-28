@@ -82,13 +82,14 @@ import dev.relay.music.ui.rememberRelayReduceMotion
 
 private val BAR_HEIGHT = 86.dp
 private val BAR_COVER = 52.dp
+private val BAR_COVER_TOP = 17.dp
 private val PANEL_WIDTH = 330.dp
 private val WIDE = 1200.dp
 private val GROWS = tween<Float>(550, easing = CubicBezierEasing(0.3f, 0.7f, 0.2f, 1f))
 
 /**
- * Relay in a wide window on a computer: the player along the top, the music under it, and the full
- * player that the cover in the bar grows into. [content] is what the current page shows under the titles.
+ * Relay in a wide window on a computer: the music, the player along the bottom, and the full player
+ * that the cover in the bar grows into. [content] is what the current page shows under the titles.
  */
 @Composable
 internal fun DesktopView(
@@ -126,22 +127,20 @@ internal fun DesktopView(
     val queueList = remember { LazyListState((player.playback.currentIndex - 1).coerceAtLeast(0)) }
     // Another layout has its own cover, or none, so nothing can fly there.
     val flies = RelayPresentation.layout == StandardLayout && player.track != null
-    val barCover = Offset((if (window.buttonsWidth > 0.dp) window.buttonsWidth else 24.dp).value, 17f)
+    val barCover = Offset(24f, (height - BAR_HEIGHT + BAR_COVER_TOP).value)
 
     Box(Modifier.fillMaxSize().onGloballyPositioned { root = it }) {
         if (underneath) Column(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - grown.value }) {
-            PlayerBar(player, width, barCover.x.dp, coverShown = { !flies || grown.value == 0f }, onPlayer)
-            Rule()
             val panelWidth = if (!panels.lyrics && !panels.queue) 0.dp else if (width >= WIDE) PANEL_WIDTH else 290.dp
-            Row(Modifier.fillMaxSize()) {
-                Column(Modifier.weight(1f).fillMaxHeight().background(RelayColors.Ink)) {
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+                Column(Modifier.weight(1f).fillMaxHeight().background(RelayColors.Ink).padding(top = window.buttonsHeight)) {
                     TitleRow(page, query, onQuery, panels, onSection, onPlayer, hasSources, width - panelWidth)
                     Rule()
                     Box(Modifier.fillMaxSize()) { content(toRoot) }
                 }
                 if (panelWidth > 0.dp) {
                     UprightRule()
-                    Column(Modifier.width(panelWidth).fillMaxHeight()) {
+                    Column(Modifier.width(panelWidth).fillMaxHeight().padding(top = window.buttonsHeight)) {
                         if (panels.lyrics) Column(if (panels.queue) Modifier.height(304.dp) else Modifier.weight(1f)) {
                             PanelHead("LYRICS", "Close the lyrics") { panels.toggleLyrics(false) }
                             LyricsWords(player, 20f, Modifier.weight(1f).padding(horizontal = 4.dp))
@@ -151,6 +150,8 @@ internal fun DesktopView(
                     }
                 }
             }
+            Rule()
+            PlayerBar(player, width, barCover.x.dp, coverShown = { !flies || grown.value == 0f }, onPlayer)
         }
         if (overIt || open) {
             behindPlayer { grown.value }
@@ -159,7 +160,7 @@ internal fun DesktopView(
                 sectionName(page.view), toRoot, onBack, onRemoveFromQueue, onMoveInQueue,
             )
         }
-        panels.sheet?.let { sheet -> SheetCard(player, sheet, top = if (open) 84.dp else BAR_HEIGHT) { panels.sheet = null } }
+        panels.sheet?.let { sheet -> SheetCard(player, sheet, underButtons = open) { panels.sheet = null } }
         places.menu?.let { menu -> SongMenuCard(menu, songs) { places.menu = null } }
         DraggedSongs(places.drag)
     }
@@ -177,7 +178,7 @@ private fun PlayerBar(player: PlayerFunctions, width: Dp, coverX: Dp, coverShown
         val mouse = remember { MutableInteractionSource() }
         Box(
             Modifier
-                .absoluteOffset(coverX, 17.dp)
+                .absoluteOffset(coverX, BAR_COVER_TOP)
                 .size(BAR_COVER)
                 .graphicsLayer { alpha = if (coverShown()) 1f else 0f }
                 .semantics { contentDescription = "Open the player" }
@@ -517,15 +518,15 @@ private fun UnderCover(player: PlayerFunctions, withVolume: Boolean, modifier: M
     if (withVolume && player.has(TurnPoint.VOLUME)) VolumeSlider(player, 160.dp, Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp))
 }
 
-/** The options of a control, in a card under the buttons at the top right. */
+/** The options of a control, in a card beside the buttons: under them in the full player, over them in the bar. */
 @Composable
-private fun SheetCard(player: PlayerFunctions, sheet: PlayerSheet, top: Dp, onClose: () -> Unit) {
+private fun SheetCard(player: PlayerFunctions, sheet: PlayerSheet, underButtons: Boolean, onClose: () -> Unit) {
     CloseOnBack(onClose)
     Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }) {
         Column(
             Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = top, end = 24.dp)
+                .align(if (underButtons) Alignment.TopEnd else Alignment.BottomEnd)
+                .padding(top = if (underButtons) 84.dp else 0.dp, end = 24.dp, bottom = if (underButtons) 0.dp else BAR_HEIGHT)
                 .width(340.dp)
                 .heightIn(max = 460.dp)
                 .background(RelayColors.Panel)

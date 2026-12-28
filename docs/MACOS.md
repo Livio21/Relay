@@ -22,7 +22,7 @@ A window of at least 900 by 560 shows the desktop view, a smaller one the phone'
 | File | What it does |
 | --- | --- |
 | `DesktopWindow.kt` | What the host and the screens tell each other: the small player, menu commands, the window's own buttons |
-| `DesktopView.kt` | The player bar, the panels for lyrics and queue, the full player its cover grows into, the small player |
+| `DesktopView.kt` | The player bar along the bottom, the panels for lyrics and queue, the full player its cover grows into, the small player |
 | `DesktopColumns.kt` | Artists, albums and songs, choosing several songs, the right click menu, dragging into the queue |
 
 `RelayAppState.window` turns it on; Android leaves it null. The Standard, Wheel, Cassette and Pocket layouts and the cover's

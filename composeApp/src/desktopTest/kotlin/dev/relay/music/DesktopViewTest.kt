@@ -28,7 +28,7 @@ class DesktopViewTest {
             Track("$a-$i", "local", "file:///$a-$i.wav", "$name ${a + 1}", artist, album, durationMs = 150_000L + 11_000 * i, artworkUri = sampleCover(album).toURI().toString(), trackNumber = i + 1)
         }
     }
-    private val window = DesktopWindow(buttonsWidth = 92.dp)
+    private val window = DesktopWindow(buttonsWidth = 92.dp, buttonsHeight = 28.dp)
     private var played: Track? = null
     private var inserted: Pair<List<Track>, Int>? = null
     private var back: (() -> Unit)? = null
@@ -73,10 +73,10 @@ class DesktopViewTest {
         window.send(DesktopCommand.QUEUE)
     }
     @Test fun artistAndAlbum() {
-        shot("columns-artist") { click(100, 320) }
+        shot("columns-artist") { click(100, 261) }
         assertTrue(back != null)
     }
-    @Test fun fullPlayer() = shot("full-cover-only") { click(118, 43) }
+    @Test fun fullPlayer() = shot("full-cover-only") { click(50, 857) }
     @Test fun fullPlayerWithBoth() = shot("full-both") {
         window.send(DesktopCommand.LYRICS); window.send(DesktopCommand.QUEUE); window.send(DesktopCommand.FULL_PLAYER)
     }
@@ -118,31 +118,33 @@ class DesktopViewTest {
         shot("played") {
             settle(500)
             repeat(2) { i ->
-                sendPointerEvent(PointerEventType.Press, at(700, 280), timeMillis = 5_000L + i * 100)
-                sendPointerEvent(PointerEventType.Release, at(700, 280), timeMillis = 5_040L + i * 100)
+                sendPointerEvent(PointerEventType.Press, at(700, 221), timeMillis = 5_000L + i * 100)
+                sendPointerEvent(PointerEventType.Release, at(700, 221), timeMillis = 5_040L + i * 100)
             }
         }
         assertTrue(played != null)
     }
 
     @Test fun rightClickOnTwoSongs() = shot("menu") {
-        click(700, 270)
-        click(700, 334, PointerKeyboardModifiers(isShiftPressed = true))
-        click(700, 302, secondary = true)
+        click(700, 211)
+        click(700, 275, PointerKeyboardModifiers(isShiftPressed = true))
+        click(700, 243, secondary = true)
     }
+
+    @Test fun menuAboveThePlayer() = shot("menu-low") { click(700, 780, secondary = true) }
 
     @Test fun songsDropIntoTheQueue() {
         shot("dragged") {
             window.send(DesktopCommand.QUEUE)
-            click(600, 270)
-            click(600, 334, PointerKeyboardModifiers(isShiftPressed = true))
-            sendPointerEvent(PointerEventType.Press, at(600, 302), timeMillis = 9_000)
-            sendPointerEvent(PointerEventType.Move, at(800, 310), timeMillis = 9_050, buttons = PointerButtons(isPrimaryPressed = true))
+            click(600, 211)
+            click(600, 275, PointerKeyboardModifiers(isShiftPressed = true))
+            sendPointerEvent(PointerEventType.Press, at(600, 243), timeMillis = 9_000)
+            sendPointerEvent(PointerEventType.Move, at(800, 251), timeMillis = 9_050, buttons = PointerButtons(isPrimaryPressed = true))
             settle(200)
-            sendPointerEvent(PointerEventType.Move, at(1250, 260), timeMillis = 9_100, buttons = PointerButtons(isPrimaryPressed = true))
+            sendPointerEvent(PointerEventType.Move, at(1250, 201), timeMillis = 9_100, buttons = PointerButtons(isPrimaryPressed = true))
             settle(300)
             write(render(sceneTimeMs * 1_000_000), "desktop/dragging.png")
-            sendPointerEvent(PointerEventType.Release, at(1250, 260), timeMillis = 9_200)
+            sendPointerEvent(PointerEventType.Release, at(1250, 201), timeMillis = 9_200)
         }
         assertEquals(3, inserted?.first?.size)
         assertTrue(inserted!!.second in 1..3)
