@@ -708,6 +708,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
         uri ?: return@registerForActivityResult
+        val sameFolder = relaySettings.storageRootUri == uri.toString()
         activityScope.launch {
             val result = runCatching {
                 contentResolver.takePersistableUriPermission(
@@ -726,8 +727,25 @@ class MainActivity : ComponentActivity() {
                 if (result.isSuccess) "Relay storage folder selected." else "Could not use that folder.",
                 longLength = true,
             )
-            if (result.isSuccess) refreshLibrary()
+            if (result.isSuccess) {
+                refreshLibrary()
+                // Choosing the same folder again only renews Android's permission.
+                if (!sameFolder) offerFoundBackup(uri)
+            }
         }
+    }
+
+    private suspend fun offerFoundBackup(folder: Uri) {
+        val found = backupRestore.newestBackup(folder) ?: return
+        val day = android.text.format.DateUtils.formatDateTime(
+            this, found.savedAtEpochMs, android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_MONTH,
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Found a backup from $day")
+            .setMessage("This folder has a Relay backup. Do you want to restore it? You can choose what to bring back.")
+            .setNegativeButton("Not now", null)
+            .setPositiveButton("Restore") { _, _ -> chooseRestoreSections(found.contents) }
+            .show()
     }
 
     private val backupImportLauncher = registerForActivityResult(
