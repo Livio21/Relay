@@ -109,8 +109,8 @@ internal fun rememberSoundMotion(calm: Boolean = rememberRelayReduceMotion() || 
 /** How far the picture of the music has faded in over the cover, from 0 to 1. */
 @Composable
 internal fun rememberPictureFade(shown: Boolean): () -> Float {
-    // It starts at nothing, so a cover that has just travelled here is seen arriving first.
-    val fade = remember { Animatable(0f) }
+    // Only a change of choice fades: a cover arrives here with its picture already on it.
+    val fade = remember { Animatable(if (shown) 1f else 0f) }
     LaunchedEffect(shown) { fade.animateTo(if (shown) 1f else 0f, tween(PICTURE_FADE_MS)) }
     return { fade.value }
 }

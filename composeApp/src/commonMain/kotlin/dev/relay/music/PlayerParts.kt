@@ -226,8 +226,8 @@ internal fun CoverAndPicture(player: PlayerFunctions, modifier: Modifier, whole:
         player.cover,
         Modifier.fillMaxSize(),
         description = "Album cover for ${player.album}",
-        main = true,
         whole = whole,
+        travels = false,
         emptyLabel = "NO ARTWORK",
         onShown = onShown,
     )

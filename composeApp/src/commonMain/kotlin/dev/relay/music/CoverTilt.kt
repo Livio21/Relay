@@ -1,7 +1,5 @@
 package dev.relay.music
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -30,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
@@ -125,7 +124,8 @@ internal class CoverMotion {
 /**
  * A cover that turns under a finger, the mouse or with the phone, with the chosen material on it. It
  * only watches the touches, so taps, holds and slides work as before. [content] draws the cover
- * and passes its picture on, so the material lies on the picture and not on the room around it.
+ * and passes its picture on, so the material lies on the picture and not on the room around it. On its
+ * way to another page it keeps its material, its turn and all else that [content] draws.
  */
 @Composable
 internal fun TiltingCover(cover: String?, modifier: Modifier, whole: Boolean, content: @Composable BoxScope.((Painter) -> Unit) -> Unit) {
@@ -157,7 +157,8 @@ internal fun TiltingCover(cover: String?, modifier: Modifier, whole: Boolean, co
             }
         }
     }
-    Box(modifier.then(watch)) {
+    val look = rememberGraphicsLayer()
+    Box(modifier.then(watch).movingCover(cover, picture, main = true, whole = whole, look = look).keepLook(look)) {
         Box(
             Modifier.fillMaxSize().graphicsLayer {
                 if (!turns) return@graphicsLayer
@@ -170,27 +171,22 @@ internal fun TiltingCover(cover: String?, modifier: Modifier, whole: Boolean, co
             val shape = picture?.intrinsicSize
             if (cover != null && shape != null && material != CoverMaterial.NONE) {
                 val place = if (whole && shape.isSpecified && shape.minDimension > 0f) Modifier.align(Alignment.Center).aspectRatio(shape.width / shape.height) else Modifier.fillMaxSize()
-                MaterialOnCover(material, RelayPresentation.coverShine.amount, degrees, motion, { surface?.coverIsAway == true }, place)
+                MaterialOnCover(material, RelayPresentation.coverShine.amount, degrees, motion, place)
             }
         }
     }
 }
 
 @Composable
-private fun MaterialOnCover(material: CoverMaterial, shine: Float, degrees: Float, motion: CoverMotion, away: () -> Boolean, modifier: Modifier) {
+private fun MaterialOnCover(material: CoverMaterial, shine: Float, degrees: Float, motion: CoverMotion, modifier: Modifier) {
     val hides = remember { shaderBrush(COVER_MATERIAL_SHADER) }
     val lights = remember { shaderBrush(COVER_MATERIAL_SHADER) }
-    // It starts at nothing, so a cover that has just travelled here is seen arriving first.
-    val fade = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { fade.animateTo(1f, tween(FADE_MS)) }
-    val strength = { if (away()) 0f else fade.value }
-    if (hides == null || lights == null) return PlainShine(shine, motion, modifier.graphicsLayer { alpha = strength() })
+    if (hides == null || lights == null) return PlainShine(shine, motion, modifier)
     @Composable
     fun Pass(brush: (FloatArray) -> Brush, light: Boolean) {
         val numbers = remember { FloatArray(9) }
         Canvas(
             modifier.graphicsLayer {
-                alpha = strength()
                 if (light) blendMode = BlendMode.Plus
                 // Kept as a picture, so it is only worked out again when the cover turns.
                 compositingStrategy = CompositingStrategy.Offscreen
@@ -225,4 +221,3 @@ private const val CAMERA_WIDTHS = 1.9f
 /** Compose counts the distance of its camera in steps of 72 pixels. */
 private const val CAMERA_UNIT = 72f
 private const val RADIANS = PI.toFloat() / 180f
-private const val FADE_MS = 350

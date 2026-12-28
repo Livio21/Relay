@@ -50,7 +50,8 @@ internal fun RoundPicture(uri: String, modifier: Modifier = Modifier, descriptio
 
 /**
  * One album cover, wherever it is shown. Covers with the same address travel between pages;
- * [main] marks the page's own cover, and [whole] shows all of a picture that is not square.
+ * [main] marks the page's own cover, and [whole] shows all of a picture that is not square. One that
+ * lies in something that travels by itself has [travels] off.
  * [onShown] gets the picture once there is one to see.
  */
 @Composable
@@ -60,6 +61,7 @@ internal fun RelayCover(
     description: String? = null,
     main: Boolean = false,
     whole: Boolean = false,
+    travels: Boolean = true,
     emptyLabel: String = "NO ART",
     onShown: (Painter) -> Unit = {},
 ) {
@@ -77,7 +79,7 @@ internal fun RelayCover(
     val tell by rememberUpdatedState(onShown)
     LaunchedEffect(shown) { shown?.let { tell(it) } }
     val scale = if (whole) ContentScale.Fit else ContentScale.Crop
-    Box(modifier.movingCover(uri, shown, main, whole)) {
+    Box(if (travels) modifier.movingCover(uri, shown, main, whole) else modifier) {
         if (loaded == null && standIn != null) Image(standIn, null, Modifier.fillMaxSize(), contentScale = scale)
         AsyncImage(
             model = uri,

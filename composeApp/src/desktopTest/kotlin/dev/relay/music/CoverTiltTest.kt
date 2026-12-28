@@ -52,6 +52,9 @@ class CoverTiltTest {
         }
     }
 
+    /** A long name scrolls by, which would count as a difference between two pictures. */
+    private fun shortNames() = coveredTracks().map { it.copy(title = "Slow Return") }
+
     private fun ImageComposeScene.touch(type: PointerEventType, x: Float, y: Float) =
         sendPointerEvent(type, Offset(x, y), timeMillis = sceneTimeMs, type = PointerType.Touch)
 
@@ -110,20 +113,47 @@ class CoverTiltTest {
     }
 
     @Test
-    fun everyLayoutHasTheMaterialOnItsCover() {
-        // Pocket opens on its menu, one step before the cover.
-        for (layout in listOf(PlayerLayoutChoice.STANDARD, PlayerLayoutChoice.WHEEL, PlayerLayoutChoice.CASSETTE)) {
+    fun theLayoutsWithALargeCoverHaveTheMaterialOnIt() {
+        // Pocket opens on its menu, one step before the cover, and on the cassette the cover is printed on the label.
+        for (layout in listOf(PlayerLayoutChoice.STANDARD, PlayerLayoutChoice.WHEEL)) {
             fun player(material: CoverMaterial): Image {
                 lateinit var image: Image
                 val look = Appearance(playerLayout = layout, coverMaterial = material)
                 applyAppearance(look)
-                val state = sampleState(coveredTracks()).run { copy(settings = settings.copy(appearance = look)) }
+                val state = sampleState(shortNames()).run { copy(settings = settings.copy(appearance = look)) }
                 screenshot("cover-on-$layout-$material.png", interact = { image = settle() }) {
                     RelayAppContent(state, sampleActions(), initialDestination = RelayDestination(NOW_PLAYING_VIEW))
                 }
                 return image
             }
             assertTrue(difference(player(CoverMaterial.NONE), player(CoverMaterial.CD_CASE)) > 0.02f, "$layout shows no material")
+        }
+    }
+
+    /** Opens the player from the small one and goes back again, a frame at a time. */
+    @Test
+    fun theMaterialTravelsWithTheCoverAndNothingAppearsOnArrival() {
+        val look = Appearance(coverMaterial = CoverMaterial.CD_CASE)
+        applyAppearance(look)
+        var back: (() -> Unit)? = null
+        val state = sampleState(shortNames()).run { copy(settings = settings.copy(appearance = look)) }
+        screenshot("cover-travelled.png", interact = {
+            fun travel(name: String): List<Image> = (0..45).map { at -> frame().also { if (at in listOf(8, 16, 24, 30)) write(it, "cover-$name-$at.png") } }
+            fun check(frames: List<Image>, rest: Image) {
+                val left = frames.map { difference(it, rest) }
+                // The way ends in ever smaller steps, so the last picture on the way is the one at rest.
+                val steps = left.zipWithNext { a, b -> abs(a - b) }
+                val landing = left.indexOfFirst { it < 0.05f }
+                assertTrue(landing > 5, "no way seen: $left")
+                assertTrue(steps.drop(landing - 3).all { it < 1f }, "something appears on arrival: $left")
+            }
+            tap(200f, 1610f)
+            val there = travel("goes")
+            check(there, settle())
+            back!!()
+            check(travel("returns"), settle())
+        }) {
+            RelayAppContent(state, sampleActions().copy(onBackActionChanged = { back = it }), initialDestination = RelayDestination(LIBRARY_VIEW))
         }
     }
 }
