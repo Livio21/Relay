@@ -2,9 +2,6 @@ package dev.relay.music.library
 
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import dev.relay.music.extension.ExtensionCatalogEntry
@@ -22,7 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Offline download management: saving details, repair, deletion, storage limits, automatic cleanup. */
+/** Offline download management: saving details, deletion, storage limits, automatic cleanup. */
 internal class DownloadsController(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -34,10 +31,6 @@ internal class DownloadsController(
     private val sources: ExtensionSourceCoordinator,
     private val enabledSources: () -> List<Pair<InstalledExtension, ExtensionCatalogEntry>>,
 ) {
-    /** Text for the downloads list while a repair runs, null otherwise. */
-    var repairProgress: String? by mutableStateOf(null)
-        private set
-
     /** Records a finished download with everything the source said about it. */
     suspend fun save(track: Track, file: RemoteTrackDownloadResult.Success) = withContext(Dispatchers.IO) {
         val previous = dao.offlineDownload(track.sourceId, track.id)
@@ -52,33 +45,26 @@ internal class DownloadsController(
             artworkUri = previous?.artworkUri,
             artworkHue = previous?.artworkHue,
         )
-        saveDetails(download, track)
+        val saved = saveDetails(download, track)
+        // The song is kept as it was downloaded when its file can't take the details.
+        val written = SongFiles.write(
+            context,
+            saved.documentUri,
+            track.copy(
+                id = saved.documentUri, title = saved.title.orEmpty(), artist = saved.artist.orEmpty(), album = saved.album,
+                albumArtist = saved.albumArtist, releaseDate = saved.releaseDate, artworkUri = saved.artworkUri,
+            ),
+        )
+        if (written is RewriteResult.Written) dao.saveOfflineDownload(saved.copy(sizeBytes = written.sizeBytes))
         if (previous != null && previous.documentUri != file.documentUri) deleteFile(previous)
     }
 
-    /** Asks each source again about downloads saved without details, one song at a time. */
-    fun repairDetails() {
-        if (repairProgress != null) return
-        scope.launch {
-            try {
-                val broken = withContext(Dispatchers.IO) { dao.offlineDownloadList() }.filter { it.needsDetails }
-                var repaired = 0
-                broken.forEachIndexed { index, download ->
-                    repairProgress = "REPAIRING ${index + 1} OF ${broken.size}"
-                    val title = download.title?.takeIf { it.isMeaningfulMetadata() } ?: return@forEachIndexed
-                    val known = Track(
-                        id = download.trackId, sourceId = download.sourceId, playbackUri = "", title = title, artist = "",
-                    )
-                    val found = sources.findAgain(known, enabledSources()) ?: return@forEachIndexed
-                    val saved = withContext(Dispatchers.IO) { saveDetails(download, found) }
-                    if (!saved.needsDetails) repaired++
-                }
-                if (repaired > 0) onLibraryChanged()
-                messenger.info(downloadRepairSummary(repaired, broken.size), longLength = true)
-            } finally {
-                repairProgress = null
-            }
-        }
+    /** What the song's source says about it now, with its cover saved. Null when the source doesn't have it any more. */
+    suspend fun askSourceAgain(download: OfflineDownloadEntity): Track? {
+        val title = download.title?.takeIf { it.isMeaningfulMetadata() } ?: return null
+        val known = Track(id = download.trackId, sourceId = download.sourceId, playbackUri = "", title = title, artist = "")
+        val found = sources.findAgain(known, enabledSources()) ?: return null
+        return withContext(Dispatchers.IO) { found.copy(artworkUri = saveDetails(download, found).artworkUri) }
     }
 
     /** The text is saved before the cover is fetched, so a slow or missing cover costs nothing else. */
@@ -193,10 +179,4 @@ internal class DownloadsController(
             }
         }
     }
-}
-
-internal fun downloadRepairSummary(repaired: Int, checked: Int): String = when {
-    checked == 0 -> "Every download already has its details."
-    repaired == checked -> "Repaired the details of $repaired download${if (repaired == 1) "" else "s"}."
-    else -> "Repaired $repaired of $checked downloads. The rest had no exact match at their source."
 }

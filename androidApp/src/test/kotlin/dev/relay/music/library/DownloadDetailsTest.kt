@@ -21,7 +21,6 @@ class DownloadDetailsTest {
 
     @Test
     fun savesEveryDetailTheSourceSends() {
-        assertFalse(download.needsDetails)
         assertEquals(
             listOf("Halo", "Beyoncé", "I Am", "Beyoncé", "2008-11-18"),
             listOf(download.title, download.artist, download.album, download.albumArtist, download.releaseDate),
@@ -72,10 +71,39 @@ class DownloadDetailsTest {
     }
 
     @Test
-    fun theRepairMessageSaysWhatHappened() {
-        assertTrue("already" in downloadRepairSummary(0, 0))
-        assertEquals("Repaired the details of 1 download.", downloadRepairSummary(1, 1))
-        assertTrue(downloadRepairSummary(2, 5).startsWith("Repaired 2 of 5"))
+    fun findsTheDownloadsWhoseFilesLackDetails() {
+        val coded = "content://relay/tree/downloads%2FBlue_Line-0123456789ab.mp3"
+        val whole = file(coded).copy(artist = "Someone", album = "Low Tide", artworkUri = "file:///covers/a")
+        val untitled = file(coded).copy(title = "")
+        val songs = listOf(whole, whole.copy(artworkUri = null), untitled, file("content://relay/tree/Music%2FMine.mp3"), untitled.copy(id = coded.replace("mp3", "wav")))
+
+        val found = downloadsToFix(songs, DownloadDetails(emptyList()))
+
+        assertEquals(listOf("Halo", "Blue_Line-0123456789ab.mp3"), found.map { it.title })
+        assertEquals("Blue Line", titleInFileName(coded))
+        // The file name is only shown. It never becomes the title.
+        assertNull(found.last().asSongTags(null).title)
+        assertNull(found.last().asSongTags(null).artist)
+    }
+
+    @Test
+    fun whatIsKnownIsFilledUpFromTheSource() {
+        val known = file("a").copy(artist = "Unknown artist").asKnownMatch()
+        val found = known.filledFrom(source.copy(artworkUri = "file:///covers/a").asKnownMatch())
+
+        assertFalse(known.isWhole)
+        assertTrue(found.isWhole)
+        assertEquals("Halo", found.title)
+        assertEquals("Beyoncé", found.artist)
+    }
+
+    @Test
+    fun theFixMessageSaysWhatHappened() {
+        assertEquals("Wrote the details into 1 song.", songFixSummary(1, emptyList()))
+        assertEquals(
+            "Wrote the details into 3 songs. 2 song files were left as they were: wAV files can't hold song details.".replace("wAV", "WebM"),
+            songFixSummary(3, List(2) { "WebM files can't hold song details." }),
+        )
     }
 
     private fun file(address: String) =

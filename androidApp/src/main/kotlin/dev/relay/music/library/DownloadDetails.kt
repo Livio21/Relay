@@ -5,10 +5,6 @@ import dev.relay.music.model.TrackMetadataLayer
 import dev.relay.music.model.isMeaningfulMetadata
 import java.net.URLDecoder
 
-/** True for a download saved before Relay kept the source's details, or whose source sent none. */
-internal val OfflineDownloadEntity.needsDetails: Boolean
-    get() = artist == null && album == null && artworkUri == null
-
 /** Copies what the source says about a song into its download row. The cover is saved separately. */
 internal fun OfflineDownloadEntity.withDetails(details: Track): OfflineDownloadEntity = copy(
     title = details.title.detail() ?: title,
@@ -31,7 +27,7 @@ internal class DownloadDetails(
     private val byCode = downloads.associateBy { RelayStorage.downloadCode(it.sourceId, it.trackId) }
 
     fun layerFor(file: Track): TrackMetadataLayer? {
-        val download = byAddress[file.id] ?: codeInFileName(file.id)?.let(byCode::get) ?: return null
+        val download = downloadOf(file) ?: return null
         val cover = download.artworkUri?.takeIf(coverExists)
         return TrackMetadataLayer(
             title = download.title,
@@ -46,11 +42,16 @@ internal class DownloadDetails(
         )
     }
 
+    fun downloadOf(file: Track): OfflineDownloadEntity? = byAddress[file.id] ?: codeInFileName(file.id)?.let(byCode::get)
+
+    /** Also true for a file that an earlier install of Relay downloaded. */
+    fun isDownload(file: Track): Boolean = file.id in byAddress || codeInFileName(file.id) != null
+
     private fun codeInFileName(address: String): String? =
         runCatching { URLDecoder.decode(address, "UTF-8") }.getOrNull()
             ?.let(CODE::find)?.groupValues?.get(1)
 
-    private companion object {
+    internal companion object {
         /** `Title-0123456789ab.mp3`, or `Title-0123456789ab (replacement 1).mp3`. */
         val CODE = Regex("""-([0-9a-f]{12})(?: \([^)]*\))?\.[A-Za-z0-9]+$""")
     }

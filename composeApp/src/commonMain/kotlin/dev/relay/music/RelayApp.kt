@@ -85,8 +85,10 @@ data class RelayAppState(
     val remoteTrackDownload: RemoteTrackDownloadProgress? = null,
     val downloadedRemoteTrackKeys: Set<String> = emptySet(),
     val offlineDownloads: List<OfflineDownload> = emptyList(),
-    /** What a running repair of old downloads is doing; null when none runs. */
-    val downloadRepairProgress: String? = null,
+    /** Downloads whose own file lacks details, as they are in the file. */
+    val songsToFix: List<Track> = emptyList(),
+    /** What the writing of details into song files is doing; null when none runs. */
+    val songFixProgress: String? = null,
     /** What the bulk metadata run is doing; null when none runs. */
     val metadataFillProgress: String? = null,
     val syncConflicts: List<SyncConflictNotice> = emptyList(),
@@ -247,7 +249,10 @@ data class RelayAppActions(
     val onSourceAccountCancel: (String) -> Unit = {},
     val onRefreshExtensions: () -> Unit = {},
     val onDownloadRemoteTrack: (Track) -> Unit = {},
-    val onRepairDownloads: () -> Unit = {},
+    /** Looks for the details that the files of these downloads lack. */
+    val onFindSongFixes: (List<Track>) -> Unit = {},
+    /** Writes the chosen details into the song files. */
+    val onFixSongs: (List<DetailChoice>) -> Unit = {},
     /** Starts the bulk metadata run, or stops the one that is running. */
     val onFillMetadata: (() -> Unit)? = null,
     val onDeleteDownload: (String, String) -> Unit = { _, _ -> },
