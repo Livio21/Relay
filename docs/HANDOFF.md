@@ -14,6 +14,22 @@ The owner asked for a macOS build. It is on branch `macos-app`, from 1.5.0; `doc
 **Not checked on a Mac:** all of it so far. It was run on Linux with the same code; AAC, Apple Lossless and AIFF are read by
 macOS and compile only there.
 
+## Cover tilt and materials (2026-12-28, branch `design/cover-tilt`)
+
+The owner asked for a cover that tilts, with a material on it, moved by touch and by the phone. Not released.
+
+- **One place:** `TiltingCover` in `CoverTilt.kt` wraps the cover in `CoverAndPicture`, so every layout has it. It only watches
+  touches and never takes them, so taps, holds and slides are handled where they were.
+- **Shader:** `CoverMaterialShader.kt` holds all five materials. It is drawn twice, first what the material hides, then the light it adds.
+- **At rest** no frame loop runs. The cover flattens while pages slide, because it has to arrive flat.
+- **Phone movement:** `PhoneMovement` is the only platform part. Android reads the game rotation sensor (no permission), only while
+  the player is in view and the app is in front. `PhoneLevel` makes a new way of holding the phone level after a few seconds.
+  Desktop and iOS have no sensor part; there the mouse or a finger tilts the cover.
+- **Reduced motion** (the phone's or Relay's) keeps the cover flat. The material stays.
+- **Storage:** four new fields in the appearance JSON with defaults, so there is no new column.
+
+**Not checked on a device:** smoothness, battery use, the sensor's feel and direction, and how the tilt gets along with the slides.
+
 ## 1.5.0 (2026-12-24)
 
 The owner tried the third preview, approved it and asked for finer wheel steps and the release.

@@ -53,6 +53,9 @@ import dev.relay.music.haptics.HapticAction
 import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
+import dev.relay.music.settings.CoverMaterial
+import dev.relay.music.settings.CoverShine
+import dev.relay.music.settings.CoverTilt
 import dev.relay.music.settings.LyricsSize
 import dev.relay.music.settings.OWN_PICTURE_PACK
 import dev.relay.music.settings.TintStrength
@@ -124,6 +127,10 @@ object RelayPresentation {
     internal var coverColor by mutableStateOf<Color?>(null)
     /** True when pages should change without sliding. */
     var reducedMotion by mutableStateOf(false); internal set
+    internal var coverMaterial by mutableStateOf(CoverMaterial.CD_CASE)
+    internal var coverShine by mutableStateOf(CoverShine.NORMAL)
+    internal var coverTilt by mutableStateOf(CoverTilt.NORMAL)
+    internal var coverFollowsPhone by mutableStateOf(true)
     /** Size of the current lyric line, in sp. */
     var lyricsSize by mutableStateOf(LyricsSize.MEDIUM.sp); internal set
     var backgroundAsset by mutableStateOf<String?>(null); internal set
@@ -377,6 +384,10 @@ fun applyAppearance(appearance: Appearance) {
     RelayPresentation.pictureName = appearance.picture
     RelayPresentation.accentChoice = appearance.accent
     RelayPresentation.reducedMotion = appearance.reducedMotion
+    RelayPresentation.coverMaterial = appearance.coverMaterial
+    RelayPresentation.coverShine = appearance.coverShine
+    RelayPresentation.coverTilt = appearance.coverTilt
+    RelayPresentation.coverFollowsPhone = appearance.coverFollowsPhone
     RelayChrome.chosenTypeScale = appearance.textSizePercent?.let { it / 100f }
 }
 

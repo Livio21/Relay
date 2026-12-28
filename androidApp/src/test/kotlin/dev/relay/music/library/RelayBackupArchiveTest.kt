@@ -8,6 +8,7 @@ import dev.relay.music.extension.asInstalled
 import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
+import dev.relay.music.settings.CoverMaterial
 import dev.relay.music.settings.PlayerLayoutChoice
 import dev.relay.music.settings.WheelStep
 import dev.relay.music.settings.encodeAppearance
@@ -63,6 +64,7 @@ class RelayBackupArchiveTest {
             playerLayout = PlayerLayoutChoice.WHEEL,
             wheelStep = WheelStep.FIVE,
             textSizePercent = 110,
+            coverMaterial = CoverMaterial.FOIL,
         )
         val edit = MetadataOverrideEntity(
             sourceId = "local",

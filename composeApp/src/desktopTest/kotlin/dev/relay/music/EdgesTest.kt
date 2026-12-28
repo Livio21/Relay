@@ -10,7 +10,6 @@ import dev.relay.music.wallpaper.SampleAudioFrame
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.PlayerLayoutChoice
 import dev.relay.music.settings.VisualizerChoice
-import dev.relay.music.ui.applyAppearance
 import java.awt.image.BufferedImage
 import dev.relay.music.model.Track
 import javax.imageio.ImageIO
@@ -26,7 +25,7 @@ private const val CAMERA = 100
 /** Under the phone's own bars there is colour, and never a word, a line or a button. */
 class EdgesTest {
     @AfterTest
-    fun reset() = applyAppearance(Appearance())
+    fun reset() = showPlainly(Appearance())
 
     @OptIn(InternalComposeUiApi::class)
     private fun shot(
@@ -39,7 +38,7 @@ class EdgesTest {
     ): BufferedImage {
         val sample = sampleState(tracks)
         val state = sample.copy(settings = sample.settings.copy(appearance = appearance))
-        applyAppearance(appearance)
+        showPlainly(appearance)
         val bars = object : PlatformWindowInsets {
             override val statusBars = PlatformInsets(top = if (landscape) 48 else STATUS_BAR)
             override val navigationBars = PlatformInsets(bottom = GESTURE_BAR)

@@ -9,7 +9,6 @@ import dev.relay.music.model.Playlist
 import dev.relay.music.model.Track
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.LibraryDensity
-import dev.relay.music.ui.applyAppearance
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,7 +17,7 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalComposeUiApi::class)
 class SongOptionsTest {
     @AfterTest
-    fun reset() = applyAppearance(Appearance())
+    fun reset() = showPlainly(Appearance())
 
     private val deleted = mutableListOf<List<Track>>()
     private val added = mutableListOf<Pair<Long, List<String>>>()
@@ -29,7 +28,7 @@ class SongOptionsTest {
             playlists = listOf(Playlist(1, "Evening", 12), Playlist(2, "Running", 30)),
             settings = sample.settings.copy(appearance = Appearance(libraryView = LibraryDensity.THREE)),
         )
-        applyAppearance(state.settings.appearance)
+        showPlainly(state.settings.appearance)
         screenshot("songs/$name.png", 780, 1688, { act(); settle() }) {
             RelayAppContent(state, sampleActions().copy(onDeleteTracks = { deleted += it }, onAddToPlaylist = { id, songs -> added += id to songs.map(Track::id) }), initialDestination = RelayDestination(view, albumKey = albumKey))
         }

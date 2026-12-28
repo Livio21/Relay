@@ -219,7 +219,7 @@ private fun rememberTicks(action: HapticAction, everyMs: Int): () -> Unit {
 
 /** The cover, always in sight, with the picture of the music on it when the listener has chosen one. */
 @Composable
-internal fun CoverAndPicture(player: PlayerFunctions, modifier: Modifier, whole: Boolean) = Box(modifier) {
+internal fun CoverAndPicture(player: PlayerFunctions, modifier: Modifier, whole: Boolean) = TiltingCover(player.cover, modifier, whole) { onShown ->
     val choice = player.held.visualizer
     val fade = rememberPictureFade(choice != VisualizerChoice.OFF)
     RelayCover(
@@ -229,6 +229,7 @@ internal fun CoverAndPicture(player: PlayerFunctions, modifier: Modifier, whole:
         main = true,
         whole = whole,
         emptyLabel = "NO ARTWORK",
+        onShown = onShown,
     )
     if (!player.held.visualizerFills) SoundPicture(choice, Modifier.fillMaxSize(), overCover = true, strength = fade)
 }

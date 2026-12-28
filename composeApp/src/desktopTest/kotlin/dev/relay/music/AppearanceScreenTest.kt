@@ -8,6 +8,9 @@ import androidx.compose.ui.ImageComposeScene
 import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
+import dev.relay.music.settings.CoverMaterial
+import dev.relay.music.settings.CoverShine
+import dev.relay.music.settings.CoverTilt
 import dev.relay.music.settings.LandscapeChoice
 import dev.relay.music.settings.LibraryDensity
 import dev.relay.music.settings.LyricsSize
@@ -63,13 +66,19 @@ class AppearanceScreenTest : AppScreens() {
         press(315f, 1973f) { copy(landscape = LandscapeChoice.COVER_FLOW) }
         press(447f, 2293f) { copy(lyricsSize = LyricsSize.LARGE) }
         press(199f, 2453f) { copy(artistPicture = false) }
+        press(60f, 2709f) { copy(coverMaterial = CoverMaterial.FOIL) }
+        press(420f, 2965f) { copy(coverShine = CoverShine.STRONG) }
+        press(60f, 3125f) { copy(coverTilt = CoverTilt.OFF) }
+        press(85f, 2613f) { copy(coverMaterial = CoverMaterial.NONE) }
+        // Nothing shines without a material.
+        press(70f, 2965f) { this }
         // Without a visualiser there is nothing to place.
-        press(480f, 2772f) { this }
-        press(230f, 2612f) { copy(visualizer = VisualizerChoice.FLOW) }
-        press(480f, 2772f) { copy(visualizerFills = true) }
-        press(62f, 2932f) { copy(titleVisualizer = true) }
-        press(258f, 3092f) { copy(reducedMotion = true) }
-        press(496f, 3252f) { copy(libraryView = LibraryDensity.LIST) }
+        press(480f, 3444f) { this }
+        press(230f, 3284f) { copy(visualizer = VisualizerChoice.FLOW) }
+        press(480f, 3444f) { copy(visualizerFills = true) }
+        press(62f, 3604f) { copy(titleVisualizer = true) }
+        press(258f, 3764f) { copy(reducedMotion = true) }
+        press(496f, 3924f) { copy(libraryView = LibraryDensity.LIST) }
         press(423f, 981f) { copy(background = BackgroundChoice.STILL) }
         // The strength does nothing over a still background, so it can't be pressed.
         press(50f, 1141f) { this }
@@ -82,7 +91,7 @@ class AppearanceScreenTest : AppScreens() {
     fun resetGoesBackToTheThemeAndKeepsThePicture() {
         val name = "0123456789abcdef01234567.jpg"
         val changed = Appearance(BackgroundChoice.STILL, name, TintStrength.LIGHT, AccentChoice.PINK, artistPicture = false, reducedMotion = true)
-        open(changed, "reset", height = TALL) { tap(184f, 3375f) }
+        open(changed, "reset", height = TALL) { tap(184f, 4047f) }
         assertEquals(Appearance(picture = name), appearance)
     }
 
@@ -111,6 +120,6 @@ class AppearanceScreenTest : AppScreens() {
     private var presses = 0
 
     private companion object {
-        const val TALL = 3_600
+        const val TALL = 4_272
     }
 }

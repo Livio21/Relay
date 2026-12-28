@@ -13,7 +13,6 @@ import dev.relay.music.model.ArtistPicture
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
 import dev.relay.music.ui.RelayBackdrop
-import dev.relay.music.ui.applyAppearance
 import dev.relay.music.ui.applyThemePack
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
@@ -28,7 +27,7 @@ class FlowScreensTest {
     @AfterTest
     fun reset() {
         applyThemePack(null)
-        applyAppearance(Appearance())
+        showPlainly(Appearance())
     }
 
     private fun page(name: String, destination: RelayDestination, state: RelayAppState = sampleState(coveredTracks()), width: Int = 780, height: Int = 1688) =
@@ -114,7 +113,7 @@ class FlowScreensTest {
                 return before to scene.settle(2_400).middle()
             }
             change().let { (before, after) -> assertNotEquals(before, after) }
-            applyAppearance(Appearance(background = BackgroundChoice.STILL))
+            showPlainly(Appearance(background = BackgroundChoice.STILL))
             change().let { (before, after) -> assertEquals(before, after) }
         } finally {
             scene.close()

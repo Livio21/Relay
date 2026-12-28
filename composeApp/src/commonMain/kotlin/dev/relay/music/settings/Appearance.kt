@@ -30,6 +30,21 @@ enum class LibraryDensity(val label: String) { THREE("3-UP"), TWO("2-UP"), LIST(
 /** What moves with the music on now playing. */
 enum class VisualizerChoice(val label: String) { OFF("off"), FLOW("flow"), BARS("bars"), WAVE("wave") }
 
+/** What lies on the cover on now playing. [number] is its place in the shader. */
+enum class CoverMaterial(val number: Int, val label: String) {
+    NONE(0, "None"),
+    CD_CASE(1, "CD case"),
+    PAPER(2, "Paper sleeve"),
+    FOIL(3, "Foil"),
+    METAL(4, "Brushed metal"),
+    WORN(5, "Worn sleeve"),
+}
+
+enum class CoverShine(val amount: Float, val label: String) { SOFT(0.6f, "Soft"), NORMAL(1f, "Normal"), STRONG(1.4f, "Strong") }
+
+/** How far the cover turns when a corner is pressed, in degrees. */
+enum class CoverTilt(val degrees: Float, val label: String) { OFF(0f, "Off"), SMALL(5f, "Small"), NORMAL(9f, "Normal"), LARGE(14f, "Large") }
+
 enum class LyricsSize(val sp: Int) { SMALL(26), MEDIUM(32), LARGE(40) }
 
 /** The user's own choices, applied on top of the theme. The defaults change nothing. */
@@ -54,6 +69,11 @@ data class Appearance(
     val visualizerFills: Boolean = false,
     /** A quiet line of bars behind the page title. */
     val titleVisualizer: Boolean = false,
+    val coverMaterial: CoverMaterial = CoverMaterial.CD_CASE,
+    val coverShine: CoverShine = CoverShine.NORMAL,
+    val coverTilt: CoverTilt = CoverTilt.NORMAL,
+    /** Only counts where there is a phone to move. */
+    val coverFollowsPhone: Boolean = true,
 )
 
 val TEXT_SIZE_PERCENT = 85..125

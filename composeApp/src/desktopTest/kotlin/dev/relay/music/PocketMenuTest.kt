@@ -5,7 +5,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.ImageComposeScene
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.PlayerLayoutChoice
-import dev.relay.music.ui.applyAppearance
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.test.Test
@@ -66,7 +65,7 @@ class PocketMenuTest {
     /** Runs the real screen, upright, and says what the app was asked to do. */
     private fun on(name: String, act: ImageComposeScene.() -> Unit): List<String> {
         val done = mutableListOf<String>()
-        applyAppearance(Appearance(playerLayout = PlayerLayoutChoice.POCKET))
+        showPlainly(Appearance(playerLayout = PlayerLayoutChoice.POCKET))
         val base = sampleState(coveredTracks())
         val state = base.copy(volume = 40, settings = base.settings.copy(appearance = Appearance(playerLayout = PlayerLayoutChoice.POCKET)))
         val actions = sampleActions().copy(

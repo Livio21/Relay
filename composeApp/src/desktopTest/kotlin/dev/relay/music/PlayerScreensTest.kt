@@ -6,7 +6,6 @@ import dev.relay.music.model.Track
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.LandscapeChoice
 import dev.relay.music.settings.PlayerLayoutChoice
-import dev.relay.music.ui.applyAppearance
 import dev.relay.music.ui.applyThemePack
 import kotlin.test.AfterTest
 import androidx.compose.ui.unit.Constraints
@@ -21,7 +20,7 @@ abstract class AppScreens {
     @AfterTest
     fun reset() {
         applyThemePack(null)
-        applyAppearance(Appearance())
+        showPlainly(Appearance())
     }
 
     internal val playing = RelayDestination(LIBRARY_VIEW, playerFrom = PlayerEntry.SMALL_PLAYER)
@@ -33,7 +32,7 @@ abstract class AppScreens {
     private fun draw(name: String, state: RelayAppState, page: RelayDestination, width: Int, height: Int, interact: ImageComposeScene.() -> Unit = {}) {
         // RelayApp does these two before it draws.
         applyThemePack(state.settings.themePacks.firstOrNull { it.id == state.settings.activeThemePackId })
-        applyAppearance(state.settings.appearance)
+        showPlainly(state.settings.appearance)
         screenshot("$name.png", width, height, interact) { RelayAppContent(state, sampleActions(), initialDestination = page) }
     }
 
@@ -116,7 +115,7 @@ class SidewaysScreensTest : AppScreens() {
         )
         fun on(choice: PlayerLayoutChoice, page: RelayDestination = playing, taps: ImageComposeScene.() -> Unit): List<String> {
             done.clear()
-            applyAppearance(Appearance(playerLayout = choice))
+            showPlainly(Appearance(playerLayout = choice))
             screenshot("side-taps-${choice.name.lowercase()}.png", 1600, 720, taps) { RelayAppContent(base, actions, initialDestination = page) }
             return done.toList()
         }
@@ -138,7 +137,7 @@ class SidewaysScreensTest : AppScreens() {
 
     @Test
     fun turningThePhoneKeepsThePlace() {
-        applyAppearance(Appearance())
+        showPlainly(Appearance())
         val scene = ImageComposeScene(1688, 1688, Density(2f)) { RelayAppContent(state(), sampleActions(), initialDestination = RelayDestination(LIBRARY_VIEW)) }
         fun turn(width: Int, height: Int, name: String) {
             scene.constraints = Constraints.fixed(width, height)

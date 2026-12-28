@@ -7,7 +7,6 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.PlayerLayoutChoice
-import dev.relay.music.ui.applyAppearance
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,7 +17,7 @@ import org.jetbrains.skia.Image
 @OptIn(ExperimentalComposeUiApi::class)
 class PlayerGesturesTest {
     @AfterTest
-    fun reset() = applyAppearance(Appearance())
+    fun reset() = showPlainly(Appearance())
 
     private val playing = RelayDestination(NOW_PLAYING_VIEW)
 
@@ -33,7 +32,7 @@ class PlayerGesturesTest {
         lateinit var image: Image
         // Short names stand still, so two pictures of the same screen are the same.
         val state = sampleState(coveredTracks().map { it.copy(title = "Tide") }).run { copy(settings = settings.copy(appearance = Appearance(playerLayout = layout))) }
-        applyAppearance(state.settings.appearance)
+        showPlainly(state.settings.appearance)
         screenshot(
             "gestures/$layout-${if (landscape) "sideways-" else ""}$name.png",
             if (landscape) 1688 else 780,
@@ -89,6 +88,25 @@ class PlayerGesturesTest {
         for ((layout, cover) in covers) {
             val options = screen("cover-options", layout, destination = playing.copy(playerSheet = PlayerSheet.COVER))
             assertSameScreen(options, screen("cover-held", layout) { hold(cover, 700) })
+        }
+    }
+
+    @Test
+    fun theCoverTiltsUnderTheMouseInEveryLayoutAndComesBackFlat() {
+        val covers = mapOf(PlayerLayoutChoice.STANDARD to Offset(600f, 400f), PlayerLayoutChoice.WHEEL to Offset(250f, 250f), PlayerLayoutChoice.CASSETTE to Offset(180f, 290f))
+        for ((layout, cover) in covers) {
+            val rest = screen("rest", layout)
+            var turned = 0f
+            val after = screen("cover-tilted", layout) {
+                // The mouse, because a finger that rests on the cover opens its options.
+                sendPointerEvent(PointerEventType.Move, cover, timeMillis = sceneTimeMs, type = PointerType.Mouse)
+                val now = settle()
+                write(now, "gestures/$layout-tilted.png")
+                turned = difference(rest, now)
+                sendPointerEvent(PointerEventType.Exit, Offset(-1f, -1f), timeMillis = sceneTimeMs, type = PointerType.Mouse)
+            }
+            assertTrue(turned > 0.02f, "$layout: the cover didn't tilt: $turned")
+            assertSameScreen(rest, after)
         }
     }
 

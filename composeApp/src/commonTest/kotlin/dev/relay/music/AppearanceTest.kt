@@ -3,6 +3,9 @@ package dev.relay.music
 import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
+import dev.relay.music.settings.CoverMaterial
+import dev.relay.music.settings.CoverShine
+import dev.relay.music.settings.CoverTilt
 import dev.relay.music.settings.WheelStep
 import dev.relay.music.settings.decodeAppearance
 import dev.relay.music.settings.encodeAppearance
@@ -27,6 +30,13 @@ class AppearanceTest {
     fun choicesSavedBeforeTheWheelHadStepsGetTheFineOnes() {
         assertEquals(WheelStep.ONE, decodeAppearance("""{"playerLayout":"WHEEL"}""")?.wheelStep)
         assertEquals(WheelStep.FIVE, decodeAppearance(encodeAppearance(Appearance(wheelStep = WheelStep.FIVE)))?.wheelStep)
+    }
+
+    @Test
+    fun choicesSavedBeforeCoversHadMaterialsGetTheCdCase() {
+        assertEquals(CoverMaterial.CD_CASE, decodeAppearance("{}")?.coverMaterial)
+        val chosen = Appearance(coverMaterial = CoverMaterial.FOIL, coverShine = CoverShine.SOFT, coverTilt = CoverTilt.LARGE, coverFollowsPhone = false)
+        assertEquals(chosen, decodeAppearance(encodeAppearance(chosen)))
     }
 
     @Test

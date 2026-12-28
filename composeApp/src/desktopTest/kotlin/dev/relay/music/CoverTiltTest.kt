@@ -1,0 +1,129 @@
+package dev.relay.music
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import dev.relay.music.settings.Appearance
+import dev.relay.music.settings.CoverMaterial
+import dev.relay.music.settings.CoverTilt
+import dev.relay.music.settings.PlayerLayoutChoice
+import dev.relay.music.ui.COVER_MATERIAL_SHADER
+import dev.relay.music.ui.applyAppearance
+import dev.relay.music.ui.shaderBrush
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Image
+import kotlin.math.abs
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalComposeUiApi::class)
+class CoverTiltTest {
+    @AfterTest
+    fun theme() = applyAppearance(Appearance())
+
+    /** A cover of 400 pixels, 100 from every edge of a blue picture. */
+    private fun cover(appearance: Appearance, interact: ImageComposeScene.() -> Unit) {
+        applyAppearance(appearance)
+        val scene = ImageComposeScene(600, 600, Density(2f), coroutineContext = SceneThread) {
+            Box(Modifier.fillMaxSize().background(Color.Blue).padding(50.dp)) {
+                TiltingCover("cover", Modifier.fillMaxSize(), whole = true) { onShown ->
+                    RelayCover(sampleCover("Low Tide").toURI().toString(), Modifier.fillMaxSize(), whole = true, onShown = onShown)
+                }
+            }
+        }
+        try {
+            scene.settle().close()
+            scene.interact()
+        } finally {
+            scene.close()
+        }
+    }
+
+    private fun ImageComposeScene.touch(type: PointerEventType, x: Float, y: Float) =
+        sendPointerEvent(type, Offset(x, y), timeMillis = sceneTimeMs, type = PointerType.Touch)
+
+    /** Where the cover begins and ends on the line through [y]. */
+    private fun Image.edges(y: Int): Pair<Int, Int> {
+        val bitmap = Bitmap().also { it.allocN32Pixels(width, height); readPixels(it) }
+        val row = (0 until width).filter { bitmap.getColor(it, y) and 0xFFFFFF != 0x0000FF }
+        return row.first() to row.last()
+    }
+
+    @Test
+    fun theCornerUnderAFingerSinksAndComesBack() = cover(Appearance(coverMaterial = CoverMaterial.NONE)) {
+        val flat = settle()
+        assertEquals(100 to 499, flat.edges(300), "flat")
+        touch(PointerEventType.Press, 498f, 300f)
+        val pressed = settle()
+        write(pressed, "cover-tilt-right.png")
+        val (left, right) = pressed.edges(300)
+        // 9 degrees, seen from 1.9 cover widths: the near side grows by about 4 percent, the far one shrinks.
+        assertTrue(left in 88..98 && right in 483..494, "$left $right")
+        touch(PointerEventType.Release, 498f, 300f)
+        assertTrue(difference(flat, settle()) < 0.05f)
+        touch(PointerEventType.Press, 300f, 498f)
+        val low = settle()
+        // The far edge at the bottom is narrower than the near one at the top.
+        assertTrue(low.edges(480).let { it.second - it.first } < low.edges(110).let { it.second - it.first })
+    }
+
+    @Test
+    fun everyMaterialIsDrawnAndMovesItsLight() {
+        assertNotNull(shaderBrush(COVER_MATERIAL_SHADER))
+        lateinit var bare: Image
+        cover(Appearance(coverMaterial = CoverMaterial.NONE)) { bare = settle() }
+        CoverMaterial.entries.drop(1).forEach { material ->
+            cover(Appearance(coverMaterial = material)) {
+                val still = settle()
+                write(still, "cover-${material.name.lowercase()}.png")
+                assertTrue(difference(bare, still) > 0.5f, "$material can't be seen")
+                touch(PointerEventType.Press, 440f, 180f)
+                val turned = settle()
+                write(turned, "cover-${material.name.lowercase()}-turned.png")
+                assertTrue(difference(still, turned) > 1f, "$material doesn't move")
+            }
+        }
+    }
+
+    @Test
+    fun nothingTurnsWhenTiltIsOffOrMotionIsReduced() {
+        listOf(Appearance(coverTilt = CoverTilt.OFF), Appearance(reducedMotion = true)).forEach { appearance ->
+            cover(appearance) {
+                val flat = settle()
+                touch(PointerEventType.Press, 480f, 480f)
+                assertEquals(0f, abs(difference(flat, settle())))
+            }
+        }
+    }
+
+    @Test
+    fun everyLayoutHasTheMaterialOnItsCover() {
+        // Pocket opens on its menu, one step before the cover.
+        for (layout in listOf(PlayerLayoutChoice.STANDARD, PlayerLayoutChoice.WHEEL, PlayerLayoutChoice.CASSETTE)) {
+            fun player(material: CoverMaterial): Image {
+                lateinit var image: Image
+                val look = Appearance(playerLayout = layout, coverMaterial = material)
+                applyAppearance(look)
+                val state = sampleState(coveredTracks()).run { copy(settings = settings.copy(appearance = look)) }
+                screenshot("cover-on-$layout-$material.png", interact = { image = settle() }) {
+                    RelayAppContent(state, sampleActions(), initialDestination = RelayDestination(NOW_PLAYING_VIEW))
+                }
+                return image
+            }
+            assertTrue(difference(player(CoverMaterial.NONE), player(CoverMaterial.CD_CASE)) > 0.02f, "$layout shows no material")
+        }
+    }
+}
