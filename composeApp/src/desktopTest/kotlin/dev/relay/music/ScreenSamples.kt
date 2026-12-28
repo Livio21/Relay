@@ -13,6 +13,9 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
+import dev.relay.music.ui.applyAppearance
+import dev.relay.music.settings.CoverMaterial
+import dev.relay.music.settings.Appearance
 import dev.relay.music.lastfm.LastFmConnectionState
 import dev.relay.music.model.ListeningEvent
 import dev.relay.music.model.Track
@@ -109,6 +112,12 @@ internal fun sampleCover(name: String, pale: Boolean = false): File {
     ImageIO.write(image, "png", file)
     return file
 }
+
+/**
+ * Applies [appearance] without a cover material. A computer's processor needs so long to draw one that a
+ * slide turns into a hold, which goes by the real time. `CoverTiltTest` looks at the materials.
+ */
+internal fun showPlainly(appearance: Appearance) = applyAppearance(appearance.copy(coverMaterial = CoverMaterial.NONE))
 
 /** Renders a screen after its pictures have loaded and its opening animations have ended. */
 @OptIn(ExperimentalComposeUiApi::class)

@@ -9,7 +9,6 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import dev.relay.music.settings.Appearance
-import dev.relay.music.ui.applyAppearance
 import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -21,7 +20,7 @@ import org.jetbrains.skia.Image
 @OptIn(ExperimentalComposeUiApi::class)
 class SwipeScreensTest {
     @AfterTest
-    fun reset() = applyAppearance(Appearance())
+    fun reset() = showPlainly(Appearance())
 
     private val playback = RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK)
 

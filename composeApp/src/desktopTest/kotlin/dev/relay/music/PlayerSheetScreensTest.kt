@@ -16,7 +16,6 @@ import dev.relay.music.model.Playlist
 import dev.relay.music.model.metadataHealth
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.PlayerLayoutChoice
-import dev.relay.music.ui.applyAppearance
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,7 +60,7 @@ class PlayerSheetScreensTest : AppScreens() {
     @Test
     fun largeText() {
         fun large(name: String, page: RelayDestination) {
-            applyAppearance(Appearance())
+            showPlainly(Appearance())
             screenshot("large-$name.png") {
                 CompositionLocalProvider(LocalDensity provides Density(2f, fontScale = 1.6f)) { RelayAppContent(long, sampleActions(), initialDestination = page) }
             }
@@ -84,7 +83,7 @@ class PlayerSheetScreensTest : AppScreens() {
             onSeekTo = { done += "seek ${it / 1_000}" },
             onBackActionChanged = { back = it },
         )
-        applyAppearance(state.settings.appearance)
+        showPlainly(state.settings.appearance)
         screenshot("sheet-does.png", interact = {
             act()
             settle()
@@ -156,7 +155,7 @@ class PlayerSheetScreensTest : AppScreens() {
         var state by mutableStateOf(state(tracks = many))
         var back: (() -> Unit)? = null
         val album = RelayDestination(LIBRARY_VIEW, albumKey = albumGroups(many).first().key)
-        applyAppearance(state.settings.appearance)
+        showPlainly(state.settings.appearance)
         screenshot("sheet-does.png", interact = {
             tap(732f, 850f)
             settle()

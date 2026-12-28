@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +51,7 @@ internal fun RoundPicture(uri: String, modifier: Modifier = Modifier, descriptio
 /**
  * One album cover, wherever it is shown. Covers with the same address travel between pages;
  * [main] marks the page's own cover, and [whole] shows all of a picture that is not square.
+ * [onShown] gets the picture once there is one to see.
  */
 @Composable
 internal fun RelayCover(
@@ -58,6 +61,7 @@ internal fun RelayCover(
     main: Boolean = false,
     whole: Boolean = false,
     emptyLabel: String = "NO ART",
+    onShown: (Painter) -> Unit = {},
 ) {
     if (uri == null) {
         Box(modifier.background(RelayColors.Panel), contentAlignment = Alignment.Center) {
@@ -69,8 +73,11 @@ internal fun RelayCover(
     var loaded by remember(uri) { mutableStateOf<Painter?>(null) }
     // The picture that travelled here stays until this page has its own, so nothing blinks.
     val standIn = remember(uri) { flow?.standIn(uri) }
+    val shown = loaded ?: standIn
+    val tell by rememberUpdatedState(onShown)
+    LaunchedEffect(shown) { shown?.let { tell(it) } }
     val scale = if (whole) ContentScale.Fit else ContentScale.Crop
-    Box(modifier.movingCover(uri, loaded ?: standIn, main, whole)) {
+    Box(modifier.movingCover(uri, shown, main, whole)) {
         if (loaded == null && standIn != null) Image(standIn, null, Modifier.fillMaxSize(), contentScale = scale)
         AsyncImage(
             model = uri,

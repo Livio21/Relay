@@ -63,6 +63,9 @@ import dev.relay.music.playback.PlaybackState
 import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
+import dev.relay.music.settings.CoverMaterial
+import dev.relay.music.settings.CoverShine
+import dev.relay.music.settings.CoverTilt
 import dev.relay.music.settings.LandscapeChoice
 import dev.relay.music.settings.LibraryDensity
 import dev.relay.music.settings.LyricsSize
@@ -78,6 +81,7 @@ import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.TintPlace
+import dev.relay.music.ui.phoneCanMove
 import dev.relay.music.ui.readableOn
 import dev.relay.music.ui.relayBorder
 import kotlin.math.roundToInt
@@ -184,6 +188,30 @@ private fun AppearanceChoices(
     Setting("artist picture") {
         listOf("On" to true, "Off" to false).forEach { (label, on) ->
             Choice(label, appearance.artistPicture == on) { change(PreviewOf.PLAYER, appearance.copy(artistPicture = on)) }
+        }
+    }
+    val material = appearance.coverMaterial != CoverMaterial.NONE
+    Setting("cover material") {
+        CoverMaterial.entries.forEach {
+            Choice(it.label, appearance.coverMaterial == it) { change(PreviewOf.PLAYER, appearance.copy(coverMaterial = it)) }
+        }
+    }
+    Setting("cover shine", enabled = material) {
+        CoverShine.entries.forEach {
+            Choice(it.label, appearance.coverShine == it, material) { change(PreviewOf.PLAYER, appearance.copy(coverShine = it)) }
+        }
+    }
+    Setting("cover tilt") {
+        CoverTilt.entries.forEach {
+            Choice(it.label, appearance.coverTilt == it) { change(PreviewOf.PLAYER, appearance.copy(coverTilt = it)) }
+        }
+    }
+    if (phoneCanMove) {
+        val tilts = appearance.coverTilt != CoverTilt.OFF
+        Setting("tilt with the phone", enabled = tilts) {
+            listOf("On" to true, "Off" to false).forEach { (label, on) ->
+                Choice(label, appearance.coverFollowsPhone == on, tilts) { change(PreviewOf.PLAYER, appearance.copy(coverFollowsPhone = on)) }
+            }
         }
     }
     Setting("visualiser on the playing screen") {

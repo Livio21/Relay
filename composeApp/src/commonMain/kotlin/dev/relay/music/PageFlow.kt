@@ -133,6 +133,9 @@ internal class FlowSurface(internal val flow: PageFlow) {
     /** True while the page is in view and nothing slides, so its long names may scroll by. */
     val resting: Boolean get() = !flow.moving && flow.isInView(this)
 
+    /** True while the page's own cover is drawn on its way to another page, and not here. */
+    internal val coverIsAway: Boolean get() = covers.any { it.value.main && flow.covers(it.key) }
+
     internal fun mainTitle() = titles.entries.firstOrNull { it.value.main }
 
     internal fun placeOf(anchor: Anchor): Rect? {

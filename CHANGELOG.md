@@ -6,6 +6,11 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **The cover tilts** under a finger or the mouse, and with the phone. The side you press sinks.
+- **Cover materials:** CD case (the default), paper sleeve, foil, brushed metal and worn sleeve, each with its own shine. Material, shine, tilt and phone movement are under Settings → appearance, and "None" and "Off" bring back the plain cover. Android versions before 13 show one soft band of light in place of the material.
+
 ## [1.5.0] - 2026-12-24
 
 Tried on an Android phone in three preview builds. The changes made after the last preview, the finer wheel steps and the volume between the phone's own levels, were only tested with automated checks and rendered screens.
