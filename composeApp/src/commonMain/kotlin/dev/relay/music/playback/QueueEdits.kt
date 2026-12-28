@@ -49,6 +49,16 @@ fun appendToQueue(queue: List<Track>, currentIndex: Int, tracks: List<Track>): Q
     return QueueEdit(queue + tracks, currentIndex)
 }
 
+/** Puts songs where they were dropped: before the one at [at], or at the end. */
+fun insertInQueue(queue: List<Track>, currentIndex: Int, at: Int, tracks: List<Track>): QueueEdit {
+    if (queue.isEmpty() || currentIndex !in queue.indices) return QueueEdit(tracks, 0)
+    val place = at.coerceIn(0, queue.size)
+    return QueueEdit(
+        queue.toMutableList().apply { addAll(place, tracks) },
+        if (place <= currentIndex) currentIndex + tracks.size else currentIndex,
+    )
+}
+
 /** The queue without the songs in [keys], and with what plays next when the current one is among them. */
 fun removeAllFromQueue(queue: List<Track>, currentIndex: Int, keys: Set<String>): QueueEdit? {
     val next = queue.filterNot { trackKey(it) in keys }

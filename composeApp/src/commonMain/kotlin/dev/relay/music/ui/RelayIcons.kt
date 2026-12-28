@@ -77,6 +77,12 @@ object RelayIcons {
         "Relay.List",
         "M3,14h4v-4H3V14z M3,19h4v-4H3V19z M3,9h4V5H3V9z M8,14h13v-4H8V14z M8,19h13v-4H8V19z M8,5v4h13V5H8z",
     )
+    val Volume = icon(
+        "Relay.Volume",
+        "M3 9v6h4l5 5V4L7 9H3zm2 2h2.83L10 8.83v6.34L7.83 13H5v-2z",
+        "M16.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z",
+    )
+    val Pin = icon("Relay.Pin", "M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z")
     val Add = icon("Relay.Add", "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z")
     val Close = icon("Relay.Close", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z")
     val Library = icon(

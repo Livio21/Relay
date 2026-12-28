@@ -98,6 +98,8 @@ data class RelayAppState(
     val artistPictures: Map<String, ArtistPicture> = emptyMap(),
     /** The media volume in percent; null where Relay can't change it. */
     val volume: Int? = null,
+    /** The window Relay has to itself on a computer. With it, a wide window gets the columns. */
+    val window: DesktopWindow? = null,
     val lanSync: LanSyncUiState = LanSyncUiState(),
     val pairedDevices: List<PairedDeviceUi> = emptyList(),
     val playTogether: PlayTogetherUiState = PlayTogetherUiState(),
@@ -275,6 +277,8 @@ data class RelayAppActions(
     val onWind: ((HoldPoint?) -> Unit)? = null,
     val onPlayNext: (List<Track>) -> Unit = {},
     val onEnqueue: (List<Track>) -> Unit = {},
+    /** Puts songs into the queue before the one at this place. */
+    val onInsertInQueue: (List<Track>, Int) -> Unit = { _, _ -> },
     val onPickShuffleSeed: ((String) -> Unit)? = null,
     val onImportThemePack: (() -> Unit)? = null,
     val onApplyThemePack: (String?) -> Unit = {},

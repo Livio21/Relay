@@ -11,6 +11,9 @@ The owner asked for a macOS build. It is on branch `macos-app`, from 1.5.0; `doc
 - **Mac app:** the old launcher listed files by name. It now reads tags and covers, keeps likes, playlists, lyrics, plays,
   settings and the queue, and has a menu bar and keys (space, Escape, Command with P, O, R and the arrows).
 
+- **Desktop view:** columns, a player bar and a full player, chosen by the owner from mockups on 2026-12-28; see `docs/MACOS.md`.
+  `design/cover-tilt` (bf2ab92) is merged into this branch for it.
+
 **Not checked on a Mac:** all of it so far. It was run on Linux with the same code; AAC, Apple Lossless and AIFF are read by
 macOS and compile only there.
 

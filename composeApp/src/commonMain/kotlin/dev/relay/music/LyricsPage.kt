@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
@@ -172,7 +173,7 @@ private fun LyricRow(text: String, place: () -> Float, current: Boolean, sung: B
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = if (LocalLyricsScale.current == null) 48.dp else 0.dp)
             .semantics { selected = current }
             .clickable(role = Role.Button, onClickLabel = "Play from this line", onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -187,4 +188,7 @@ private fun LyricRow(text: String, place: () -> Float, current: Boolean, sung: B
 
 /** Sideways the lines share the height with the buttons, so they are smaller. */
 @Composable
-private fun lyricsTextSize(): Float = RelayPresentation.lyricsSize * (if (LocalLandscape.current) 0.625f else 1f)
+private fun lyricsTextSize(): Float = RelayPresentation.lyricsSize * (LocalLyricsScale.current ?: if (LocalLandscape.current) 0.625f else 1f)
+
+/** How large the words are where a place has its own size for them, as a part of the chosen size. */
+internal val LocalLyricsScale = staticCompositionLocalOf<Float?> { null }

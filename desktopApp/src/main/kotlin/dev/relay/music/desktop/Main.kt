@@ -17,6 +17,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.awt.awtEventOrNull
@@ -25,8 +27,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.MenuBar
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import dev.relay.music.DesktopCommand
+import dev.relay.music.DesktopWindow
 import dev.relay.music.HostFeature
 import dev.relay.music.RelayApp
 import dev.relay.music.RelayAppActions
@@ -34,6 +40,7 @@ import dev.relay.music.RelayAppState
 import dev.relay.music.lastfm.LastFmConnectionState
 import dev.relay.music.model.LocalProfile
 import dev.relay.music.playback.appendToQueue
+import dev.relay.music.playback.insertInQueue
 import dev.relay.music.playback.moveInQueue
 import dev.relay.music.playback.playNextInQueue
 import dev.relay.music.playback.removeFromQueue
@@ -51,6 +58,7 @@ import javax.swing.JFileChooser
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 
 fun main() {
     System.setProperty("apple.awt.application.name", "Relay")
@@ -61,7 +69,8 @@ fun main() {
         val scope = rememberCoroutineScope()
         val relay = remember { DesktopRelay(relayFolder(), scope).also(DesktopRelay::start) }
         val saved = remember { relay.store.data }
-        val window = rememberWindowState(size = DpSize(saved.windowWidth.dp, saved.windowHeight.dp))
+        val window = rememberWindowState(size = DpSize(saved.desktopWidth.dp, saved.desktopHeight.dp))
+        val desktop = remember { if (isMac) DesktopWindow(buttonsWidth = 92.dp, buttonsHeight = 28.dp) else DesktopWindow() }
         // What Relay's own back does now, null on a main page.
         var back by remember { mutableStateOf<(() -> Unit)?>(null) }
         val icon = remember {
@@ -71,7 +80,9 @@ fun main() {
             // Only a size the person chose: a window can settle a little smaller by itself as it opens.
             delay(1_500)
             snapshotFlow { window.size }.drop(1).collectLatest { size ->
-                relay.store.update { copy(windowWidth = size.width.value.toInt(), windowHeight = size.height.value.toInt()) }
+                if (!desktop.small && size != SMALL_PLAYER) {
+                    relay.store.update { copy(desktopWidth = size.width.value.toInt(), desktopHeight = size.height.value.toInt()) }
+                }
             }
         }
         Window(
@@ -79,36 +90,93 @@ fun main() {
             state = window,
             title = "Relay",
             icon = icon,
+            alwaysOnTop = desktop.small && desktop.smallOnTop,
             // Space is play and pause, also right after a button was clicked. Text fields take the typed space, Enter presses buttons.
             onPreviewKeyEvent = { it.key == Key.Spacebar && it.type != KeyEventType.Unknown },
             onKeyEvent = { event ->
                 val goBack = back
                 when {
-                    event.isPlainSpace() -> { relay.playPause(); true }
+                    event.typed == ' ' -> { relay.playPause(); true }
+                    event.typed == 'q' -> { desktop.send(DesktopCommand.ENQUEUE); true }
+                    event.typed == 'l' -> { desktop.send(DesktopCommand.LIKE); true }
+                    event.type == KeyEventType.KeyDown && event.key == Key.Enter -> { desktop.send(DesktopCommand.PLAY_SELECTED); true }
+                    // Not in the menu, so that a text field gets it first.
+                    event.type == KeyEventType.KeyDown && event.key == Key.A && (if (isMac) event.isMetaPressed else event.isCtrlPressed) -> {
+                        desktop.send(DesktopCommand.SELECT_ALL)
+                        true
+                    }
                     event.key == Key.Escape && event.type == KeyEventType.KeyDown && goBack != null -> { goBack(); true }
                     else -> false
                 }
             },
         ) {
-            LaunchedEffect(Unit) { this@Window.window.minimumSize = Dimension(360, 560) }
-            RelayMenu(relay)
-            RelayWindow(relay, onBack = { back = it })
+            if (isMac) remember {
+                // Relay draws up to the top edge, behind the window's three buttons.
+                this@Window.window.rootPane.apply {
+                    putClientProperty("apple.awt.fullWindowContent", true)
+                    putClientProperty("apple.awt.transparentTitleBar", true)
+                    putClientProperty("apple.awt.windowTitleVisible", false)
+                }
+            }
+            LaunchedEffect(Unit) { followSmallPlayer(desktop, window) }
+            RelayMenu(relay, desktop)
+            RelayWindow(relay, desktop, onBack = { back = it })
         }
     }
 }
 
-/** A typed space that no text field took. */
-private fun KeyEvent.isPlainSpace(): Boolean =
-    awtEventOrNull?.let { it.id == java.awt.event.KeyEvent.KEY_TYPED && it.keyChar == ' ' } == true
+/** A plain letter or space that no text field took. */
+private val KeyEvent.typed: Char?
+    get() = awtEventOrNull
+        ?.takeIf { it.id == java.awt.event.KeyEvent.KEY_TYPED && !it.isMetaDown && !it.isControlDown && !it.isAltDown }
+        ?.keyChar?.lowercaseChar()
+
+private val SMALL_PLAYER = DpSize(320.dp, 320.dp)
 
 private fun DesktopRelay.playPause() = if (engine.state.value.isPlaying) engine.pause() else engine.play()
 
+/** The small player is a window of its own size, and leaving it brings the old one back. */
+private suspend fun FrameWindowScope.followSmallPlayer(desktop: DesktopWindow, state: WindowState) {
+    window.minimumSize = Dimension(360, 560)
+    while (true) {
+        snapshotFlow { desktop.small }.first { it }
+        val size = state.size
+        val placement = state.placement
+        state.placement = WindowPlacement.Floating
+        window.minimumSize = Dimension(280, 280)
+        state.size = SMALL_PLAYER
+        snapshotFlow { desktop.small }.first { !it }
+        state.size = size
+        state.placement = placement
+        // The window follows a moment later. Asked for at once, its smallest size would become its size.
+        delay(500)
+        if (!desktop.small) window.minimumSize = Dimension(360, 560)
+    }
+}
+
 @Composable
-private fun FrameWindowScope.RelayMenu(relay: DesktopRelay) = MenuBar {
-    fun shortcut(key: Key) = KeyShortcut(key, meta = isMac, ctrl = !isMac)
+private fun FrameWindowScope.RelayMenu(relay: DesktopRelay, desktop: DesktopWindow) = MenuBar {
+    fun shortcut(key: Key, shift: Boolean = false, alt: Boolean = false) = KeyShortcut(key, meta = isMac, ctrl = !isMac, shift = shift, alt = alt)
+    fun show(command: DesktopCommand) {
+        desktop.small = false
+        desktop.send(command)
+    }
     Menu("File") {
         Item("Choose Music Folder…", shortcut = shortcut(Key.O)) { chooseFolder(window, relay) }
         Item("Refresh Library", shortcut = shortcut(Key.R)) { relay.readLibrary() }
+    }
+    Menu("View") {
+        Item("Library", shortcut = shortcut(Key.One)) { show(DesktopCommand.LIBRARY) }
+        Item("Playlists", shortcut = shortcut(Key.Two)) { show(DesktopCommand.PLAYLISTS) }
+        Item("Insights", shortcut = shortcut(Key.Three)) { show(DesktopCommand.INSIGHTS) }
+        Item("Settings", shortcut = shortcut(Key.Comma)) { show(DesktopCommand.SETTINGS) }
+        Separator()
+        Item("Search", shortcut = shortcut(Key.F)) { show(DesktopCommand.FIND) }
+        Item("Lyrics", shortcut = shortcut(Key.L, alt = true)) { show(DesktopCommand.LYRICS) }
+        Item("Queue", shortcut = shortcut(Key.U, alt = true)) { show(DesktopCommand.QUEUE) }
+        Separator()
+        Item("Full Player", shortcut = shortcut(Key.F, shift = true)) { show(DesktopCommand.FULL_PLAYER) }
+        Item("Small Player", shortcut = shortcut(Key.M, shift = true)) { desktop.small = !desktop.small }
     }
     Menu("Playback") {
         Item("Play or Pause", shortcut = shortcut(Key.P)) { relay.playPause() }
@@ -121,7 +189,7 @@ private fun FrameWindowScope.RelayMenu(relay: DesktopRelay) = MenuBar {
 }
 
 @Composable
-private fun FrameWindowScope.RelayWindow(relay: DesktopRelay, onBack: ((() -> Unit)?) -> Unit) {
+private fun FrameWindowScope.RelayWindow(relay: DesktopRelay, desktop: DesktopWindow, onBack: ((() -> Unit)?) -> Unit) {
     val engine = relay.engine
     val store = relay.store
     // While a song simply plays on, only its time moves; the rest of the app is left alone.
@@ -153,6 +221,7 @@ private fun FrameWindowScope.RelayWindow(relay: DesktopRelay, onBack: ((() -> Un
             repositoryCatalogs = emptyMap(),
             repositoryMessages = emptyMap(),
             volume = store.data.volume,
+            window = desktop,
             localProfile = LocalProfile(store.data.profileName, store.data.createdAtEpochMs),
             listeningEvents = relay.listeningEvents,
             nowEpochMs = now,
@@ -210,6 +279,7 @@ private fun FrameWindowScope.RelayWindow(relay: DesktopRelay, onBack: ((() -> Un
             soundFrame = engine::soundFrame,
             onPlayNext = { songs -> relay.applyQueueEdit(playNextInQueue(playback.queue, playback.currentIndex, songs)) },
             onEnqueue = { songs -> relay.applyQueueEdit(appendToQueue(playback.queue, playback.currentIndex, songs)) },
+            onInsertInQueue = { songs, at -> relay.applyQueueEdit(insertInQueue(playback.queue, playback.currentIndex, at, songs)) },
             onApplyThemePack = { id -> relay.changeSettings(relay.settings.copy(activeThemePackId = id)) },
             onOpenExternalUrl = { url -> if (url.startsWith("https://")) runCatching { Desktop.getDesktop().browse(URI(url)) } },
             onVolumeStep = relay::changeVolume,

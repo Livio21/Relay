@@ -23,8 +23,8 @@ import kotlinx.serialization.json.Json
 @Serializable
 internal data class SavedData(
     val musicRoot: String? = null,
-    val windowWidth: Int = 420,
-    val windowHeight: Int = 780,
+    val desktopWidth: Int = 1280,
+    val desktopHeight: Int = 800,
     val volume: Int = 100,
     val profileName: String = "",
     val createdAtEpochMs: Long = 0,

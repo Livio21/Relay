@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
@@ -237,7 +238,7 @@ private fun SleepTag(player: PlayerFunctions, modifier: Modifier) {
 }
 
 @Composable
-private fun RowScope.SheetHeading(player: PlayerFunctions, sheet: PlayerSheet) {
+internal fun RowScope.SheetHeading(player: PlayerFunctions, sheet: PlayerSheet) {
     val queued = player.playback.queue.size
     BasicText(
         buildAnnotatedString {
@@ -263,14 +264,22 @@ private fun RowScope.SheetHeading(player: PlayerFunctions, sheet: PlayerSheet) {
 
 /** What plays next, in order. It opens at the song playing and stays with it. */
 @Composable
-private fun QueueList(player: PlayerFunctions) {
+internal fun QueueList(
+    player: PlayerFunctions,
+    list: LazyListState = rememberLazyListState((player.playback.currentIndex - 1).coerceAtLeast(0)),
+    editing: Boolean = false,
+    onRemove: (Int) -> Unit = {},
+    onMove: (Int, Int) -> Unit = { _, _ -> },
+    /** Where songs that are dragged here would go, and what shows it. */
+    slot: Int? = null,
+    slotContent: @Composable () -> Unit = {},
+) {
     val queue = player.playback.queue
     val playing = player.playback.currentIndex
     if (queue.isEmpty()) {
         BasicText("The queue is empty.", style = RelayType.Metadata, modifier = Modifier.padding(16.dp))
         return
     }
-    val list = rememberLazyListState((playing - 1).coerceIn(queue.indices))
     LaunchedEffect(playing) {
         val seen = list.layoutInfo.visibleItemsInfo
         if (playing in queue.indices && seen.isNotEmpty() && playing !in seen.first().index..seen.last().index) {
@@ -279,24 +288,26 @@ private fun QueueList(player: PlayerFunctions) {
     }
     LazyColumn(state = list, modifier = Modifier.fillMaxWidth()) {
         itemsIndexed(queue, key = { index, track -> "$index-${track.sourceId}-${track.id}" }) { index, track ->
+            if (slot == index) slotContent()
             TrackOrderRow(
                 index = index,
                 track = track,
                 active = index == playing,
-                editing = false,
+                editing = editing,
                 isFirst = index == 0,
                 isLast = index == queue.lastIndex,
                 onPlay = { player.onPlayQueueIndex(index) },
-                onRemove = {},
-                onMove = {},
+                onRemove = { onRemove(index) },
+                onMove = { by -> onMove(index, index + by) },
             )
+            if (slot == queue.size && index == queue.lastIndex) slotContent()
         }
     }
 }
 
 /** Secondary player actions, kept off the main surface so transport is always one tap away. */
 @Composable
-private fun PlayerOptionsMenu(player: PlayerFunctions, shown: Set<PressPoint>) {
+internal fun PlayerOptionsMenu(player: PlayerFunctions, shown: Set<PressPoint>) {
     val playback = player.playback
     val options = player.options
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {

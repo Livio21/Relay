@@ -4,6 +4,7 @@ import dev.relay.music.model.Track
 import dev.relay.music.playback.QueueEdit
 import dev.relay.music.playback.SavedPlace
 import dev.relay.music.playback.appendToQueue
+import dev.relay.music.playback.insertInQueue
 import dev.relay.music.playback.moveInQueue
 import dev.relay.music.playback.playNextInQueue
 import dev.relay.music.playback.removeAllFromQueue
@@ -79,6 +80,19 @@ class QueueEditsTest {
         val appended = appendToQueue(queue, currentIndex = 1, tracks = listOf(track("x"), track("y")))
         assertEquals(listOf("a", "b", "c", "d", "x", "y"), appended.queue.map { it.id })
         assertEquals(1, appended.currentIndex)
+    }
+
+    @Test
+    fun droppedSongsLandWhereTheyWereLetGoAndTheSongKeepsPlaying() {
+        val songs = listOf(track("x"), track("y"))
+        val before = insertInQueue(queue, currentIndex = 1, at = 0, tracks = songs)
+        assertEquals(listOf("x", "y", "a", "b", "c", "d"), before.queue.map { it.id })
+        assertEquals(track("b"), before.queue[before.currentIndex])
+        val after = insertInQueue(queue, currentIndex = 1, at = 2, tracks = songs)
+        assertEquals(listOf("a", "b", "x", "y", "c", "d"), after.queue.map { it.id })
+        assertEquals(track("b"), after.queue[after.currentIndex])
+        assertEquals("y", insertInQueue(queue, currentIndex = 1, at = 99, tracks = songs).queue.last().id)
+        assertEquals(0, insertInQueue(emptyList(), -1, 0, songs).currentIndex)
     }
 
     @Test

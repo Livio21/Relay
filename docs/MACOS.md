@@ -15,6 +15,22 @@
 `RelayAppState.features` says which `HostFeature`s a platform has. The shared screens hide the rest, so a feature that comes
 to the Mac later only has to be added to that set and given its actions.
 
+## The desktop view
+
+A window of at least 900 by 560 shows the desktop view, a smaller one the phone's screens. All of it is in `composeApp`:
+
+| File | What it does |
+| --- | --- |
+| `DesktopWindow.kt` | What the host and the screens tell each other: the small player, menu commands, the window's own buttons |
+| `DesktopView.kt` | The player bar, the panels for lyrics and queue, the full player its cover grows into, the small player |
+| `DesktopColumns.kt` | Artists, albums and songs, choosing several songs, the right click menu, dragging into the queue |
+
+`RelayAppState.window` turns it on; Android leaves it null. The Standard, Wheel, Cassette and Pocket layouts and the cover's
+tilt and material are the same code as on the phone.
+
+Keys: Space plays and pauses, Return plays the chosen songs, Q adds them to the queue, L likes them, Escape goes back. The
+rest are in the menu bar.
+
 ## Not on the Mac yet
 
 - Looking up or editing song details, and fetching lyrics online

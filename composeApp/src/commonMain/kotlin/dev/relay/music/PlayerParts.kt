@@ -308,7 +308,7 @@ private fun Transport(player: PlayerFunctions, height: Dp) = when (RelayPresenta
 }
 
 @Composable
-private fun TransportControl(player: PlayerFunctions, point: PressPoint, iconSize: Dp, size: Dp = 48.dp, filled: Boolean = false) {
+internal fun TransportControl(player: PlayerFunctions, point: PressPoint, iconSize: Dp, size: Dp = 48.dp, filled: Boolean = false) {
     val tint = when {
         filled -> RelayColors.Ink
         point == PressPoint.PREVIOUS || point == PressPoint.NEXT -> RelayColors.Paper
@@ -398,11 +398,11 @@ internal fun Modifier.dragAlong(onMove: (Float) -> Unit): Modifier {
 }
 
 @Composable
-internal fun Bar(height: Dp, fraction: () -> Float) {
+internal fun Bar(height: Dp, colour: Color = RelayColors.Signal, fraction: () -> Float) {
     Box(
         Modifier.fillMaxWidth().height(height).drawBehind {
             drawRect(RelayColors.Paper.copy(alpha = 0.25f))
-            drawRect(RelayColors.Signal, size = size.copy(width = size.width * fraction().coerceIn(0f, 1f)))
+            drawRect(colour, size = size.copy(width = size.width * fraction().coerceIn(0f, 1f)))
         },
     )
 }

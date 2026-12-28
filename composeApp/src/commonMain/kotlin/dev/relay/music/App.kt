@@ -108,13 +108,15 @@ internal fun RelayAppContent(
     initialView: Int = NOW_PLAYING_VIEW,
     initialDestination: RelayDestination? = null,
 ) = BoxWithConstraints(modifier.fillMaxSize()) {
-    CompositionLocalProvider(LocalLandscape provides (maxWidth > maxHeight && maxWidth >= 600.dp)) {
-        RelayPages(state, actions, initialDestination ?: RelayDestination(initialView))
+    val wide = maxWidth > maxHeight && maxWidth >= 600.dp
+    val desktop = state.window != null && (state.window.small || (wide && maxWidth >= 900.dp && maxHeight >= 560.dp))
+    CompositionLocalProvider(LocalLandscape provides (wide || desktop)) {
+        RelayPages(state, actions, desktop, initialDestination ?: RelayDestination(if (desktop) LIBRARY_VIEW else initialView))
     }
 }
 
 @Composable
-private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDestination: RelayDestination) {
+private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: Boolean, initialDestination: RelayDestination) {
     LoadFonts()
     var navigation by remember {
         mutableStateOf(
@@ -126,6 +128,10 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     val landscape = LocalLandscape.current
     // Sideways the lyrics are part of the player page below them, not a page of their own.
     val sideways by rememberUpdatedState(landscape)
+    // In a wide window on a computer nothing slides: the columns stay and the player grows over them.
+    val columns by rememberUpdatedState(desktop)
+    val panels = remember { DesktopPanels() }
+    val columnPlaces = remember { ColumnPlaces() }
     fun List<RelayDestination>.onStrip() = if (sideways) {
         filterIndexed { index, page -> !(page.isLyrics && getOrNull(index - 1)?.showsPlayer == true) }
     } else {
@@ -174,7 +180,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     val still by rememberUpdatedState(reduceMotion)
     val flow = remember { PageFlow(depth, navigationScope) }
     val pageStates = rememberSaveableStateHolder()
-    remember(landscape) { flow.jumpTo(depth) }
+    remember(landscape, desktop) { flow.jumpTo(depth) }
     var ambientHeld by remember { mutableFloatStateOf(0f) }
     // Read when a page changes, not when the caller was made: a gesture or Android's back can hold on to
     // an older copy of these functions, and one that remembers another section turns to the wrong one.
@@ -199,6 +205,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     fun show(after: RelayNavigationState) {
         val before = navigation
         navigation = after
+        if (columns) return flow.jumpTo(after.pages.onStrip().lastIndex)
         flow.follow(before.pages.onStrip(), after.pages.onStrip(), still = still)
         // Under an open page the sections change out of sight, so there is nothing to animate.
         movePagerTo(after.root.view, animated = before.backStack.isEmpty() && !still)
@@ -233,11 +240,27 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
             backStack = navigation.backStack.map { it.copy(coversOpen = null) },
         )
     }
+    LaunchedEffect(desktop) {
+        if (state.window == null) return@LaunchedEffect
+        if (!desktop) {
+            columnPlaces.menu = null
+            panels.sheet = null
+            return@LaunchedEffect movePagerTo(navigation.root.view, animated = false)
+        }
+        // The lyrics are a panel here and the player lies over a page, so what was open keeps its place.
+        val last = navigation.destination
+        if (last.isLyrics) panels.openLyrics()
+        if (last.playerSheet == PlayerSheet.QUEUE) panels.openQueue()
+        val playing = last.showsPlayer || last.isLyrics
+        val under = navigation.pages.lastOrNull { !it.showsPlayer && !it.isLyrics } ?: RelayDestination(LIBRARY_VIEW)
+        val settled = RelayNavigationState(under, navigation.backStack.takeWhile { it != under && !it.showsPlayer && !it.isLyrics })
+        show(if (playing) settled.open(under.copy(playerFrom = PlayerEntry.SMALL_PLAYER)) else settled)
+    }
     // Watched from outside the screen, so nothing is worked out again while a section is still sliding.
     val turnedTo by rememberUpdatedState { view: Int -> navigateTo(navigation.destination.forView(view)) }
     LaunchedEffect(pagerState) {
         snapshotFlow {
-            val sliding = pagerTarget != null || pagerState.isScrollInProgress || navigation.backStack.isNotEmpty()
+            val sliding = columns || pagerTarget != null || pagerState.isScrollInProgress || navigation.backStack.isNotEmpty()
             if (sliding) null else pagerState.currentPage % PAGE_TITLES.size
         }.collectLatest { view ->
             // Letting go rests the pager for an instant before it glides on; the page changes once it is really there.
@@ -306,7 +329,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
     RelayTheme(
         backgroundArtworkUri = state.playback.currentTrack?.artworkUri,
         backgroundParallax = ambientParallax,
-        backgroundStrength = { flow.blend(::tintOf) },
+        backgroundStrength = { if (desktop) TintPlace.PLAYING.strength(RelayPresentation.tintStrength) else flow.blend(::tintOf) },
     ) {
         CompositionLocalProvider(
             LocalOpenLayers provides layers,
@@ -329,7 +352,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
             return@BoxWithConstraints
         }
         val density = LocalDensity.current
-        val topInset = with(density) { WindowInsets.safeDrawing.getTop(this).toDp() }
+        val topInset = with(density) { WindowInsets.safeDrawing.getTop(this).toDp() } + (state.window?.buttonsHeight ?: 0.dp)
         // Pages start at the very top, so what moves up behind a title is blurred there too.
         val rootHeading = topInset + titleBandHeight()
         val openHeading = if (landscape) topInset + 48.dp else maxOf(BACK_AREA, topInset + 48.dp)
@@ -351,8 +374,14 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
             val track = state.playback.currentTrack
             val lyrics = state.lyricsText.takeIf { track?.let(::trackKey) == state.lyricsTrackKey }
             val settings = state.settings
+            /** On a computer the lyrics and the queue stand beside the player, and the rest is a card over it. */
+            fun openPanel(sheet: PlayerSheet?) {
+                if (sheet == PlayerSheet.QUEUE) panels.openQueue() else panels.sheet = sheet
+            }
+            val onePanel = desktop && page.showsPlayer && this@BoxWithConstraints.maxWidth < 1200.dp
             // From the lyrics this goes back to the player, and from the small player to the player over the page.
             fun openSheet(sheet: PlayerSheet?) = when {
+                desktop -> openPanel(sheet)
                 page.showsPlayer || page.isLyrics -> navigateTo(page.copy(lyricsOpen = false, playerSheet = sheet))
                 sheet != null -> openPlayer(sheet)
                 else -> Unit
@@ -361,8 +390,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
             return PlayerFunctions(
                 playback = state.playback,
                 favourite = track?.let(::trackKey) in state.favoriteTrackKeys,
-                lyricsOpen = page.lyricsOpen,
-                sheet = page.playerSheet,
+                lyricsOpen = if (desktop) panels.lyricsShown(onePanel) else page.lyricsOpen,
+                sheet = if (desktop) PlayerSheet.QUEUE.takeIf { panels.queueShown(onePanel) } else page.playerSheet,
                 lyricsText = lyrics,
                 lyricsMessage = state.lyricsMessage,
                 artistPicture = track?.takeIf { state.settings.appearance.artistPicture }
@@ -412,21 +441,26 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                     PressPoint.SHUFFLE to { actions.onShuffleEnabledChange(!state.playback.shuffleEnabled) },
                     PressPoint.REPEAT to { actions.onRepeatModeChange(state.playback.repeatMode.next()) },
                     PressPoint.FAVOURITE to { track?.let(actions.onFavoriteToggle) },
-                    PressPoint.LYRICS to { if (page.lyricsOpen) goBack() else navigateTo(page.copy(lyricsOpen = true, playerSheet = null)) },
+                    PressPoint.LYRICS to { if (desktop) panels.toggleLyrics(onePanel) else if (page.lyricsOpen) goBack() else navigateTo(page.copy(lyricsOpen = true, playerSheet = null)) },
                     PressPoint.COVERS to { navigateTo(page.copy(lyricsOpen = false, playerSheet = null, coversOpen = true)) },
-                    PressPoint.QUEUE to { toggle(PlayerSheet.QUEUE) },
+                    PressPoint.QUEUE to { if (desktop) panels.toggleQueue(onePanel) else toggle(PlayerSheet.QUEUE) },
                     PressPoint.OPTIONS to { toggle(PlayerSheet.OPTIONS) },
                     PressPoint.BACK to { goBack() },
                 ).filterKeys {
                     when (it) {
-                        PressPoint.COVERS -> landscape
+                        PressPoint.COVERS -> landscape && !desktop
                         PressPoint.BACK -> page.playerFrom != null || page.isLyrics
                         else -> true
                     }
                 },
                 onSeekTo = actions.onSeekTo,
                 onPlayQueueIndex = actions.onPlayQueueIndex,
-                onEditQueue = { navigateTo(page.copy(queueOpen = true, lyricsOpen = false)) },
+                onEditQueue = {
+                    if (desktop) {
+                        panels.openQueue()
+                        panels.editing = true
+                    } else navigateTo(page.copy(queueOpen = true, lyricsOpen = false))
+                },
                 onLoadLyrics = actions.onLoadLyrics,
                 volume = state.volume,
                 onVolumeStep = actions.onVolumeStep,
@@ -930,6 +964,118 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
                 else -> section(page)
             }
         }
+        // What the menu and the keys of a computer ask for, the same in a wide and in a narrow window.
+        fun like(songs: List<Track>) {
+            val liked = songs.all { trackKey(it) in state.favoriteTrackKeys }
+            songs.filter { (trackKey(it) in state.favoriteTrackKeys) == liked }.forEach(actions.onFavoriteToggle)
+        }
+        fun goTo(command: DesktopCommand) {
+            val view = when (command) {
+                DesktopCommand.PLAYLISTS -> PLAYLISTS_VIEW
+                DesktopCommand.INSIGHTS -> INSIGHTS_VIEW
+                DesktopCommand.SETTINGS -> SETTINGS_VIEW
+                DesktopCommand.LIBRARY, DesktopCommand.FIND -> LIBRARY_VIEW
+                DesktopCommand.LIKE -> return like(listOfNotNull(state.playback.currentTrack))
+                DesktopCommand.LYRICS -> return playerFor(destination).press(PressPoint.LYRICS)
+                DesktopCommand.QUEUE -> return playerFor(destination).press(PressPoint.QUEUE)
+                DesktopCommand.FULL_PLAYER -> return if (destination.showsPlayer) goBack() else openPlayer()
+                DesktopCommand.SELECT_ALL, DesktopCommand.PLAY_SELECTED, DesktopCommand.ENQUEUE -> return
+            }
+            if (destination.view != view || pages.size > 1 || destination.showsPlayer) show(RelayNavigationState(RelayDestination(view)))
+        }
+        if (state.window != null && desktop) {
+            val page = pages.lastOrNull { !it.showsPlayer && !it.isLyrics } ?: RelayDestination(LIBRARY_VIEW)
+            val library = RelayNavigationState(RelayDestination(LIBRARY_VIEW))
+            val artist = page.artistKey?.let { key -> allArtists.firstOrNull { it.key == key } }
+                ?: pages.lastOrNull { it.artistKey != null && it != page }?.takeIf { page.albumKey != null }?.let { from -> allArtists.firstOrNull { it.key == from.artistKey } }
+            val album = page.albumKey?.let { key -> allAlbums.firstOrNull { it.key == key } }
+            val showsColumns = page.view == LIBRARY_VIEW && page.detailsOf.isEmpty() && !page.queueOpen && !page.lyricsEditorOpen &&
+                state.library == LibraryUiState.Ready && visibleTracks.isNotEmpty()
+            val plays = remember(state.listeningEvents) { state.listeningEvents.groupingBy { it.sourceId to it.trackId }.eachCount() }
+            val music = ColumnMusic(
+                artists = listedArtists,
+                albums = artist?.albums ?: listedAlbums,
+                tracks = album?.tracks ?: artist?.tracks ?: listedTracks,
+                artist = artist,
+                album = album,
+                searching = libraryQuery.isNotBlank(),
+                plays = plays,
+                sort = librarySort,
+            )
+            fun openAt(next: RelayNavigationState) = show(next)
+            SideEffect {
+                state.window.onCommand = { command ->
+                    val chosen = music.tracks.filter(columnPlaces.selection::has).takeIf { showsColumns && !destination.showsPlayer }.orEmpty()
+                    when (command) {
+                        DesktopCommand.FIND -> {
+                            if (destination.showsPlayer) goBack()
+                            panels.findAsked = true
+                        }
+                        DesktopCommand.SELECT_ALL -> if (showsColumns) columnPlaces.selection.set(music.tracks)
+                        DesktopCommand.PLAY_SELECTED -> when (chosen.size) {
+                            0 -> Unit
+                            1 -> playTracks(music.tracks, music.tracks.indexOf(chosen.single()))
+                            else -> playTracks(chosen, 0)
+                        }
+                        DesktopCommand.ENQUEUE -> if (chosen.isNotEmpty()) actions.onEnqueue(chosen)
+                        DesktopCommand.LIKE -> like(chosen.ifEmpty { listOfNotNull(state.playback.currentTrack) })
+                        else -> goTo(command)
+                    }
+                }
+            }
+            if (state.window.small) {
+                DesktopSmallPlayer(state.window, playerFor(destination))
+                return@BoxWithConstraints
+            }
+            DesktopView(
+                window = state.window,
+                player = playerFor(destination),
+                panels = panels,
+                places = columnPlaces,
+                songs = songActionsOn(page),
+                open = destination.showsPlayer,
+                page = page,
+                query = libraryQuery,
+                onQuery = {
+                    libraryQuery = it
+                    if (!showsColumns || page.pageOpen) openAt(library)
+                },
+                onSection = { openAt(RelayNavigationState(RelayDestination(it))) },
+                onPlayer = { openPlayer() },
+                onBack = { goBack() },
+                onRemoveFromQueue = actions.onRemoveQueueIndex,
+                onMoveInQueue = actions.onMoveQueueIndex,
+                hasSources = HostFeature.SOURCES in state.features,
+                behindPlayer = { shown ->
+                    if (state.settings.appearance.visualizerFills && state.playback.currentTrack != null) PictureBehindPlayer(state.settings.appearance.visualizer, shown)
+                },
+            ) { toRoot ->
+                if (showsColumns) LibraryColumns(
+                    music = music,
+                    places = columnPlaces,
+                    player = playerFor(destination),
+                    liked = state.favoriteTrackKeys,
+                    onArtist = { openAt(if (it == null) library else library.open(RelayDestination(LIBRARY_VIEW, artistKey = it.key))) },
+                    onAlbum = { picked ->
+                        val from = artist?.let { library.open(RelayDestination(LIBRARY_VIEW, artistKey = it.key)) } ?: library
+                        openAt(if (picked == null) from else from.open(RelayDestination(LIBRARY_VIEW, albumKey = picked.key)))
+                    },
+                    onSort = { librarySort = it },
+                    onPlay = ::playTracks,
+                    onLike = actions.onFavoriteToggle,
+                    onInsert = actions.onInsertInQueue,
+                    onDragStart = { panels.openQueue() },
+                    toRoot = toRoot,
+                ) else Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+                    if (page.pageOpen) DesktopBackRow(page.name) { goBack() }
+                    Box(Modifier.weight(1f).widthIn(max = 860.dp)) {
+                        pageStates.SaveableStateProvider("desktop ${page.pageIdentity()}") { openPage(page) }
+                    }
+                }
+            }
+            return@BoxWithConstraints
+        }
+        state.window?.let { SideEffect { it.onCommand = ::goTo } }
         // A layout without a cover has nowhere else to show the picture of the music.
         val layoutHasCover = RelayPresentation.layout.let { if (landscape) it.landscape else it.portrait }.parts.any { it.part == PlayerPart.COVER }
         if (state.playback.currentTrack != null && (state.settings.appearance.visualizerFills || !layoutHasCover)) {
