@@ -3,10 +3,10 @@ package dev.relay.music
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,33 +20,47 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.relay.music.haptics.HapticAction
 import dev.relay.music.haptics.LocalRelayHaptics
 import dev.relay.music.model.Track
+import dev.relay.music.ui.ActionKind
+import dev.relay.music.ui.ReactionGround
+import dev.relay.music.ui.ReactionShape
 import dev.relay.music.ui.RelayChrome
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIcon
 import dev.relay.music.ui.RelayIcons
-import dev.relay.music.ui.RelayMarqueeText
+import dev.relay.music.ui.RelayReaction
 import dev.relay.music.ui.RelayType
-import dev.relay.music.ui.relayBorder
+import dev.relay.music.ui.buttonShape
+import dev.relay.music.ui.buttonText
 import dev.relay.music.ui.relayButtonBorder
 import dev.relay.music.ui.relayButtonChrome
 
+/**
+ * Relay's button. [kind] says what it is for: the main one of a page is filled with the accent colour, one
+ * that deletes is red, and a quiet one is only text.
+ */
 @Composable
 internal fun TransportAction(
     label: String,
@@ -56,32 +70,61 @@ internal fun TransportAction(
     modifier: Modifier = Modifier,
     hapticAction: HapticAction = HapticAction.TRANSPORT_PRESS,
     onHold: (() -> Unit)? = null,
+    kind: ActionKind = ActionKind.NORMAL,
 ) {
-    val actionModifier = if (enabled) {
-        Modifier.tapAndHold(description, onClick, onHold = onHold, haptic = hapticAction)
-    } else {
-        Modifier.semantics { disabled() }
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val ground = when (kind) {
+        ActionKind.MAIN -> ReactionGround.ACCENT
+        ActionKind.DELETE -> ReactionGround.DANGER
+        else -> ReactionGround.PAGE
     }
-
+    val press = if (enabled) {
+        Modifier.tapAndHold(
+            description,
+            onClick,
+            onHold = onHold,
+            haptic = hapticAction,
+            interactions = interactions,
+            reaction = RelayReaction(ground, ReactionShape.BUTTON, sinks = true),
+        )
+    } else {
+        Modifier.semantics { contentDescription = description; role = Role.Button; disabled() }.alpha(OFF)
+    }
+    val deleting = kind == ActionKind.DELETE && pressed
+    val look = when (kind) {
+        ActionKind.MAIN -> Modifier.background(RelayColors.Signal, RelayChrome.buttonShape)
+        ActionKind.DELETE -> Modifier
+            .then(if (pressed) Modifier.background(RelayColors.Danger, RelayChrome.buttonShape) else Modifier.relayButtonChrome())
+            .relayButtonBorder(RelayColors.Danger.copy(alpha = 0.55f))
+        ActionKind.QUIET -> Modifier
+        ActionKind.NORMAL -> Modifier.relayButtonChrome().relayButtonBorder(if (pressed) RelayColors.Signal else RelayColors.Line)
+    }
     Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .relayButtonChrome()
-            .relayButtonBorder()
-            .semantics { contentDescription = description }
-            .then(actionModifier),
+        modifier = modifier.heightIn(min = 48.dp).then(press).then(look).padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
             text = label.asThemeActionLabel(),
-            style = RelayType.Utility.copy(color = if (enabled) RelayColors.Paper else RelayColors.Muted),
+            style = RelayType.Track.copy(
+                color = when {
+                    kind == ActionKind.MAIN || deleting -> RelayColors.Ink
+                    kind == ActionKind.DELETE -> RelayColors.Danger
+                    else -> RelayColors.Paper
+                },
+                fontWeight = if (kind == ActionKind.MAIN) FontWeight.SemiBold else FontWeight.Medium,
+                textAlign = TextAlign.Center,
+            ),
         )
     }
 }
 
+/** How much is left of a button that can't be used now. */
+private const val OFF = 0.38f
+
 /** A bounded icon set can restyle standard controls without accepting icon files from packs. */
 private fun String.asThemeActionLabel(): String = when (RelayChrome.iconSet) {
-    dev.relay.music.extension.ThemeIconSet.TEXT -> this
+    dev.relay.music.extension.ThemeIconSet.TEXT -> buttonText(this)
     dev.relay.music.extension.ThemeIconSet.SYMBOLS -> when (this) {
         "PREV" -> "◀◀"
         "PLAY" -> "▶"
@@ -92,66 +135,7 @@ private fun String.asThemeActionLabel(): String = when (RelayChrome.iconSet) {
         "QUEUE" -> "≡"
         "LYRICS" -> "♪"
         "SHUFFLE" -> "⇄"
-        else -> this
-    }
-}
-
-/** One numbered row of an ordered track list (playlist or queue), with optional edit controls. */
-@Composable
-internal fun TrackOrderRow(
-    index: Int,
-    track: Track,
-    active: Boolean,
-    editing: Boolean,
-    isFirst: Boolean,
-    isLast: Boolean,
-    onPlay: () -> Unit,
-    onRemove: () -> Unit,
-    onMove: (Int) -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth().relayBorder()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .semantics { contentDescription = "Play ${track.title}" }
-                .clickable(role = Role.Button, onClick = onPlay),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BasicText(
-                text = (index + 1).toString().padStart(2, '0'),
-                style = RelayType.Utility.copy(color = if (active) RelayColors.Signal else RelayColors.Muted),
-                modifier = Modifier.width(36.dp).padding(start = 12.dp),
-            )
-            Column(modifier = Modifier.weight(1f).padding(vertical = 10.dp)) {
-                RelayMarqueeText(
-                    text = track.title,
-                    style = RelayType.Track.copy(color = if (active) RelayColors.Signal else RelayColors.Paper),
-                )
-                RelayMarqueeText(
-                    text = listOfNotNull(track.artist, track.album).joinToString(" — "),
-                    style = RelayType.Metadata,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            track.durationMs?.let { duration ->
-                BasicText(
-                    formatDuration(duration),
-                    style = RelayType.Utility.copy(color = RelayColors.Muted),
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-            }
-        }
-        if (editing) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TransportAction("UP", "Move ${track.title} up", !isFirst, { onMove(-1) }, Modifier.weight(1f), HapticAction.QUEUE_REORDER)
-                TransportAction("DOWN", "Move ${track.title} down", !isLast, { onMove(1) }, Modifier.weight(1f), HapticAction.QUEUE_REORDER)
-                TransportAction("REMOVE", "Remove ${track.title} from playlist", true, onRemove, Modifier.weight(1f), HapticAction.QUEUE_REORDER)
-            }
-        }
+        else -> buttonText(this)
     }
 }
 
@@ -197,10 +181,12 @@ internal fun RelayTabs(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     small: Boolean = false,
+    /** Zero on a page that already keeps its own distance from the edge. */
+    inset: Dp = 16.dp,
     description: (String) -> String = { "Show $it" },
 ) {
     val haptics = LocalRelayHaptics.current
-    BoxWithConstraints(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth().padding(horizontal = inset)) {
         val tabWidth = maxWidth / labels.size
         val indicatorOffset by animateDpAsState(tabWidth * selected, label = "tab indicator")
         Row(modifier = Modifier.fillMaxWidth()) {

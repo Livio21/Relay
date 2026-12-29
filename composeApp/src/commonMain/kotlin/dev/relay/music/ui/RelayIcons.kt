@@ -13,7 +13,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.relay.music.haptics.HapticAction
@@ -84,6 +83,7 @@ object RelayIcons {
     )
     val Pin = icon("Relay.Pin", "M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z")
     val Add = icon("Relay.Add", "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z")
+    val Handle = icon("Relay.Handle", "M4 9h16v2H4zM4 13h16v2H4z")
     val Close = icon("Relay.Close", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z")
     val Library = icon(
         "Relay.Library",

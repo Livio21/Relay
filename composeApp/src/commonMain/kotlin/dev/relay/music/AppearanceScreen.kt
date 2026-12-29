@@ -10,7 +10,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,17 +43,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -186,11 +178,7 @@ private fun AppearanceChoices(
             Choice(it.label, appearance.lyricsSize == it) { change(PreviewOf.LYRICS, appearance.copy(lyricsSize = it)) }
         }
     }
-    Setting("artist picture") {
-        listOf("On" to true, "Off" to false).forEach { (label, on) ->
-            Choice(label, appearance.artistPicture == on) { change(PreviewOf.PLAYER, appearance.copy(artistPicture = on)) }
-        }
-    }
+    SwitchRow("artist picture", appearance.artistPicture) { change(PreviewOf.PLAYER, appearance.copy(artistPicture = it)) }
     Setting("cover") { Choice("Material, shine and tilt", null, onClick = onOpenCover) }
     Setting("visualiser on the playing screen") {
         VisualizerChoice.entries.forEach {
@@ -204,16 +192,8 @@ private fun AppearanceChoices(
             }
         }
     }
-    Setting("visualiser behind page titles") {
-        listOf("On" to true, "Off" to false).forEach { (label, on) ->
-            Choice(label, appearance.titleVisualizer == on) { change(PreviewOf.TITLE, appearance.copy(titleVisualizer = on)) }
-        }
-    }
-    Setting("page motion") {
-        listOf("Full" to false, "Reduced" to true).forEach { (label, reduced) ->
-            Choice(label, appearance.reducedMotion == reduced) { change(PreviewOf.MOTION, appearance.copy(reducedMotion = reduced)) }
-        }
-    }
+    SwitchRow("visualiser behind page titles", appearance.titleVisualizer) { change(PreviewOf.TITLE, appearance.copy(titleVisualizer = it)) }
+    SwitchRow("less movement between pages", appearance.reducedMotion) { change(PreviewOf.MOTION, appearance.copy(reducedMotion = it)) }
     Setting("library view") {
         LibraryDensity.entries.forEach {
             Choice(it.choiceLabel, appearance.libraryView == it) { change(PreviewOf.LIBRARY, appearance.copy(libraryView = it)) }
@@ -259,48 +239,6 @@ private fun Swatch(label: String, color: Color, selected: Boolean, onClick: () -
             .padding(8.dp)
             .background(color),
     )
-}
-
-/** Moves in steps, so a new value is saved a few times during a drag and not at every pixel. */
-@Composable
-internal fun StepSlider(name: String, reading: String, value: Int, range: IntRange, step: Int, enabled: Boolean = true, onChange: (Int) -> Unit) {
-    val current by rememberUpdatedState(value)
-    val save by rememberUpdatedState(onChange)
-    var width by remember { mutableIntStateOf(0) }
-    val room = range.last - range.first
-    fun moveTo(to: Float) {
-        val next = (range.first + ((to - range.first) / step).roundToInt() * step).coerceIn(range)
-        if (next != current) save(next)
-    }
-    fun moveToFinger(x: Float) {
-        if (width > 0) moveTo(range.first + room * x / width)
-    }
-    val moved = if (!enabled) Modifier else Modifier
-        .pointerInput(Unit) { detectTapGestures { moveToFinger(it.x) } }
-        .dragAlong(::moveToFinger)
-        .focusable()
-    Setting("$name  $reading", enabled) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .onSizeChanged { width = it.width }
-                .then(moved)
-                .semantics {
-                    contentDescription = name
-                    stateDescription = reading
-                    progressBarRangeInfo = ProgressBarRangeInfo(current.toFloat(), range.first.toFloat()..range.last.toFloat(), room / step - 1)
-                    if (enabled) setProgress { moveTo(it); true } else disabled()
-                },
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            val fraction = ((value - range.first) / room.toFloat()).coerceIn(0f, 1f)
-            Bar(3.dp) { fraction }
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                Box(Modifier.padding(start = (maxWidth - KNOB) * fraction).size(KNOB).background(RelayColors.Paper))
-            }
-        }
-    }
 }
 
 /**
@@ -443,7 +381,7 @@ private val LyricsSize.label
         LyricsSize.LARGE -> "Large"
     }
 
-private val LibraryDensity.choiceLabel
+internal val LibraryDensity.choiceLabel
     get() = when (this) {
         LibraryDensity.THREE -> "3 across"
         LibraryDensity.TWO -> "2 across"
@@ -451,7 +389,6 @@ private val LibraryDensity.choiceLabel
     }
 
 private const val TEXT_STEP = 5
-private val KNOB = 16.dp
 private const val PREVIEW_SHAPE = 268f / 176f
 private const val SIDEWAYS_SHAPE = 2.1f
 private val UPRIGHT = 390.dp

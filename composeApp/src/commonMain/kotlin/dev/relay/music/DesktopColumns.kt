@@ -3,11 +3,12 @@ package dev.relay.music
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -30,19 +31,31 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.isCtrlPressed
@@ -59,10 +72,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.relay.music.model.Track
@@ -72,6 +83,7 @@ import dev.relay.music.ui.RelayIcon
 import dev.relay.music.ui.RelayIconButton
 import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayType
+import kotlinx.coroutines.launch
 
 /** What the columns list, after the search and what is picked in the column before. */
 internal class ColumnMusic(
@@ -97,10 +109,13 @@ internal class ColumnPlaces {
 
     /** The row a selection with Shift reaches from. */
     var anchor: Track? = null
+
+    /** The song the arrow keys go on from. */
+    var reach: Track? = null
 }
 
 /** The menu under the mouse, for the songs it was opened on. */
-internal class SongMenu(val songs: List<Track>, val name: String, val at: Offset, val play: (() -> Unit)? = null)
+internal class SongMenu(val songs: List<Track>, val name: String, val at: Offset, val remove: RemoveFrom? = null, val play: (() -> Unit)? = null)
 
 /** Songs on their way to the queue under the mouse. */
 @Stable
@@ -209,7 +224,7 @@ private fun PickRow(name: String, picked: Boolean, onPick: () -> Unit, modifier:
     modifier
         .fillMaxWidth()
         .height(34.dp)
-        .hoverLight(if (picked) 0.09f else 0f)
+        .background(RelayColors.Paper.copy(alpha = if (picked) 0.09f else 0f))
         .drawBehind { if (picked) drawRect(RelayColors.Signal, size = Size(3.dp.toPx(), size.height)) }
         .semantics { selected = picked }
         .clickable(role = Role.Button, onClick = onPick)
@@ -295,7 +310,8 @@ private fun SongColumn(
     toRoot: (LayoutCoordinates, Offset) -> Offset,
     modifier: Modifier,
 ) = BoxWithConstraints(modifier.fillMaxHeight()) {
-    val focus = LocalFocusManager.current
+    val focus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
     val showsArtist = maxWidth >= 400.dp
     val showsPlays = maxWidth >= 540.dp
     val tracks = music.tracks
@@ -311,7 +327,28 @@ private fun SongColumn(
             BasicText("TIME", style = COLUMN_HEAD, modifier = Modifier.width(92.dp))
         }
         if (tracks.isEmpty()) BasicText("No songs match this search.", style = RelayType.Metadata, modifier = Modifier.padding(20.dp))
-        LazyColumn(state = places.songs, modifier = Modifier.weight(1f).fillMaxWidth()) {
+        // The up and down keys choose the next song, with Shift they add it.
+        fun step(by: Int, adds: Boolean) {
+            val from = tracks.indexOfFirst { trackKey(it) == places.reach?.let(::trackKey) }
+            val to = if (from < 0) 0 else (from + by).coerceIn(tracks.indices)
+            val start = places.anchor?.let { a -> tracks.indexOfFirst { trackKey(it) == trackKey(a) } }?.takeIf { it >= 0 && adds } ?: to
+            selection.set(tracks.subList(minOf(start, to), maxOf(start, to) + 1))
+            if (!adds) places.anchor = tracks[to]
+            places.reach = tracks[to]
+            val seen = places.songs.layoutInfo.visibleItemsInfo
+            if (seen.size > 2 && to !in seen[1].index..seen[seen.lastIndex - 1].index) scope.launch {
+                places.songs.scrollToItem(if (to <= seen[1].index) to else (to - seen.size + 3).coerceAtLeast(0))
+            }
+        }
+        LazyColumn(
+            state = places.songs,
+            modifier = Modifier.weight(1f).fillMaxWidth().focusRequester(focus).onKeyEvent { event ->
+                val by = when (event.key) { Key.DirectionUp -> -1; Key.DirectionDown -> 1; else -> 0 }
+                if (by == 0 || tracks.isEmpty()) return@onKeyEvent false
+                if (event.type == KeyEventType.KeyDown) step(by, event.isShiftPressed)
+                true
+            }.focusable(),
+        ) {
             itemsIndexed(tracks, key = { _, track -> trackKey(track) }) { index, track ->
                 val key = trackKey(track)
                 val chosen = selection.has(track)
@@ -321,7 +358,7 @@ private fun SongColumn(
                     Modifier
                         .fillMaxWidth()
                         .height(32.dp)
-                        .then(if (chosen) Modifier.background(RelayColors.Signal.copy(alpha = 0.22f)) else Modifier.hoverLight(0f))
+                        .then(if (chosen) Modifier.background(RelayColors.Signal.copy(alpha = 0.22f)) else Modifier.hoverLight())
                         .drawBehind {
                             drawRect(line.copy(alpha = 0.55f), Offset(20.dp.toPx(), size.height - 1.dp.toPx()), Size(size.width - 40.dp.toPx(), 1.dp.toPx()))
                         }
@@ -333,7 +370,7 @@ private fun SongColumn(
                         .songPress(
                             toRoot = toRoot,
                             onPress = { keys ->
-                                focus.clearFocus()
+                                focus.requestFocus()
                                 places.press(track, tracks, keys)
                             },
                             onRelease = { keys -> if (!keys.adds && !keys.isShiftPressed) selection.start(track) },
@@ -395,11 +432,14 @@ private const val PLAYS_PART = 0.17f
 @Composable
 private fun RowScope.SortHead(name: String, sort: LibrarySort, current: LibrarySort?, onSort: (LibrarySort) -> Unit, modifier: Modifier, first: Boolean = false) {
     val on = current == sort || (first && current == null)
-    BasicText(
-        name,
-        style = COLUMN_HEAD.copy(color = if (on) RelayColors.Signal else RelayColors.Muted),
-        modifier = modifier.then(if (current != null) Modifier.clickable(role = Role.Button, onClickLabel = "Sort by ${name.lowercase()}") { onSort(sort) } else Modifier),
-    )
+    val colour = if (on) RelayColors.Signal else RelayColors.Muted
+    Row(
+        modifier.semantics { if (current != null) selected = on }.then(if (current != null) Modifier.clickable(role = Role.Button, onClickLabel = "Sort by ${name.lowercase()}") { onSort(sort) } else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(name, style = COLUMN_HEAD.copy(color = colour))
+        if (current == sort) RelayIcon(RelayIcons.ChevronDown, description = null, tint = colour, size = 14.dp)
+    }
 }
 
 private val PointerKeyboardModifiers.adds: Boolean get() = isMetaPressed || isCtrlPressed
@@ -408,6 +448,7 @@ private val PointerKeyboardModifiers.adds: Boolean get() = isMetaPressed || isCt
 private fun ColumnPlaces.press(track: Track, tracks: List<Track>, keys: PointerKeyboardModifiers) {
     val from = anchor?.let { a -> tracks.indexOfFirst { trackKey(it) == trackKey(a) } } ?: -1
     val to = tracks.indexOfFirst { trackKey(it) == trackKey(track) }
+    reach = track
     when {
         keys.isShiftPressed && from >= 0 -> selection.set(tracks.subList(minOf(from, to), maxOf(from, to) + 1))
         keys.adds -> { if (selection.on) selection.toggle(track) else selection.start(track); anchor = track }
@@ -418,10 +459,10 @@ private fun ColumnPlaces.press(track: Track, tracks: List<Track>, keys: PointerK
 
 /** Lighter under the mouse. */
 @Composable
-internal fun Modifier.hoverLight(rest: Float): Modifier {
+internal fun Modifier.hoverLight(): Modifier {
     val mouse = remember { MutableInteractionSource() }
     val hovered by mouse.collectIsHoveredAsState()
-    return hoverable(mouse).background(RelayColors.Paper.copy(alpha = if (hovered) maxOf(rest, 0.08f) else rest))
+    return hoverable(mouse).background(RelayColors.Paper.copy(alpha = if (hovered) 0.09f else 0f))
 }
 
 /** The other mouse button, or a click with Control, opens a menu there. */
@@ -553,9 +594,13 @@ internal fun Modifier.placedAt(at: androidx.compose.ui.unit.Density.() -> Offset
 
 /** What can be done with songs, under the mouse. The same actions as the phone's options. */
 @Composable
-internal fun SongMenuCard(menu: SongMenu, actions: SongActions, onClose: () -> Unit) {
-    CloseOnBack(onClose)
+internal fun SongMenuCard(menu: SongMenu, actions: SongActions, ask: (RelayQuestion) -> Unit, onClose: () -> Unit) {
     var lists by remember(menu) { mutableStateOf(false) }
+    CloseOnBack { if (lists) lists = false else onClose() }
+    val focus = LocalFocusManager.current
+    val card = remember { FocusRequester() }
+    // The arrow keys walk through the choices as soon as the menu is open.
+    LaunchedEffect(menu, lists) { if (!lists) card.requestFocus() }
     Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }.menuPress({ _, at -> at }) { onClose() })
     Column(
         Modifier
@@ -564,11 +609,24 @@ internal fun SongMenuCard(menu: SongMenu, actions: SongActions, onClose: () -> U
             .background(RelayColors.Panel)
             .border(1.dp, RelayColors.Line)
             .pointerInput(Unit) { detectTapGestures { } }
+            .onPreviewKeyEvent { event ->
+                val way = when (event.key) { Key.DirectionDown -> FocusDirection.Next; Key.DirectionUp -> FocusDirection.Previous; else -> null }
+                if (way != null && event.type == KeyEventType.KeyDown && !focus.moveFocus(way) && way == FocusDirection.Previous) {
+                    // Up from the top goes round to the last choice.
+                    repeat(MENU_ROWS) { focus.moveFocus(FocusDirection.Next) }
+                }
+                way != null
+            }
+            .focusRequester(card)
+            .focusProperties { onExit = { cancelFocusChange() } }
+            .focusGroup()
+            .focusable()
             .padding(vertical = 6.dp),
     ) {
         val songs = menu.songs
         fun choose(action: () -> Unit) = { action(); onClose() }
         if (lists) {
+            MenuRow("Back to the options", onClick = { lists = false })
             Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                 BasicText("Add ${menu.name} to a playlist", style = SMALL_TEXT)
                 PlaylistChoices(
@@ -583,31 +641,42 @@ internal fun SongMenuCard(menu: SongMenu, actions: SongActions, onClose: () -> U
         }
         menu.play?.let { MenuRow("Play", onClick = choose(it)) }
         MenuRow("Play next", onClick = choose { actions.onPlayNext(songs) })
-        MenuRow("Add to queue", "Q", choose { actions.onEnqueue(songs) })
+        MenuRow("Add to queue", "Q", onClick = choose { actions.onEnqueue(songs) })
         MenuRow("Add to playlist", onClick = { lists = true })
+        menu.remove?.let { MenuRow(it.label.replaceFirstChar(Char::uppercase), onClick = choose(it.onRemove)) }
         MenuLine()
         actions.onLike?.let { like ->
             val all = songs.all { trackKey(it) in actions.favourites }
-            MenuRow(if (all) "Remove from liked" else "Like", "L", choose { like(songs, !all) })
+            MenuRow(if (all) "Remove from liked" else "Like", "L", onClick = choose { like(songs, !all) })
         }
-        actions.onEditDetails?.let { edit -> MenuRow("Edit details", onClick = choose { edit(songs, songs.size == 1) }) }
+        actions.onEditDetails?.takeIf { actions.editsDetailsOf(songs) }?.let { edit -> MenuRow("Edit details", "E", onClick = choose { edit(songs, songs.size == 1) }) }
         songs.singleOrNull()?.let { song ->
             actions.albumOf(song)?.let { MenuRow("Show album", onClick = choose(it)) }
             actions.artistOf(song)?.let { MenuRow("Show artist", onClick = choose(it)) }
         }
-        actions.onFlagsChange?.let { change -> MenuRow("Hide from library", onClick = choose { change(songs) { it.copy(hidden = true) } }) }
+        actions.onFlagsChange?.let { change ->
+            val hidden = songs.all { actions.flags[trackKey(it)]?.hidden == true }
+            MenuRow(if (hidden) "Show in library" else "Hide from library", onClick = choose { change(songs) { it.copy(hidden = !hidden) } })
+        }
+        actions.onDelete?.let { delete ->
+            MenuLine()
+            MenuRow(actions.deleteLabel.replaceFirstChar(Char::uppercase), danger = true, onClick = choose { ask(deleteQuestion(songs, menu.name, actions.toTrash) { delete(songs) }) })
+        }
     }
 }
+
+/** More than any song menu has. */
+private const val MENU_ROWS = 14
 
 @Composable
 private fun MenuLine() = Box(Modifier.padding(vertical = 6.dp)) { Rule() }
 
 @Composable
-internal fun MenuRow(name: String, key: String? = null, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().height(32.dp).hoverLight(0f).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
+internal fun MenuRow(name: String, key: String? = null, danger: Boolean = false, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().height(32.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    BasicText(name, style = ROW_TITLE.copy(fontSize = 13.5.sp), modifier = Modifier.weight(1f))
+    BasicText(name, style = ROW_TITLE.copy(fontSize = 13.5.sp, color = if (danger) RelayColors.Danger else RelayColors.Paper), modifier = Modifier.weight(1f))
     key?.let { BasicText(it, style = FIGURES) }
 }
 

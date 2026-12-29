@@ -2,7 +2,7 @@ package dev.relay.music
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -20,15 +20,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.relay.music.model.Playlist
 import dev.relay.music.model.Track
 import dev.relay.music.model.TrackFlags
 import dev.relay.music.model.resolveEffectiveMetadata
+import dev.relay.music.ui.ActionKind
 import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayIcon
+import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayType
 
 /**
@@ -50,9 +56,20 @@ internal class SongActions(
     val artistOf: (Track) -> (() -> Unit)? = { null },
     /** Opens the details of songs, to look them up or, when true, to type them. */
     val onEditDetails: ((List<Track>, Boolean) -> Unit)? = null,
+    /** Details can be looked up here, not only typed. */
+    val findsDetails: Boolean = true,
     /** Removes the files from the phone. Null where the songs aren't files Relay can remove. */
     val onDelete: ((List<Track>) -> Unit)? = null,
-)
+    /** On a computer the files go to the Trash and can come back; on a phone they are gone. */
+    val toTrash: Boolean = false,
+) {
+    /** Several songs can only be looked up; one can also be typed. */
+    fun editsDetailsOf(songs: List<Track>): Boolean = onEditDetails != null && (findsDetails || songs.size == 1)
+    val deleteLabel: String get() = if (toTrash) "move to the Trash" else "delete from the phone"
+}
+
+/** Takes songs out of the list they are shown in, for a menu opened there: "remove from the queue". */
+internal class RemoveFrom(val label: String, val onRemove: () -> Unit)
 
 internal enum class SongStep { CHOICES, PLAYLISTS, DELETE }
 
@@ -70,6 +87,7 @@ internal fun SongOptions(
     /** Closed without a choice. */
     onDismiss: () -> Unit = onClose,
     onSelect: (() -> Unit)? = null,
+    remove: RemoveFrom? = null,
     modifier: Modifier = Modifier,
 ) {
     var tab by remember { mutableStateOf(0) }
@@ -81,6 +99,7 @@ internal fun SongOptions(
     Column(modifier.fillMaxWidth().background(RelayColors.Panel).padding(bottom = 4.dp)) {
         when (step) {
             SongStep.PLAYLISTS -> Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                if (first == SongStep.CHOICES) BackToOptions { step = first }
                 BasicText("Add $name to a playlist", style = RelayType.Metadata)
                 PlaylistChoices(
                     what = name,
@@ -90,14 +109,15 @@ internal fun SongOptions(
                     listHeight = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
                 )
             }
-            SongStep.DELETE -> DeleteQuestion(songs, name, onKeep = { step = first }, onDelete = choose { actions.onDelete?.invoke(songs) })
+            SongStep.DELETE -> DeleteQuestion(songs, name, actions.toTrash, onKeep = { step = first }, onDelete = choose { actions.onDelete?.invoke(songs) })
             SongStep.CHOICES -> {
-                val tabs = SONG_TABS.take(if (actions.onEditDetails == null) 2 else 3)
+                val tabs = SONG_TABS.take(if (actions.editsDetailsOf(songs)) 3 else 2)
                 RelayTabs(tabs, tab, { tab = it }, small = true) { "Show $it options for $name" }
                 when (tab) {
                     0 -> {
                         OptionRow("play next", "Play $name after the current track", choose { actions.onPlayNext(songs) }, value = "")
                         OptionRow("add to queue", "Add $name to the end of the queue", choose { actions.onEnqueue(songs) }, value = "")
+                        remove?.let { OptionRow(it.label, "${it.label.replaceFirstChar(Char::uppercase)}: $name", choose(it.onRemove), value = "") }
                         // A selection can hold songs of many albums, so only a song or an album leads somewhere.
                         songs.first().takeIf { song -> songs.all { it.album == song.album } }?.let { song ->
                             if (!several) actions.albumOf(song)?.let { OptionRow("go to album", "Open the album of $name", choose(it)) }
@@ -123,11 +143,11 @@ internal fun SongOptions(
                             FlagRow("archive", "unarchive", "out of the library", name, flags.all { it.archived }) { on -> choose { change(songs) { it.copy(archived = on) } } }
                         }
                         actions.onDelete?.let {
-                            OptionRow("delete from the phone", "Delete $name from the phone", { step = SongStep.DELETE })
+                            OptionRow(actions.deleteLabel, "${actions.deleteLabel.replaceFirstChar(Char::uppercase)}: $name", { step = SongStep.DELETE })
                         }
                     }
                     else -> actions.onEditDetails?.let { edit ->
-                        OptionRow("find details", "Look up the title, artist, album and cover of $name", choose { edit(songs, false) })
+                        if (actions.findsDetails) OptionRow("find details", "Look up the title, artist, album and cover of $name", choose { edit(songs, false) })
                         if (!several) OptionRow("edit by hand", "Type the title, artist, album or cover of $name", choose { edit(songs, true) })
                     }
                 }
@@ -140,52 +160,69 @@ internal fun SongOptions(
 private fun FlagRow(on: String, off: String, where: String, name: String, set: Boolean, change: (Boolean) -> () -> Unit) =
     OptionRow(if (set) off else on, if (set) "Undo $on for $name" else "${on.replaceFirstChar(Char::uppercase)} $name $where", change(!set), value = "")
 
+/** Goes from the playlists back to the other choices, for hands that are not on the back button. */
+@Composable
+private fun BackToOptions(onBack: () -> Unit) = Row(
+    Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Back to the options" }.clickable(role = Role.Button, onClick = onBack).padding(end = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    RelayIcon(RelayIcons.Back, null, tint = RelayColors.Signal, size = 18.dp)
+    BasicText("options", style = RelayType.Track.copy(color = RelayColors.Signal), modifier = Modifier.padding(start = 8.dp))
+}
+
+/** What a question before deleting files says. The song menus and the desktop's own share it. */
+internal fun deleteQuestion(songs: List<Track>, name: String, toTrash: Boolean, onYes: () -> Unit = {}): RelayQuestion {
+    val one = songs.size == 1
+    val files = if (one) "1 file" else "${songs.size} files"
+    return RelayQuestion(
+        title = if (toTrash) "Move $name to the Trash?" else "Delete $name from the phone?",
+        what = (if (toTrash) "This moves $files to the Trash. " else "This removes $files for good. ") +
+            (if (one) "The song also leaves" else "The songs also leave") + " the queue, your playlists and your liked songs.",
+        yes = if (toTrash) "MOVE TO TRASH" else "DELETE ${files.uppercase()}",
+        no = "KEEP",
+        danger = true,
+        onYes = { onYes() },
+    )
+}
+
 /** Asks before files go, says how many, and says it apart from taking a song out of a playlist. */
 @Composable
-private fun DeleteQuestion(songs: List<Track>, name: String, onKeep: () -> Unit, onDelete: () -> Unit) =
+private fun DeleteQuestion(songs: List<Track>, name: String, toTrash: Boolean, onKeep: () -> Unit, onDelete: () -> Unit) =
     Column(Modifier.padding(16.dp)) {
-        val files = if (songs.size == 1) "1 file" else "${songs.size} files"
-        BasicText("Delete $name from the phone?", style = RelayType.Track)
-        BasicText(
-            if (songs.size == 1) {
-                "This removes 1 file for good. The song also leaves the queue, your playlists and your liked songs."
-            } else {
-                "This removes $files for good. The songs also leave the queue, your playlists and your liked songs."
-            },
-            style = RelayType.Metadata,
-            modifier = Modifier.padding(top = 6.dp),
-        )
+        val question = deleteQuestion(songs, name, toTrash)
+        BasicText(question.title, style = RelayType.Track)
+        BasicText(question.what, style = RelayType.Metadata, modifier = Modifier.padding(top = 6.dp))
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TransportAction("KEEP", "Keep $name", true, onKeep, Modifier.weight(1f))
-            TransportAction("DELETE ${files.uppercase()}", "Delete $files from the phone", true, onDelete, Modifier.weight(1f))
+            TransportAction("KEEP", "Keep $name", true, onKeep, Modifier.weight(1f), kind = ActionKind.QUIET)
+            TransportAction(question.yes, question.title.removeSuffix("?"), true, onDelete, Modifier.weight(1f), kind = ActionKind.DELETE)
         }
     }
 
-/** The same choices in a panel at the bottom, for an album's cover or a selection. */
+/** Songs whose options are open in a sheet: a song, an album, an artist. */
+internal class HeldSongs(val songs: List<Track>, val name: String, val detail: String, val remove: RemoveFrom? = null)
+
+internal fun heldSong(track: Track, remove: RemoveFrom? = null): HeldSongs =
+    track.resolveEffectiveMetadata().display.let { HeldSongs(listOf(track), it.title, it.artist, remove) }
+
+/** On a computer the options are a menu under the mouse, which this opens. Null where they are a sheet. */
+internal val LocalSongMenu = staticCompositionLocalOf<((HeldSongs) -> Unit)?> { null }
+
+/** Shows [content], and over it the options for the songs it asks for. */
 @Composable
-internal fun BoxScope.SongPanel(onClose: () -> Unit, content: @Composable () -> Unit) {
-    CloseOnBack(onClose)
-    Box(
-        Modifier.matchParentSize().background(RelayColors.Ink.copy(alpha = 0.6f)).pointerInput(onClose) { detectTapGestures { onClose() } },
-    )
-    Column(
-        Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .background(RelayColors.Panel)
-            .border(1.dp, RelayColors.Line)
-            .pointerInput(Unit) { detectTapGestures { } }
-            .verticalScroll(rememberScrollState()),
-    ) { content() }
+internal fun WithSongOptions(actions: SongActions?, modifier: Modifier = Modifier, content: @Composable (((HeldSongs) -> Unit)?) -> Unit) {
+    var held by remember { mutableStateOf<HeldSongs?>(null) }
+    val menu = LocalSongMenu.current
+    Box(modifier) {
+        content(if (actions == null) null else menu ?: { songs -> held = songs })
+        held?.let { songs -> if (actions != null) SongOptionsPanel(songs, actions) { held = null } }
+    }
 }
 
-/** A panel with the choices for one song or album, headed by its name. */
+/** A sheet with the choices for one song, album or artist, headed by its name. */
 @Composable
-internal fun BoxScope.SongOptionsPanel(songs: List<Track>, name: String, detail: String, actions: SongActions, onClose: () -> Unit) =
-    SongPanel(onClose) {
-        BasicText(name, style = RelayType.Track, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp))
-        BasicText(detail, style = RelayType.Metadata, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp))
-        SongOptions(songs, name, actions, onClose)
+internal fun BoxScope.SongOptionsPanel(held: HeldSongs, actions: SongActions, onClose: () -> Unit) =
+    SheetPanel(held.name, onClose, held.detail, closeLabel = "Close the options for ${held.name}") { close ->
+        SongOptions(held.songs, held.name, actions, onClose = close, remove = held.remove)
     }
 
 /** Songs picked in a list, to act on together. */

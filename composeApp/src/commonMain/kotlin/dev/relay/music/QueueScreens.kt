@@ -3,10 +3,12 @@ package dev.relay.music
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.relay.music.playback.PlaybackState
 import dev.relay.music.playback.RepeatMode
+import dev.relay.music.ui.ActionKind
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayType
 
@@ -32,6 +35,8 @@ internal fun QueueScreen(
     onReshuffle: () -> Unit,
     onOpenShuffleSettings: () -> Unit,
     onClear: () -> Unit,
+    songs: SongActions? = null,
+    onOpenLibrary: (() -> Unit)? = null,
 ) {
     var editing by remember { mutableStateOf(playbackState.queue.isNotEmpty()) }
     val queue = playbackState.queue
@@ -68,7 +73,7 @@ internal fun QueueScreen(
                     modifier = Modifier.weight(1f),
                 )
                 TransportAction(
-                    label = "MODE: $shuffleProfileName",
+                    label = "Mode: ${if (shuffleProfileName == "DEFAULT") "default" else shuffleProfileName}",
                     description = "Choose how Relay reshuffles the queue",
                     enabled = true,
                     onClick = onOpenShuffleSettings,
@@ -97,22 +102,27 @@ internal fun QueueScreen(
                     label = "CLEAR",
                     description = "Clear the queue and stop playback",
                     enabled = queue.isNotEmpty(),
-                    onClick = { editing = false; onClear() },
+                    onClick = onClear,
                     modifier = Modifier.weight(1f),
+                    kind = ActionKind.DELETE,
                 )
             }
             if (queue.isEmpty()) {
                 BasicText(
-                    "Play a track, or use PLAY NEXT and QUEUE from any track's options.",
+                    "Play a track, or hold one in your library and choose play next or add to queue.",
                     style = RelayType.Metadata,
                     modifier = Modifier.padding(top = 16.dp),
                 )
+                onOpenLibrary?.let { TransportAction("OPEN LIBRARY", "Choose music from your library", true, it, Modifier.padding(top = 12.dp), kind = ActionKind.MAIN) }
             }
         },
         list = {
             // Lazy with stable keys: long queues reuse rows instead of composing them all.
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(start = if (LocalLandscape.current) 12.dp else 0.dp),
+            val list = rememberLazyListState()
+            val order = rememberRowOrder(queue)
+            WithSongOptions(songs, Modifier.fillMaxWidth().weight(1f)) { hold -> LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxSize().scrollsFor(order, list).padding(start = if (LocalLandscape.current) 12.dp else 0.dp),
                 contentPadding = PaddingValues(bottom = 16.dp),
             ) {
                 itemsIndexed(queue, key = { index, track -> "$index-${track.sourceId}-${track.id}" }) { index, track ->
@@ -121,14 +131,16 @@ internal fun QueueScreen(
                         track = track,
                         active = index == playbackState.currentIndex,
                         editing = editing,
-                        isFirst = index == 0,
+                        order = order,
+                        listName = "the queue",
                         isLast = index == queue.lastIndex,
                         onPlay = { onPlayIndex(index) },
                         onRemove = { onRemoveIndex(index) },
-                        onMove = { delta -> onMoveIndex(index, delta) },
+                        onMove = onMoveIndex,
+                        onHold = hold?.let { { it(heldSong(track, RemoveFrom("remove from the queue") { onRemoveIndex(index) })) } },
                     )
                 }
-            }
+            } }
         },
     )
 }

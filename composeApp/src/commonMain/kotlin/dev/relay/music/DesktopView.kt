@@ -50,11 +50,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -66,9 +69,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import dev.relay.music.player.PressPoint
-import dev.relay.music.settings.LyricsSize
 import dev.relay.music.player.StandardLayout
 import dev.relay.music.player.TurnPoint
+import dev.relay.music.settings.LyricsSize
 import dev.relay.music.ui.LocalPlayerParallax
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIcon
@@ -80,7 +83,7 @@ import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.rememberRelayReduceMotion
 
-private val BAR_HEIGHT = 86.dp
+internal val BAR_HEIGHT = 86.dp
 private val BAR_COVER = 52.dp
 private val BAR_COVER_TOP = 17.dp
 private val PANEL_WIDTH = 330.dp
@@ -110,6 +113,8 @@ internal fun DesktopView(
     onRemoveFromQueue: (Int) -> Unit,
     onMoveInQueue: (Int, Int) -> Unit,
     hasSources: Boolean,
+    /** Asks before files go. */
+    ask: (RelayQuestion) -> Unit,
     /** What is drawn behind the full player, as far as it is open. */
     behindPlayer: @Composable (() -> Float) -> Unit,
     content: @Composable (toRoot: (LayoutCoordinates, Offset) -> Offset) -> Unit,
@@ -129,7 +134,17 @@ internal fun DesktopView(
     val flies = RelayPresentation.layout == StandardLayout && player.track != null
     val barCover = Offset(24f, (height - BAR_HEIGHT + BAR_COVER_TOP).value)
 
-    Box(Modifier.fillMaxSize().onGloballyPositioned { root = it }) {
+    val focus = LocalFocusManager.current
+    // Where a menu opens: the last place the mouse was pressed.
+    var pressed by remember { mutableStateOf(Offset.Zero) }
+    val openMenu: (HeldSongs) -> Unit = remember(places) { { held -> places.menu = SongMenu(held.songs, held.name, pressed, remove = held.remove) } }
+    CompositionLocalProvider(LocalSongMenu provides openMenu) { Box(
+        Modifier.fillMaxSize().onGloballyPositioned { root = it }.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent(PointerEventPass.Initial).let { event -> if (event.type == PointerEventType.Press) pressed = event.changes.first().position }
+            }
+        },
+    ) {
         if (underneath) Column(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - grown.value }) {
             val panelWidth = if (!panels.lyrics && !panels.queue) 0.dp else if (width >= WIDE) PANEL_WIDTH else 290.dp
             Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -161,9 +176,9 @@ internal fun DesktopView(
             )
         }
         panels.sheet?.let { sheet -> SheetCard(player, sheet, underButtons = open) { panels.sheet = null } }
-        places.menu?.let { menu -> SongMenuCard(menu, songs) { places.menu = null } }
+        places.menu?.let { menu -> SongMenuCard(menu, songs, ask) { places.menu = null; focus.clearFocus() } }
         DraggedSongs(places.drag)
-    }
+    } }
 }
 
 private fun sectionName(view: Int) = if (view == NOW_PLAYING_VIEW) "playing" else PAGE_TITLES[view].lowercase()
@@ -175,21 +190,20 @@ private fun PlayerBar(player: PlayerFunctions, width: Dp, coverX: Dp, coverShown
     // Between the names and the buttons where the window is too narrow for the middle.
     val centre = if (width >= WIDE) width / 2 else width * 0.46f
     if (player.track != null) {
-        val mouse = remember { MutableInteractionSource() }
         Box(
             Modifier
                 .absoluteOffset(coverX, BAR_COVER_TOP)
                 .size(BAR_COVER)
                 .graphicsLayer { alpha = if (coverShown()) 1f else 0f }
                 .semantics { contentDescription = "Open the player" }
-                .clickable(mouse, indication = null, role = Role.Button, onClick = onPlayer),
+                .clickable(null, indication = COVER_REACTION.copy(still = rememberRelayReduceMotion()), role = Role.Button, onClick = onPlayer),
         ) { RelayCover(player.cover, Modifier.fillMaxSize()) }
         Column(
             Modifier
                 .absoluteOffset(coverX + BAR_COVER + 14.dp, 0.dp)
                 .width(centre - progress / 2 - 62.dp - coverX - BAR_COVER - 14.dp)
                 .fillMaxHeight()
-                .clickable(mouse, indication = null, role = Role.Button, onClickLabel = "Open the player", onClick = onPlayer),
+                .clickable(role = Role.Button, onClickLabel = "Open the player", onClick = onPlayer),
             verticalArrangement = Arrangement.Center,
         ) {
             BasicText(player.title, style = RelayType.Track.copy(fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -262,7 +276,8 @@ private fun VolumeSlider(player: PlayerFunctions, length: Dp, modifier: Modifier
             .onSizeChanged { width = it.width }
             .pointerInput(Unit) { detectTapGestures { turn(it.x) } }
             .dragAlong { turn(it) }
-            .turnSemantics(player, TurnPoint.VOLUME),
+            .turnSemantics(player, TurnPoint.VOLUME)
+            .turnsWithKeys(player, TurnPoint.VOLUME),
         verticalArrangement = Arrangement.Center,
     ) { Bar(3.dp, RelayColors.Paper) { player.fraction(TurnPoint.VOLUME) } }
 }
@@ -293,7 +308,7 @@ private fun TitleRow(
                 softWrap = false,
                 modifier = Modifier
                     .semantics { selected = here }
-                    .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Tab) {
+                    .clickable(role = Role.Tab) {
                         if (view == NOW_PLAYING_VIEW) onPlayer() else onSection(view)
                     },
             )
@@ -372,6 +387,12 @@ private fun QueuePanel(
     Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicText("QUEUE · ${if (count == 1) "1 SONG" else "$count SONGS"}", style = COLUMN_HEAD, modifier = Modifier.weight(1f))
         if (count > 0) BasicText(
+            "CLEAR",
+            style = COLUMN_HEAD,
+            modifier = Modifier.semantics { contentDescription = "Clear the queue" }
+                .clickable(role = Role.Button) { player.held.onClearQueue() }.padding(horizontal = 10.dp, vertical = 12.dp),
+        )
+        if (count > 0) BasicText(
             if (panels.editing) "DONE" else "EDIT",
             style = COLUMN_HEAD.copy(color = if (panels.editing) RelayColors.Signal else RelayColors.Muted),
             modifier = Modifier.clickable(role = Role.Button) { panels.editing = !panels.editing }.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -446,7 +467,7 @@ private fun FullPlayer(
                 modifier = Modifier
                     .absoluteOffset(maxOf(buttonsWidth, 40.dp) + 4.dp, if (one) (-26).dp else (-34).dp)
                     .semantics { contentDescription = "Back to $backTo" }
-                    .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onBack),
+                    .clickable(role = Role.Button, onClick = onBack),
             )
             Row(Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 26.dp)) {
                 PanelButtons(player, underlined = true)

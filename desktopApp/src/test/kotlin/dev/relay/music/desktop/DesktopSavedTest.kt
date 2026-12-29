@@ -1,5 +1,6 @@
 package dev.relay.music.desktop
 
+import dev.relay.music.model.MetadataOverride
 import dev.relay.music.model.Track
 import dev.relay.music.settings.RelaySettings
 import java.io.File
@@ -47,6 +48,29 @@ class DesktopSavedTest {
         assertEquals(listOf("a", "gone", "c"), list.removingAt(1, here).songs)
         assertEquals(listOf("b", "c", "a"), list.moving(0, 2, here).songs.filter(here))
         assertTrue("gone" in list.moving(0, 2, here).songs)
+    }
+
+    @Test
+    fun aSongTakenOutGoesBackToItsPlace() {
+        val here = { key: String -> key != "gone" }
+        val list = SavedPlaylist(1, "x", listOf("a", "gone", "b", "c"))
+        assertEquals(list, list.removingAt(1, here).inserting(1, "b", here))
+        assertEquals(list, list.removingAt(2, here).inserting(2, "c", here))
+    }
+
+    @Test
+    fun changedDetailsAreKeptAndLeaveWithTheSong() {
+        val store = DesktopStore(folder)
+        store.update { withLiked(listOf("a", "b"), true).withPlaylist("Evening", listOf("a", "b")) }
+        store.update { withDetails("a", MetadataOverride(title = "Better", trackNumber = 4)) }
+        store.write()
+        val again = DesktopStore(folder).data
+        assertEquals("Better", again.details.getValue("a").title)
+        assertEquals(4, again.details.getValue("a").trackNumber)
+        val left = again.without(setOf("a"))
+        assertEquals(setOf("b"), left.liked)
+        assertEquals(listOf("b"), left.playlists.single().songs)
+        assertTrue(left.details.isEmpty())
     }
 
     @Test

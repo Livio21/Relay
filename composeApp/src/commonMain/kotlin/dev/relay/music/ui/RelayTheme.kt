@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -406,7 +407,8 @@ fun RelayTheme(
         themeColorFilter(effects, RelayColors.Ink, RelayColors.Signal)
     }
     val blurStrength = effects.strength(ThemeEffectKind.BLUR)
-    CompositionLocalProvider(LocalAmbientParallax provides backgroundParallax) { Box(modifier = Modifier.fillMaxSize()) {
+    val reaction = RelayReaction(still = rememberRelayReduceMotion())
+    CompositionLocalProvider(LocalAmbientParallax provides backgroundParallax, LocalIndication provides reaction) { Box(modifier = Modifier.fillMaxSize()) {
         RelayBackdrop(backgroundArtworkUri, backgroundStrength, Modifier.matchParentSize())
         Box(
             modifier = Modifier

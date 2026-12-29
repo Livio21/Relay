@@ -1,47 +1,60 @@
 package dev.relay.music
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.relay.music.haptics.HapticAction
 import dev.relay.music.model.Playlist
 import dev.relay.music.model.Track
 import dev.relay.music.playback.PLAY_ALL
+import dev.relay.music.ui.ActionKind
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIcon
 import dev.relay.music.ui.RelayIconButton
 import dev.relay.music.ui.RelayIcons
-import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
+
+/** What can be done with a playlist as a whole. The list, its own page and the desktop share it. */
+internal class PlaylistActions(
+    val onPlay: (Playlist) -> Unit,
+    val onRename: (Playlist, String) -> Unit,
+    val onDelete: (Playlist) -> Unit,
+    /** Its songs, or null while they are still being read. */
+    val songsOf: (Playlist) -> List<Track>? = { null },
+    /** Asks for the songs, when a menu needs them. */
+    val onLoad: (Playlist) -> Unit = {},
+    val onPlayNext: (List<Track>) -> Unit = {},
+    val onEnqueue: (List<Track>) -> Unit = {},
+)
 
 @Composable
 internal fun PlaylistDetailScreen(
@@ -50,135 +63,106 @@ internal fun PlaylistDetailScreen(
     playingTrackKey: String?,
     onPlayTrack: (Int) -> Unit,
     onRemoveEntry: (Int) -> Unit,
+    /** From one place in the playlist to another. */
     onMoveEntry: (Int, Int) -> Unit,
-    onRename: (String) -> Unit,
-    onDelete: () -> Unit,
     onAddTracks: () -> Unit,
+    actions: PlaylistActions,
+    songs: SongActions? = null,
+    onFavoriteToggle: ((Track) -> Unit)? = null,
 ) {
     var editing by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
-    var renameValue by remember { mutableStateOf(playlist.name) }
-    var confirmDelete by remember { mutableStateOf(false) }
+    var options by remember { mutableStateOf(false) }
     var query by remember(playlist.id) { mutableStateOf("") }
     val loadedTracks = tracks.orEmpty()
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        CollectionHeader(
-            artworkUri = loadedTracks.firstOrNull()?.artworkUri,
-            title = playlist.name,
-            subtitle = "PLAYLIST",
-            meta = when {
-                tracks == null -> "LOADING…"
-                loadedTracks.isEmpty() -> "EMPTY PLAYLIST"
-                else -> trackCountLabel(loadedTracks.size).uppercase()
-            },
-            playDescription = "Play playlist ${playlist.name}",
-            onPlay = { onPlayTrack(PLAY_ALL) },
-        )
-        Rule()
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TransportAction(
-                label = "ADD TRACKS",
-                description = "Add library tracks to ${playlist.name}",
-                enabled = true,
-                onClick = onAddTracks,
-                modifier = Modifier.weight(1f),
-            )
-            TransportAction(
-                label = if (editing) "DONE" else "EDIT",
-                description = if (editing) "Finish editing" else "Reorder or remove tracks",
-                enabled = !tracks.isNullOrEmpty() && (editing || query.isBlank()),
-                onClick = { editing = !editing },
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            MetadataField(
-                label = "SEARCH PLAYLIST",
-                value = query,
-                onValueChange = {
-                    query = it
-                    if (it.isNotBlank()) editing = false
-                },
-            )
-        }
-        if (editing) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TransportAction(
-                    label = "RENAME",
-                    description = "Rename playlist",
-                    enabled = !renaming,
-                    onClick = { renameValue = playlist.name; renaming = true },
-                    modifier = Modifier.weight(1f),
-                )
-                TransportAction(
-                    label = if (confirmDelete) "CONFIRM DELETE" else "DELETE",
-                    description = if (confirmDelete) "Permanently delete ${playlist.name}" else "Delete playlist",
-                    enabled = true,
-                    onClick = { if (confirmDelete) onDelete() else confirmDelete = true },
-                    modifier = Modifier.weight(1f),
-                )
+    val visibleEntries = filteredPlaylistEntries(loadedTracks, query)
+    val list = rememberLazyListState()
+    val order = rememberRowOrder(loadedTracks)
+    val changes = editing && loadedTracks.isNotEmpty()
+    WithSongOptions(songs, Modifier.fillMaxSize()) { hold ->
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().scrollsFor(order, list)) {
+            item(key = "header") {
+                Column {
+                    CollectionHeader(
+                        artworkUri = loadedTracks.firstOrNull()?.artworkUri,
+                        title = playlist.name,
+                        subtitle = "PLAYLIST",
+                        meta = when {
+                            tracks == null -> "LOADING…"
+                            loadedTracks.isEmpty() -> "EMPTY PLAYLIST"
+                            else -> trackCountLabel(loadedTracks.size).uppercase()
+                        },
+                        playDescription = "Play playlist ${playlist.name}",
+                        onPlay = { onPlayTrack(PLAY_ALL) },
+                        canPlay = loadedTracks.isNotEmpty(),
+                    )
+                    Rule()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TransportAction("ADD TRACKS", "Add library tracks to ${playlist.name}", true, onAddTracks, Modifier.weight(1f))
+                        TransportAction(
+                            label = if (changes) "DONE" else "EDIT",
+                            description = if (changes) "Finish editing" else "Reorder or remove tracks",
+                            enabled = loadedTracks.isNotEmpty() && (editing || query.isBlank()),
+                            onClick = { editing = !editing },
+                            modifier = Modifier.weight(1f),
+                        )
+                        TransportAction("OPTIONS", "Options for ${playlist.name}", true, { options = true }, Modifier.weight(1f))
+                    }
+                    if (loadedTracks.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        RelayField(
+                            label = "SEARCH PLAYLIST",
+                            hint = "search playlist",
+                            named = false,
+                            kind = FieldKind.SEARCH,
+                            value = query,
+                            onValueChange = {
+                                query = it
+                                if (it.isNotBlank()) editing = false
+                            },
+                        )
+                    }
+                    if (tracks != null && visibleEntries.isEmpty()) BasicText(
+                        if (tracks.isEmpty()) "No tracks in this playlist yet. Add some from your library." else "No tracks match this search.",
+                        style = RelayType.Metadata,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
             }
-        } else {
-            confirmDelete = false
-        }
-        if (renaming) {
-            RelayTextField(
-                value = renameValue,
-                onValueChange = { renameValue = it },
-                textStyle = RelayType.Track.copy(color = RelayColors.Paper),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .border(width = 1.dp, color = RelayColors.Line)
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
-                    .semantics { contentDescription = "Playlist name" },
-            )
-            TransportAction(
-                label = "SAVE NAME",
-                description = "Save playlist name",
-                enabled = renameValue.isNotBlank(),
-                onClick = { onRename(renameValue); renaming = false },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-        }
-        if (tracks != null && tracks.isEmpty()) {
-            BasicText(
-                "No tracks in this playlist yet.",
-                style = RelayType.Metadata,
-                modifier = Modifier.padding(16.dp),
-            )
-        } else {
-            val visibleEntries = filteredPlaylistEntries(loadedTracks, query)
-            if (visibleEntries.isEmpty()) {
-                BasicText(
-                    "No tracks match this search.",
-                    style = RelayType.Metadata,
-                    modifier = Modifier.padding(16.dp),
-                )
-            }
-            visibleEntries.forEachIndexed { visibleIndex, entry ->
+            items(visibleEntries, key = { "${it.index}-${trackKey(it.value)}" }) { entry ->
                 val index = entry.index
                 val track = entry.value
                 TrackOrderRow(
                     index = index,
                     track = track,
                     active = playingTrackKey == trackKey(track),
-                    editing = editing,
-                    isFirst = visibleIndex == 0,
-                    isLast = visibleIndex == visibleEntries.lastIndex,
+                    editing = changes,
+                    order = order,
+                    isLast = index == loadedTracks.lastIndex,
+                    listName = playlist.name,
                     onPlay = { onPlayTrack(index) },
                     onRemove = { onRemoveEntry(index) },
-                    onMove = { delta -> onMoveEntry(index, delta) },
+                    onMove = onMoveEntry,
+                    onHold = hold?.let { { it(heldSong(track, RemoveFrom("remove from this playlist") { onRemoveEntry(index) })) } },
+                    end = onFavoriteToggle?.let { toggle ->
+                        {
+                            val liked = trackKey(track) in songs?.favourites.orEmpty()
+                            RelayIconButton(
+                                if (liked) RelayIcons.HeartFilled else RelayIcons.Heart,
+                                if (liked) "Remove ${track.title} from liked" else "Add ${track.title} to liked",
+                                { toggle(track) },
+                                tint = if (liked) RelayColors.Signal else RelayColors.Muted,
+                                size = 20.dp,
+                                hapticAction = HapticAction.FAVORITE,
+                            )
+                        }
+                    },
                 )
             }
         }
     }
+    if (options) PlaylistOptionsMenu(playlist, actions, onOpen = null) { options = false }
 }
 
 @Composable
@@ -187,60 +171,46 @@ internal fun PlaylistScreen(
     likedCount: Int,
     onOpenLiked: () -> Unit,
     onCreatePlaylist: (String) -> Unit,
-    onPlayPlaylist: (Long) -> Unit,
-    onDeletePlaylist: (Long) -> Unit,
+    actions: PlaylistActions,
     onSelect: (Long) -> Unit,
 ) {
     var creating by remember { mutableStateOf(false) }
     var menuPlaylist by remember { mutableStateOf<Playlist?>(null) }
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        PlaylistListRow(
+            title = LIKED_TITLE,
+            meta = trackCountLabel(likedCount),
+            description = "Open liked tracks",
+            leading = { RelayIcon(RelayIcons.HeartFilled, null, tint = RelayColors.Signal, size = 20.dp) },
+            onClick = onOpenLiked,
+        )
+        Rule()
+        playlists.forEach { playlist ->
             PlaylistListRow(
-                title = LIKED_TITLE,
-                meta = trackCountLabel(likedCount),
-                description = "Open liked tracks",
-                leading = { RelayIcon(RelayIcons.HeartFilled, null, tint = RelayColors.Signal, size = 20.dp) },
-                onClick = onOpenLiked,
+                title = playlist.name,
+                meta = trackCountLabel(playlist.trackCount),
+                description = "Open playlist ${playlist.name}",
+                onClick = { onSelect(playlist.id) },
+                onOptions = { menuPlaylist = playlist },
             )
             Rule()
-            playlists.forEach { playlist ->
-                PlaylistListRow(
-                    title = playlist.name,
-                    meta = trackCountLabel(playlist.trackCount),
-                    description = "Open playlist ${playlist.name}",
-                    onClick = { onSelect(playlist.id) },
-                    onLongClick = { menuPlaylist = playlist },
-                )
-                Rule()
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 64.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = "Create a new playlist" }
-                    .clickable(role = Role.Button) { creating = true }
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RelayIcon(RelayIcons.Add, null, tint = RelayColors.Signal, size = 22.dp)
-                BasicText("new playlist", style = PlaylistName.copy(color = RelayColors.Signal), modifier = Modifier.padding(start = 12.dp))
-            }
         }
-        if (creating) {
-            NewPlaylistSheet(
-                onCreate = { onCreatePlaylist(it); creating = false },
-                onDismiss = { creating = false },
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .semantics(mergeDescendants = true) { contentDescription = "Create a new playlist" }
+                .clickable(role = Role.Button) { creating = true }
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RelayIcon(RelayIcons.Add, null, tint = RelayColors.Signal, size = 22.dp)
+            BasicText("new playlist", style = PlaylistName.copy(color = RelayColors.Signal), modifier = Modifier.padding(start = 12.dp))
         }
-        menuPlaylist?.let { playlist ->
-            PlaylistOptionsMenu(
-                playlist = playlist,
-                onPlay = { onPlayPlaylist(playlist.id); menuPlaylist = null },
-                onOpen = { onSelect(playlist.id); menuPlaylist = null },
-                onDelete = { onDeletePlaylist(playlist.id); menuPlaylist = null },
-                onDismiss = { menuPlaylist = null },
-            )
-        }
+    }
+    if (creating) PlaylistNameSheet("New playlist", "CREATE PLAYLIST", "", onCreatePlaylist) { creating = false }
+    menuPlaylist?.let { playlist ->
+        PlaylistOptionsMenu(playlist, actions, onOpen = { onSelect(playlist.id) }) { menuPlaylist = null }
     }
 }
 
@@ -254,7 +224,7 @@ private fun PlaylistListRow(
     description: String,
     onClick: () -> Unit,
     leading: (@Composable () -> Unit)? = null,
-    onLongClick: (() -> Unit)? = null,
+    onOptions: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -264,8 +234,8 @@ private fun PlaylistListRow(
                 contentDescription = description
                 stateDescription = meta
             }
-            .combinedClickable(role = Role.Button, onClick = onClick, onLongClickLabel = "Playlist options", onLongClick = onLongClick)
-            .padding(horizontal = 16.dp),
+            .combinedClickable(role = Role.Button, onClick = onClick, onLongClickLabel = "Options for $title", onLongClick = onOptions)
+            .padding(start = 16.dp, end = if (onOptions == null) 16.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) Box(modifier = Modifier.width(32.dp)) { leading() }
@@ -273,46 +243,24 @@ private fun PlaylistListRow(
             MovingName(title, PlaylistName)
             BasicText(meta, style = RelayType.Kicker, modifier = Modifier.padding(top = 2.dp))
         }
-        RelayIcon(RelayIcons.ChevronRight, null, tint = RelayColors.Muted, size = 18.dp)
+        if (onOptions == null) RelayIcon(RelayIcons.ChevronRight, null, tint = RelayColors.Muted, size = 18.dp)
+        else RelayIconButton(RelayIcons.More, "Options for $title", onOptions, tint = RelayColors.Muted, size = 20.dp)
     }
 }
 
-/** Names a new playlist at the bottom of the screen, above the keyboard. */
+/** Names a playlist, a new one or one that has a name. */
 @Composable
-private fun BoxScope.NewPlaylistSheet(onCreate: (String) -> Unit, onDismiss: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    CloseOnBack(onDismiss)
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .background(RelayColors.Ink.copy(alpha = 0.62f))
-            .clickable(interactionSource = null, indication = null, onClickLabel = "Close new playlist", onClick = onDismiss),
-    )
-    Column(
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .imePadding()
-            .background(RelayColors.Panel)
-            .pointerInput(Unit) { detectTapGestures { } }
-            .padding(bottom = 12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BasicText("NEW PLAYLIST", style = RelayType.Kicker.copy(color = RelayColors.Signal), modifier = Modifier.weight(1f))
-            RelayIconButton(icon = RelayIcons.ChevronDown, description = "Close new playlist", onClick = onDismiss)
-        }
-        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-            MetadataField("PLAYLIST NAME", name) { name = it }
-            TransportAction(
-                "CREATE PLAYLIST",
-                "Create playlist",
-                name.isNotBlank(),
-                { onCreate(name) },
-                Modifier.fillMaxWidth().padding(top = 12.dp),
-            )
+internal fun PlaylistNameSheet(title: String, action: String, current: String, onName: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(current) }
+    RelaySheet(title, onDismiss) { close ->
+        val ready = name.isNotBlank() && name.trim() != current
+        val done = { onName(name.trim()); close() }
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            RelayField("PLAYLIST NAME", name, { name = it }, onDone = { if (ready) done() })
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TransportAction("CANCEL", "Cancel", true, close, Modifier.weight(1f), kind = ActionKind.QUIET)
+                TransportAction(action, action.lowercase().replaceFirstChar(Char::uppercase), ready, done, Modifier.weight(1f), kind = ActionKind.MAIN)
+            }
         }
     }
 }
@@ -337,37 +285,31 @@ internal fun LikedPlaylistScreen(tracks: List<Track>, onPlayIndex: (Int) -> Unit
     }
 }
 
+/** Everything that can be done with a playlist. [onOpen] is null on its own page. */
 @Composable
-private fun BoxScope.PlaylistOptionsMenu(
-    playlist: Playlist,
-    onPlay: () -> Unit,
-    onOpen: () -> Unit,
-    onDelete: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var confirmDelete by remember(playlist.id) { mutableStateOf(false) }
-    CloseOnBack(onDismiss)
-    Column(
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .background(RelayColors.Panel)
-            .border(1.dp, RelayColors.Line)
-            .padding(12.dp),
-    ) {
-        MovingName(playlist.name, style = RelayType.Track)
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TransportAction("PLAY", "Play playlist ${playlist.name}", true, onPlay, Modifier.weight(1f))
-            TransportAction("OPEN", "Open playlist ${playlist.name}", true, onOpen, Modifier.weight(1f))
-            TransportAction(
-                if (confirmDelete) "CONFIRM" else "DELETE",
-                if (confirmDelete) "Permanently delete ${playlist.name}" else "Delete playlist ${playlist.name}",
-                true,
-                { if (confirmDelete) onDelete() else confirmDelete = true },
-                Modifier.weight(1f),
-            )
+internal fun PlaylistOptionsMenu(playlist: Playlist, actions: PlaylistActions, onOpen: (() -> Unit)?, onDismiss: () -> Unit) {
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    LaunchedEffect(playlist.id) { if (actions.songsOf(playlist) == null) actions.onLoad(playlist) }
+    val songs = actions.songsOf(playlist).orEmpty()
+    when {
+        renaming -> PlaylistNameSheet("Rename ${playlist.name}", "SAVE NAME", playlist.name, { actions.onRename(playlist, it) }, onDismiss)
+        deleting -> AskSheet(
+            "Delete ${playlist.name}?",
+            "The playlist goes for good. Its songs stay in your library.",
+            "DELETE PLAYLIST",
+            { actions.onDelete(playlist) },
+            onDismiss,
+        )
+        else -> RelaySheet(playlist.name, onDismiss, trackCountLabel(playlist.trackCount)) { close ->
+            val some = playlist.trackCount > 0
+            OptionRow("play", "Play playlist ${playlist.name}", { actions.onPlay(playlist); close() }, value = "", enabled = some)
+            OptionRow("play next", "Play ${playlist.name} after the current track", { actions.onPlayNext(songs); close() }, value = "", enabled = songs.isNotEmpty())
+            OptionRow("add to queue", "Add ${playlist.name} to the end of the queue", { actions.onEnqueue(songs); close() }, value = "", enabled = songs.isNotEmpty())
+            onOpen?.let { open -> OptionRow("open", "Open playlist ${playlist.name}", { open(); close() }) }
+            OptionRow("rename", "Rename ${playlist.name}", { renaming = true })
+            OptionRow("delete", "Delete playlist ${playlist.name}", { deleting = true })
         }
-        TransportAction("CLOSE", "Close playlist options", true, onDismiss, Modifier.fillMaxWidth().padding(top = 8.dp))
     }
 }
 
@@ -410,17 +352,16 @@ internal fun NewPlaylistField(
     onAction: () -> Unit,
     modifier: Modifier = Modifier,
 ) = Row(modifier = modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    RelayTextField(
-        value = name,
-        onValueChange = onName,
-        textStyle = RelayType.Track.copy(color = RelayColors.Paper),
-        modifier = Modifier
-            .weight(1f)
-            .border(1.dp, RelayColors.Line)
-            .padding(horizontal = 12.dp, vertical = 14.dp)
-            .semantics { contentDescription = "New playlist name" },
+    RelayField(
+        "NEW PLAYLIST NAME",
+        name,
+        onName,
+        Modifier.weight(1f),
+        hint = "new playlist",
+        named = false,
+        onDone = { if (name.isNotBlank()) onAction() },
     )
-    TransportAction(label = action, description = description, enabled = name.isNotBlank(), onClick = onAction)
+    TransportAction(label = action, description = description, enabled = name.isNotBlank(), onClick = onAction, kind = ActionKind.MAIN)
 }
 
 /** Case-insensitive playlist search that keeps each track's original index for edits. */

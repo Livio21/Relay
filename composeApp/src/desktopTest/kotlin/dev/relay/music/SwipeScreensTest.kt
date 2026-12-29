@@ -66,15 +66,21 @@ class SwipeScreensTest {
     @Test
     fun goingBackLeadsToTheSettingsFromWhereverRelayStarted() {
         val settings = still(RelayDestination(SETTINGS_VIEW))
+        // What the mouse rests on is lit, so it goes away after a tap.
+        fun ImageComposeScene.mouseLeaves() = sendPointerEvent(PointerEventType.Exit, Offset(-1f, -1f), timeMillis = sceneTimeMs)
         fun ImageComposeScene.toASetting() {
             repeat(2) { swipe(Offset(100f, 1_250f), Offset(700f, 1_250f), 200); settle() }
             assertSameScreen(settings, frame())
             tap(200f, 620f)
             assertTrue(difference(settings, settle()) > 5f, "No setting opened")
+            mouseLeaves()
         }
         val start = RelayDestination(NOW_PLAYING_VIEW)
         assertSameScreen(settings, after(start, "start-swipe") { _, _ -> toASetting(); swipe(Offset(150f, 800f), Offset(650f, 820f), 200) })
-        assertSameScreen(settings, after(start, "start-heading") { _, _ -> toASetting(); tap(100f, 100f) })
+        assertSameScreen(settings, after(start, "start-heading") { _, _ -> toASetting()
+            tap(100f, 100f)
+            mouseLeaves()
+        })
         assertSameScreen(settings, after(start, "start-back") { back, _ -> toASetting(); back() })
         assertSameScreen(settings, after(start, "start-pull") { back, pull ->
             toASetting()

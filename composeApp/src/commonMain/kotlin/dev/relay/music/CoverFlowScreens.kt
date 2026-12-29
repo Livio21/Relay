@@ -43,6 +43,7 @@ import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.asThemedTitle
+import dev.relay.music.ui.rememberRelayReduceMotion
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.launch
 
@@ -122,7 +123,7 @@ private fun CoverFlowItem(track: Track, offset: Float, size: Dp, onClick: () -> 
                 scaleY = scale
             }
             .semantics { contentDescription = "${if (distance < 0.5f) "Play" else "Show"} ${track.title}" }
-            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = null, indication = COVER_REACTION.copy(still = rememberRelayReduceMotion()), role = Role.Button, onClick = onClick),
     ) {
         RelayCover(track.artworkUri, Modifier.size(size), whole = true, emptyLabel = "NO ARTWORK")
         // The cover upside down against its own lower edge, fading out downwards.

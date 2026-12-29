@@ -39,7 +39,7 @@ import dev.relay.music.ui.applyThemePack
 import androidx.compose.ui.graphics.ImageBitmap
 
 /** Parts of Relay that not every device it runs on has yet. What is missing is left out of the menus. */
-enum class HostFeature { SOUND_EFFECTS, TRACKING, EDIT_DETAILS, FIND_LYRICS, BACKUP, DOWNLOADS, SOURCES }
+enum class HostFeature { SOUND_EFFECTS, TRACKING, EDIT_DETAILS, FIND_DETAILS, FIND_LYRICS, BACKUP, DOWNLOADS, SOURCES }
 
 /** Everything Relay renders. Platform hosts assemble this from their own services and storage. */
 data class RelayAppState(
@@ -64,6 +64,8 @@ data class RelayAppState(
     val metadataFinds: Map<String, MetadataFind> = emptyMap(),
     /** What the last change of details was, while it can still be taken back. */
     val detailsUndo: String? = null,
+    /** Where the host says and asks things; without it the app keeps its own. */
+    val messages: RelayMessages? = null,
     val metadataIgnoredTrackKeys: Set<String>,
     val lyricsText: String?,
     val lyricsTrackKey: String?,
@@ -209,7 +211,10 @@ data class RelayAppActions(
     val onOpenPlaylist: (Long) -> Unit = {},
     val onPlayPlaylist: (Long, Int) -> Unit = { _, _ -> },
     val onRemovePlaylistEntry: (Long, Int) -> Unit = { _, _ -> },
+    /** From one place in the playlist to another. */
     val onMovePlaylistEntry: (Long, Int, Int) -> Unit = { _, _, _ -> },
+    /** Puts a song back into a playlist at a place; null where that can't be done. */
+    val onInsertPlaylistEntry: ((Long, Int, Track) -> Unit)? = null,
     val onRenamePlaylist: (Long, String) -> Unit = { _, _ -> },
     val onDeletePlaylist: (Long) -> Unit = {},
     /** Saves what was typed by hand; see [dev.relay.music.model.withEdits]. */
@@ -255,6 +260,7 @@ data class RelayAppActions(
     val onSourceAccountCancel: (String) -> Unit = {},
     val onRefreshExtensions: () -> Unit = {},
     val onDownloadRemoteTrack: (Track) -> Unit = {},
+    val onCancelRemoteDownload: () -> Unit = {},
     /** Looks for the details that the files of these downloads lack. */
     val onFindSongFixes: (List<Track>) -> Unit = {},
     /** Writes the chosen details into the song files. */
@@ -272,8 +278,11 @@ data class RelayAppActions(
     val onShuffleQueue: () -> Unit = {},
     val onPlayQueueIndex: (Int) -> Unit = {},
     val onRemoveQueueIndex: (Int) -> Unit = {},
+    /** From one place in the queue to another. */
     val onMoveQueueIndex: (Int, Int) -> Unit = { _, _ -> },
     val onClearQueue: () -> Unit = {},
+    /** Brings back a whole queue: its songs, which one played, how far, and whether it was playing. */
+    val onRestoreQueue: ((List<Track>, Int, Long, Boolean) -> Unit)? = null,
     /** Keeps the queue as a playlist with this name. */
     val onSaveQueue: ((String) -> Unit)? = null,
     /** What is sounding now, for the pictures of the music. Null where the player can't say. */

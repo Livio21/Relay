@@ -32,11 +32,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.relay.music.haptics.HapticAction
 import dev.relay.music.model.ArtistPicture
 import dev.relay.music.model.Track
 import dev.relay.music.playback.PLAY_ALL
@@ -105,17 +106,12 @@ internal fun AlbumBrowser(
     }
 }
 
-/** Shows [content], and over it the choices for the album it asks for. */
+/** Album covers whose options open on a hold. */
 @Composable
-private fun AlbumOptions(songs: SongActions?, modifier: Modifier = Modifier, content: @Composable ((AlbumGroup) -> Unit) -> Unit) {
-    var held by remember { mutableStateOf<AlbumGroup?>(null) }
-    Box(modifier) {
-        content { held = it }
-        held?.let { album ->
-            if (songs != null) SongOptionsPanel(album.tracks, album.title, "${album.artist} · ${trackCountLabel(album.trackCount)}", songs) { held = null }
-        }
+private fun AlbumOptions(songs: SongActions?, modifier: Modifier = Modifier, content: @Composable ((AlbumGroup) -> Unit) -> Unit) =
+    WithSongOptions(songs, modifier) { hold ->
+        content { album -> hold?.invoke(HeldSongs(album.tracks, album.title, "${album.artist} · ${trackCountLabel(album.trackCount)}")) }
     }
-}
 
 /** An album opens on a tap and shows its choices on a hold, wherever its cover is drawn. */
 @Composable
@@ -135,19 +131,27 @@ internal fun ArtistSections(
     currentTrackKey: String?,
     onOpenArtist: (ArtistGroup) -> Unit,
     onPlayTrack: (ArtistGroup, Int) -> Unit,
+    songs: SongActions? = null,
     modifier: Modifier = Modifier,
 ) {
     if (artists.isEmpty()) {
         BrowseEmpty("No artists found.", modifier)
         return
     }
-    LazyColumn(modifier = modifier.fillMaxSize()) {
+    WithSongOptions(songs, modifier.fillMaxSize()) { hold -> LazyColumn(modifier = Modifier.fillMaxSize()) {
         items(artists, key = { it.key }) { artist ->
             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(role = Role.Button) { onOpenArtist(artist) }
+                        .heightIn(min = 48.dp)
+                        .tapAndHold(
+                            "Open artist ${artist.name}",
+                            { onOpenArtist(artist) },
+                            "Options for ${artist.name}",
+                            hold?.let { { it(HeldSongs(artist.tracks, artist.name, trackCountLabel(artist.trackCount))) } },
+                            haptic = null,
+                        )
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
@@ -173,7 +177,7 @@ internal fun ArtistSections(
                         Column(
                             modifier = Modifier
                                 .width(150.dp)
-                                .clickable(role = Role.Button) { onPlayTrack(artist, index) },
+                                .tapAndHold("Play ${track.title}", { onPlayTrack(artist, index) }, "Options for ${track.title}", hold?.let { { it(heldSong(track)) } }, HapticAction.SELECT_TRACK),
                         ) {
                             Box(Modifier.size(150.dp)) {
                                 RelayCover(track.artworkUri, Modifier.fillMaxSize())
@@ -196,6 +200,7 @@ internal fun ArtistSections(
                 }
             }
         }
+    }
     }
 }
 
@@ -402,6 +407,7 @@ internal fun CollectionHeader(
     playDescription: String,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
+    canPlay: Boolean = true,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
     // Sideways the header stands beside the songs, where the height is short.
@@ -417,9 +423,10 @@ internal fun CollectionHeader(
                     Box(
                         modifier = Modifier
                             .size(56.dp)
+                            .alpha(if (canPlay) 1f else OFF_ALPHA)
                             .background(RelayColors.Signal, CircleShape)
                             .semantics { contentDescription = playDescription }
-                            .clickable(role = Role.Button, onClick = onPlay),
+                            .clickable(enabled = canPlay, role = Role.Button, onClick = onPlay),
                         contentAlignment = Alignment.Center,
                     ) {
                         RelayIcon(RelayIcons.Play, description = null, tint = RelayColors.Ink, size = 28.dp)

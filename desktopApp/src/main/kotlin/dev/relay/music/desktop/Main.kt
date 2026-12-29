@@ -98,8 +98,14 @@ fun main() {
                 when {
                     event.typed == ' ' -> { relay.playPause(); true }
                     event.typed == 'q' -> { desktop.send(DesktopCommand.ENQUEUE); true }
+                    event.typed == 'e' -> { desktop.send(DesktopCommand.EDIT_DETAILS); true }
                     event.typed == 'l' -> { desktop.send(DesktopCommand.LIKE); true }
                     event.type == KeyEventType.KeyDown && event.key == Key.Enter -> { desktop.send(DesktopCommand.PLAY_SELECTED); true }
+                    // As in the Finder: Command and Backspace, or Delete on other computers.
+                    event.type == KeyEventType.KeyDown && (if (isMac) event.key == Key.Backspace && event.isMetaPressed else event.key == Key.Delete) -> {
+                        desktop.send(DesktopCommand.DELETE)
+                        true
+                    }
                     // Not in the menu, so that a text field gets it first.
                     event.type == KeyEventType.KeyDown && event.key == Key.A && (if (isMac) event.isMetaPressed else event.isCtrlPressed) -> {
                         desktop.send(DesktopCommand.SELECT_ALL)
@@ -130,6 +136,8 @@ private val KeyEvent.typed: Char?
     get() = awtEventOrNull
         ?.takeIf { it.id == java.awt.event.KeyEvent.KEY_TYPED && !it.isMetaDown && !it.isControlDown && !it.isAltDown }
         ?.keyChar?.lowercaseChar()
+
+private val canTrash = Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.MOVE_TO_TRASH)
 
 private val SMALL_PLAYER = DpSize(320.dp, 320.dp)
 
@@ -164,6 +172,12 @@ private fun FrameWindowScope.RelayMenu(relay: DesktopRelay, desktop: DesktopWind
     Menu("File") {
         Item("Choose Music Folder…", shortcut = shortcut(Key.O)) { chooseFolder(window, relay) }
         Item("Refresh Library", shortcut = shortcut(Key.R)) { relay.readLibrary() }
+    }
+    Menu("Song") {
+        Item("Edit Details") { show(DesktopCommand.EDIT_DETAILS) }
+        Item("Like or Unlike") { show(DesktopCommand.LIKE) }
+        Separator()
+        Item("Move to the Trash", enabled = canTrash) { show(DesktopCommand.DELETE) }
     }
     Menu("View") {
         Item("Library", shortcut = shortcut(Key.One)) { show(DesktopCommand.LIBRARY) }
@@ -209,7 +223,8 @@ private fun FrameWindowScope.RelayWindow(relay: DesktopRelay, desktop: DesktopWi
             favoriteTrackKeys = store.data.liked,
             trackFlags = relay.flags,
             settings = relay.settings,
-            features = emptySet<HostFeature>(),
+            features = setOf(HostFeature.EDIT_DETAILS),
+            messages = relay.messages,
             playlists = relay.playlists,
             playlistTracks = relay.playlistTracks,
             metadataIgnoredTrackKeys = emptySet(),
@@ -256,7 +271,10 @@ private fun FrameWindowScope.RelayWindow(relay: DesktopRelay, desktop: DesktopWi
                 name.trim().take(100).takeIf { it.isNotEmpty() }?.let { store.update { changePlaylist(id) { list -> list.copy(name = it) } } }
             },
             onDeletePlaylist = { id -> store.update { copy(playlists = playlists.filterNot { it.id == id }) } },
-            onSaveMetadataOverride = { _, _ -> },
+            onInsertPlaylistEntry = relay::insertPlaylistEntry,
+            onSaveMetadataOverride = relay::saveDetails,
+            onResetDetails = relay::resetDetails,
+            onDeleteTracks = if (canTrash) { songs -> relay.trash(songs, Desktop.getDesktop()::moveToTrash) } else null,
             onSearchMetadata = { _, _, _ -> },
             onMetadataReviewIgnored = {},
             onLoadLyrics = relay::loadLyrics,
@@ -275,6 +293,7 @@ private fun FrameWindowScope.RelayWindow(relay: DesktopRelay, desktop: DesktopWi
             onRemoveQueueIndex = { index -> relay.applyQueueEdit(removeFromQueue(playback.queue, playback.currentIndex, index)) },
             onMoveQueueIndex = { from, to -> relay.applyQueueEdit(moveInQueue(playback.queue, playback.currentIndex, from, to)) },
             onClearQueue = relay::clearQueue,
+            onRestoreQueue = relay::bringBackQueue,
             onSaveQueue = relay::saveQueue,
             soundFrame = engine::soundFrame,
             onPlayNext = { songs -> relay.applyQueueEdit(playNextInQueue(playback.queue, playback.currentIndex, songs)) },

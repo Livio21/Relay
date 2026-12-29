@@ -31,13 +31,16 @@ tilt and material are the same code as on the phone.
 Keys: Space plays and pauses, Return plays the chosen songs, Q adds them to the queue, L likes them, Escape goes back. The
 rest are in the menu bar.
 
+Right click opens the options for songs, albums, artists, playlist songs and the queue. The arrow keys walk through them.
+Details you edit are kept in Relay's own file and leave the song file as it is. Deleting asks first and moves the file to the Trash.
+
 ## Not on the Mac yet
 
-- Looking up or editing song details, and fetching lyrics online
+- Looking up song details, writing them into the song file, and fetching lyrics online
 - Last.fm, backups, and playing together with other devices
 - Sources and downloads
 - Equaliser, bass, fades and crossfade
-- Deleting song files, importing theme packs, an own background picture
+- Importing theme packs, an own background picture
 - Media keys and the Now Playing panel of macOS
 - OGG and Opus files
 

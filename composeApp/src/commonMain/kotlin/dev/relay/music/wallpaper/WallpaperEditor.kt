@@ -17,12 +17,13 @@ import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -33,20 +34,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.relay.music.PickerRow
+import dev.relay.music.StepSlider
 import dev.relay.music.TransportAction
 import dev.relay.music.haptics.HapticAction
 import dev.relay.music.haptics.LocalRelayHaptics
 import dev.relay.music.model.Track
+import dev.relay.music.ui.ActionKind
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayType
+import kotlin.math.roundToInt
 
 /** Anchor-aware translation; x/y is the anchor point, so a move shifts both directly. */
 fun moveElementLayoutBy(
@@ -118,10 +125,14 @@ internal fun WallpaperEditorScreen(
     var selected by remember { mutableIntStateOf(draft.elements.indexOfFirst { it !is WallpaperElement.Artwork }.coerceAtLeast(0)) }
     val haptics = LocalRelayHaptics.current
 
-    fun update(transform: (WallpaperPreset) -> WallpaperPreset) {
+    // Sliding one value is one step to undo, however many values it passes.
+    var sliding by remember { mutableStateOf<String?>(null) }
+
+    fun update(slider: String? = null, transform: (WallpaperPreset) -> WallpaperPreset) {
         val next = transform(draft)
         if (next == draft) return
-        undoStack = (undoStack + draft).takeLast(UNDO_LIMIT)
+        if (slider == null || slider != sliding) undoStack = (undoStack + draft).takeLast(UNDO_LIMIT)
+        sliding = slider
         redoStack = emptyList()
         draft = next
         selected = selected.coerceIn(0, (draft.elements.size - 1).coerceAtLeast(0))
@@ -129,20 +140,22 @@ internal fun WallpaperEditorScreen(
 
     Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TransportAction("CANCEL", "Discard wallpaper edits", true, onCancel, Modifier.weight(1f))
+            TransportAction("CANCEL", "Discard wallpaper edits", true, onCancel, Modifier.weight(1f), kind = ActionKind.QUIET)
             BasicText("EDIT WALLPAPER", style = RelayType.Track, modifier = Modifier.weight(2f).padding(top = 15.dp))
-            TransportAction("SAVE", "Save the wallpaper composition", true, { onSave(draft) }, Modifier.weight(1f))
+            TransportAction("SAVE", "Save the wallpaper composition", true, { onSave(draft) }, Modifier.weight(1f), kind = ActionKind.MAIN)
         }
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TransportAction("UNDO", "Undo the last edit", undoStack.isNotEmpty(), {
                 redoStack = (redoStack + draft).takeLast(UNDO_LIMIT)
                 draft = undoStack.last()
                 undoStack = undoStack.dropLast(1)
+                sliding = null
             }, Modifier.weight(1f))
             TransportAction("REDO", "Redo the undone edit", redoStack.isNotEmpty(), {
                 undoStack = (undoStack + draft).takeLast(UNDO_LIMIT)
                 draft = redoStack.last()
                 redoStack = redoStack.dropLast(1)
+                sliding = null
             }, Modifier.weight(1f))
         }
 
@@ -160,6 +173,7 @@ internal fun WallpaperEditorScreen(
                 // One drag is one step to undo, however many movements it takes.
                 undoStack = (undoStack + draft).takeLast(UNDO_LIMIT)
                 redoStack = emptyList()
+                sliding = null
             },
             onLayoutChange = { index, layout -> draft = draft.withElementLayout(index, layout) },
         )
@@ -182,11 +196,11 @@ internal fun WallpaperEditorScreen(
 
         FineTunePanel(
             element = draft.elements.getOrNull(selected),
-            onChange = { layout -> update { preset -> preset.withElementLayout(selected, layout) } },
+            onChange = { slider, layout -> update(slider?.let { "$selected $it" }) { preset -> preset.withElementLayout(selected, layout) } },
         )
 
         BasicText(
-            "Drag to move · drag the corner square to resize · fine-tune below for exact values.",
+            "Drag a part to move it, or its corner square to resize it. The sliders set exact values.",
             style = RelayType.Metadata,
             modifier = Modifier.padding(top = 12.dp),
         )
@@ -341,14 +355,13 @@ private fun ElementRail(
     ) {
         elements.forEachIndexed { index, element ->
             val active = index == selected
-            BasicText(
-                text = element.label,
-                style = RelayType.Utility.copy(color = if (active) RelayColors.Signal else RelayColors.Muted),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .border(1.dp, if (active) RelayColors.Signal else RelayColors.Line)
-                    .clickable(role = Role.Button) { onSelect(index) }
-                    .padding(horizontal = 10.dp, vertical = 15.dp),
+            TransportAction(
+                label = element.label,
+                description = "Choose the ${element.label.lowercase()}",
+                enabled = true,
+                onClick = { onSelect(index) },
+                modifier = Modifier.semantics { this.selected = active },
+                kind = if (active) ActionKind.MAIN else ActionKind.NORMAL,
             )
         }
     }
@@ -371,87 +384,69 @@ private fun ElementRail(
     }
 }
 
-/** Exact-value controls; always synced with gestures so either input style works alone. */
+/** Exact values for the chosen part, in step with dragging it. */
 @Composable
-private fun FineTunePanel(element: WallpaperElement?, onChange: (WallpaperElementLayout) -> Unit) {
+private fun FineTunePanel(element: WallpaperElement?, onChange: (slider: String?, WallpaperElementLayout) -> Unit) {
     element ?: return
     val l = element.layout
-    fun set(transform: (WallpaperElementLayout) -> WallpaperElementLayout) = onChange(transform(l))
+
+    // Tenths of a percent, so a thin progress line can still be set.
+    @Composable
+    fun Share(label: String, value: Float, from: Int, step: Int, update: (Float) -> WallpaperElementLayout) {
+        val tenths = (value * 1000).roundToInt()
+        val reading = if (tenths % 10 == 0) "${tenths / 10}%" else "${tenths / 10}.${tenths % 10}%"
+        StepSlider(label, reading, tenths, from..1000, step) { onChange(label, update(it / 1000f)) }
+    }
 
     @Composable
-    fun Stepper(
-        label: String,
-        value: Float,
-        text: String,
-        step: Float,
-        range: ClosedFloatingPointRange<Float>,
-        update: (WallpaperElementLayout, Float) -> WallpaperElementLayout,
-    ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicText(label, style = RelayType.Utility.copy(color = RelayColors.Muted), modifier = Modifier.width(84.dp))
-            TransportAction("-", "Decrease $label", value > range.start, { set { layout -> update(layout, (value - step).coerceIn(range)) } }, Modifier.weight(1f))
-            BasicText(text, style = RelayType.Utility, modifier = Modifier.weight(2f), maxLines = 1)
-            TransportAction("+", "Increase $label", value < range.endInclusive, { set { layout -> update(layout, (value + step).coerceIn(range)) } }, Modifier.weight(1f))
-        }
-    }
+    fun <T> Choice(label: String, options: List<T>, selected: T, name: (T) -> String, update: (T) -> WallpaperElementLayout) =
+        PickerRow(label, options, selected, "Choose the $label", name = name) { onChange(null, update(it)) }
 
-    fun percent(value: Float) = "${(value * 100).toInt()}%"
-
-    BasicText("FINE TUNE · ${element.label}", style = RelayType.Utility.copy(color = RelayColors.Muted), modifier = Modifier.padding(top = 12.dp))
-    Stepper("X", l.x, percent(l.x), 0.01f, 0f..1f) { layout, v -> layout.copy(x = v) }
-    Stepper("Y", l.y, percent(l.y), 0.01f, 0f..1f) { layout, v -> layout.copy(y = v) }
-    Stepper("WIDTH", l.width, percent(l.width), 0.01f, 0.01f..1f) { layout, v -> layout.copy(width = v) }
-    Stepper("HEIGHT", l.height, percent(l.height), 0.005f, 0.005f..1f) { layout, v -> layout.copy(height = v) }
-    Stepper("OPACITY", l.opacity, percent(l.opacity), 0.05f, 0f..1f) { layout, v -> layout.copy(opacity = v) }
+    BasicText("FINE TUNE · ${element.label}", style = RelayType.Utility.copy(color = RelayColors.Muted), modifier = Modifier.padding(top = 16.dp))
+    Share("across", l.x, 0, 10) { l.copy(x = it) }
+    Share("down", l.y, 0, 10) { l.copy(y = it) }
+    Share("width", l.width, 10, 10) { l.copy(width = it) }
+    Share("height", l.height, 5, 5) { l.copy(height = it) }
+    Share("opacity", l.opacity, 0, 50) { l.copy(opacity = it) }
 
     if (element !is WallpaperElement.Artwork && element !is WallpaperElement.Progress) {
-        CycleRow("FONT", l.font.name.replaceFirstChar { it.uppercase() }) {
-            val values = WallpaperFont.entries
-            val next = values[(values.indexOf(l.font) + 1) % values.size]
-            set { it.copy(font = next) }
-        }
-        CycleRow("ALIGN", l.alignment.name) {
-            val values = WallpaperTextAlignment.entries
-            val next = values[(values.indexOf(l.alignment) + 1) % values.size]
-            set { it.copy(alignment = next) }
-        }
+        Choice("font", WallpaperFont.entries, l.font, { it.words() }) { l.copy(font = it) }
+        Choice("text position", WallpaperTextAlignment.entries, l.alignment, { it.words() }) { l.copy(alignment = it) }
     }
-    CycleRow("VISIBLE ON", l.visibility.name.replace('_', ' ')) {
-        val values = WallpaperVisibility.entries
-        val next = values[(values.indexOf(l.visibility) + 1) % values.size]
-        set { it.copy(visibility = next) }
-    }
+    Choice("visible on", WallpaperVisibility.entries, l.visibility, { it.words() }) { l.copy(visibility = it) }
 
-    BasicText("ANCHOR", style = RelayType.Utility.copy(color = RelayColors.Muted), modifier = Modifier.padding(top = 8.dp))
-    Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        WallpaperAnchor.entries.chunked(3).forEach { rowAnchors ->
-            rowAnchors.forEach { anchor ->
-                val active = anchor == l.anchor
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 36.dp)
-                        .border(1.dp, if (active) RelayColors.Signal else RelayColors.Line)
-                        .clickable(role = Role.Button) { set { it.copy(anchor = anchor) } }
-                        .semantics { contentDescription = "Anchor ${anchor.name.replace('_', ' ').lowercase()}" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
-                        anchor.name.take(3),
-                        style = RelayType.Utility.copy(color = if (active) RelayColors.Signal else RelayColors.Muted),
-                    )
+    BasicText("ANCHOR", style = RelayType.Utility.copy(color = RelayColors.Muted), modifier = Modifier.padding(top = 12.dp))
+    AnchorGrid(l.anchor, Modifier.padding(vertical = 4.dp)) { onChange(null, l.copy(anchor = it)) }
+}
+
+private fun Enum<*>.words() = name.replace('_', ' ').lowercase()
+
+/** The nine places a part can hang from, laid out the way they lie on the screen. */
+@Composable
+private fun AnchorGrid(selected: WallpaperAnchor, modifier: Modifier = Modifier, onSelect: (WallpaperAnchor) -> Unit) {
+    val haptics = LocalRelayHaptics.current
+    Column(modifier.widthIn(max = 240.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        WallpaperAnchor.entries.chunked(3).forEachIndexed { row, anchors ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                anchors.forEachIndexed { column, anchor ->
+                    val active = anchor == selected
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .border(1.dp, if (active) RelayColors.Signal else RelayColors.Line)
+                            .semantics { contentDescription = "Anchor ${anchor.words()}" }
+                            .selectable(active, role = Role.RadioButton) {
+                                haptics.perform(HapticAction.SELECT_TRACK)
+                                onSelect(anchor)
+                            }
+                            .padding(10.dp),
+                        contentAlignment = BiasAlignment(column - 1f, row - 1f),
+                    ) {
+                        Box(Modifier.size(10.dp).background(if (active) RelayColors.Signal else RelayColors.Muted))
+                    }
                 }
             }
         }
     }
 }
-
-@Composable
-private fun CycleRow(label: String, value: String, onCycle: () -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        BasicText(label, style = RelayType.Utility.copy(color = RelayColors.Muted), modifier = Modifier.width(84.dp))
-        BasicText(value, style = RelayType.Utility, modifier = Modifier.weight(2f), maxLines = 1)
-        TransportAction("CHANGE", "Change $label", true, onCycle, Modifier.weight(1f))
-    }
-}
-

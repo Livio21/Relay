@@ -132,9 +132,7 @@ internal fun CoverScreen(
 /** On or off, and how far and how quickly. */
 @Composable
 private fun Turn(name: String, turn: CoverTurn, onChange: (CoverTurn) -> Unit) {
-    Setting(name) {
-        listOf("On" to true, "Off" to false).forEach { (label, on) -> Choice(label, turn.on == on) { onChange(turn.copy(on = on)) } }
-    }
+    SwitchRow(name, turn.on) { onChange(turn.copy(on = it)) }
     StepSlider("tilt", "${turn.degrees}°", turn.degrees, COVER_DEGREES, 1, turn.on) { onChange(turn.copy(degrees = it)) }
     StepSlider("speed", speedName(turn.speed), turn.speed, COVER_SPEED, 5, turn.on) { onChange(turn.copy(speed = it)) }
 }

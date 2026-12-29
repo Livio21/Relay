@@ -92,8 +92,9 @@ class PlayerGesturesTest {
     }
 
     @Test
-    fun theCoverTiltsUnderTheMouseInEveryLayoutAndComesBackFlat() {
-        val covers = mapOf(PlayerLayoutChoice.STANDARD to Offset(600f, 400f), PlayerLayoutChoice.WHEEL to Offset(250f, 250f), PlayerLayoutChoice.CASSETTE to Offset(180f, 290f))
+    fun theCoverTiltsUnderTheMouseAndComesBackFlat() {
+        // The small cover on the cassette is printed on its label and lies still.
+        val covers = mapOf(PlayerLayoutChoice.STANDARD to Offset(600f, 400f), PlayerLayoutChoice.WHEEL to Offset(250f, 250f))
         for ((layout, cover) in covers) {
             val rest = screen("rest", layout)
             var turned = 0f

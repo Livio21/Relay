@@ -116,8 +116,12 @@ internal fun RelayAppContent(
 }
 
 @Composable
-private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: Boolean, initialDestination: RelayDestination) {
+private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, desktop: Boolean, initialDestination: RelayDestination) {
     LoadFonts()
+    val messages = state.messages ?: remember { RelayMessages() }
+    val latestState by rememberUpdatedState(state)
+    // Whatever can be put back says so and offers it, wherever it was done.
+    val actions = remember(hostActions, messages) { hostActions.withUndo({ latestState }, messages) }
     var navigation by remember {
         mutableStateOf(
             RelayNavigationState(initialDestination),
@@ -286,6 +290,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
         }
     }
     val editsDetails = HostFeature.EDIT_DETAILS in state.features
+    val findsDetails = HostFeature.FIND_DETAILS in state.features
     val hasEffects = HostFeature.SOUND_EFFECTS in state.features
     val swipesBack = destination.playerSheet == null && destination.coversOpen != true && !(landscape && destination.isLyrics)
     Apart {
@@ -372,6 +377,29 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
             ),
         )
         val openShuffleSettings = { navigateTo(RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK)) }
+        fun songActionsOn(page: RelayDestination) = SongActions(
+            playlists = state.playlists,
+            favourites = state.favoriteTrackKeys,
+            flags = state.trackFlags,
+            onPlayNext = actions.onPlayNext,
+            onEnqueue = actions.onEnqueue,
+            onAddToPlaylist = actions.onAddToPlaylist,
+            onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
+            onLike = actions.onLikedChange,
+            onFlagsChange = actions.onTrackFlagsChange,
+            albumOf = { track ->
+                allAlbums.firstOrNull { it.tracks.any { song -> trackKey(song) == trackKey(track) } }?.key?.takeIf { it != page.albumKey }
+                    ?.let { { navigateTo(page.copy(view = LIBRARY_VIEW, albumKey = it, artistKey = null)) } }
+            },
+            artistOf = { track ->
+                allArtists.firstOrNull { it.tracks.any { song -> trackKey(song) == trackKey(track) } }?.key?.takeIf { it != page.artistKey }
+                    ?.let { { navigateTo(page.copy(view = LIBRARY_VIEW, artistKey = it, albumKey = null)) } }
+            },
+            onEditDetails = { songs: List<Track>, byHand: Boolean -> openDetails(page, songs, byHand) }.takeIf { editsDetails },
+            findsDetails = findsDetails,
+            onDelete = actions.onDeleteTracks,
+            toTrash = state.window != null,
+        )
         fun playerFor(page: RelayDestination): PlayerFunctions {
             val track = state.playback.currentTrack
             val lyrics = state.lyricsText.takeIf { track?.let(::trackKey) == state.lyricsTrackKey }
@@ -421,6 +449,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                     onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
                     onSaveQueue = actions.onSaveQueue,
                     onClearQueue = actions.onClearQueue,
+                    onRemoveFromQueue = actions.onRemoveQueueIndex,
+                    songs = songActionsOn(page),
                     visualizer = settings.appearance.visualizer,
                     onVisualizer = { actions.onAppearanceChange(settings.appearance.copy(visualizer = it)) },
                     visualizerFills = settings.appearance.visualizerFills,
@@ -434,7 +464,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                     onOpenSound = { navigateTo(RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.AUDIO)) }.takeIf { hasEffects },
                     onOpenAlbum = playingAlbumKey?.let { { navigateTo(RelayDestination(LIBRARY_VIEW, albumKey = it)) } },
                     onOpenArtist = playingArtistKey?.let { { navigateTo(RelayDestination(LIBRARY_VIEW, artistKey = it)) } },
-                    onEditDetails = track?.takeIf { editsDetails }?.let { { openDetails(RelayDestination(LIBRARY_VIEW), listOf(it), false) } },
+                    onEditDetails = track?.takeIf { editsDetails }?.let { { openDetails(RelayDestination(LIBRARY_VIEW), listOf(it), !findsDetails) } },
                 ),
                 presses = mapOf<PressPoint, () -> Unit>(
                     PressPoint.PLAY_PAUSE to actions.onPlayPause,
@@ -519,30 +549,9 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
             } else if (lyricsPage != null) {
                 LyricsPage(playerFor(lyricsPage), Modifier.padding(top = titleHeight))
             } else {
-                PlayingScreen(playerFor(page), titleHeight = titleHeight, sectionMenu = sectionMenu)
+                PlayingScreen(playerFor(page), titleHeight = titleHeight, sectionMenu = sectionMenu, onOpenLibrary = { navigateTo(RelayDestination(LIBRARY_VIEW)) })
             }
         }
-        fun songActionsOn(page: RelayDestination) = SongActions(
-            playlists = state.playlists,
-            favourites = state.favoriteTrackKeys,
-            flags = state.trackFlags,
-            onPlayNext = actions.onPlayNext,
-            onEnqueue = actions.onEnqueue,
-            onAddToPlaylist = actions.onAddToPlaylist,
-            onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
-            onLike = actions.onLikedChange,
-            onFlagsChange = actions.onTrackFlagsChange,
-            albumOf = { track ->
-                allAlbums.firstOrNull { it.tracks.any { song -> trackKey(song) == trackKey(track) } }?.key?.takeIf { it != page.albumKey }
-                    ?.let { { navigateTo(page.copy(view = LIBRARY_VIEW, albumKey = it, artistKey = null)) } }
-            },
-            artistOf = { track ->
-                allArtists.firstOrNull { it.tracks.any { song -> trackKey(song) == trackKey(track) } }?.key?.takeIf { it != page.artistKey }
-                    ?.let { { navigateTo(page.copy(view = LIBRARY_VIEW, artistKey = it, albumKey = null)) } }
-            },
-            onEditDetails = { songs: List<Track>, byHand: Boolean -> openDetails(page, songs, byHand) }.takeIf { editsDetails },
-            onDelete = actions.onDeleteTracks,
-        )
         // Every list of songs has the same rows; a page only says which songs and what a tap does.
         fun songListOn(page: RelayDestination): SongList = { tracks, onSelected, emptyMessage, modifier ->
             TrackList(
@@ -571,7 +580,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                 )
 
                 LibraryUiState.Ready -> if (state.tracks.isEmpty()) {
-                    EmptyLibrary()
+                    LibraryMessage("No music found in the Relay music folder.", "LOOK AGAIN", actions.onRetry)
                 } else {
                     val openAlbum = page.albumKey?.let { key -> allAlbums.firstOrNull { it.key == key } }
                     val openArtist = page.artistKey?.let { key -> allArtists.firstOrNull { it.key == key } }
@@ -660,6 +669,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                                         navigateTo(page.copy(view = LIBRARY_VIEW, artistKey = artist.key, albumKey = null))
                                     },
                                     onPlayTrack = { artist, index -> playTracks(artist.tracks, index) },
+                                    songs = songActionsOn(page),
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -669,6 +679,18 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                 }
                 NOW_PLAYING_VIEW -> playerPage(page, if (landscape) topInset else rootHeading)
                 PLAYLISTS_VIEW -> {
+                    val playlistActions = PlaylistActions(
+                        onPlay = { actions.onPlayPlaylist(it.id, PLAY_ALL) },
+                        onRename = { list, name -> actions.onRenamePlaylist(list.id, name) },
+                        onDelete = { list ->
+                            actions.onDeletePlaylist(list.id)
+                            if (page.selectedPlaylistId == list.id) goBack()
+                        },
+                        songsOf = { state.playlistTracks[it.id] },
+                        onLoad = { actions.onOpenPlaylist(it.id) },
+                        onPlayNext = actions.onPlayNext,
+                        onEnqueue = actions.onEnqueue,
+                    )
                     val openPlaylist = state.playlists.firstOrNull { it.id == page.selectedPlaylistId }
                     if (page.likedOpen) {
                         LikedPlaylistScreen(
@@ -682,8 +704,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                             likedCount = likedTracks.size,
                             onOpenLiked = { navigateTo(page.copy(view = PLAYLISTS_VIEW, likedOpen = true)) },
                             onCreatePlaylist = actions.onCreatePlaylist,
-                            onPlayPlaylist = { playlistId -> actions.onPlayPlaylist(playlistId, PLAY_ALL) },
-                            onDeletePlaylist = actions.onDeletePlaylist,
+                            actions = playlistActions,
                         ) { playlistId ->
                             actions.onOpenPlaylist(playlistId)
                             navigateTo(page.copy(view = PLAYLISTS_VIEW, selectedPlaylistId = playlistId))
@@ -695,13 +716,11 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                             playingTrackKey = state.playback.currentTrack?.let(::trackKey),
                             onPlayTrack = { index -> actions.onPlayPlaylist(openPlaylist.id, index) },
                             onRemoveEntry = { index -> actions.onRemovePlaylistEntry(openPlaylist.id, index) },
-                            onMoveEntry = { index, delta -> actions.onMovePlaylistEntry(openPlaylist.id, index, delta) },
-                            onRename = { name -> actions.onRenamePlaylist(openPlaylist.id, name) },
-                            onDelete = {
-                                actions.onDeletePlaylist(openPlaylist.id)
-                                goBack()
-                            },
+                            onMoveEntry = { from, to -> actions.onMovePlaylistEntry(openPlaylist.id, from, to) },
                             onAddTracks = { navigateTo(page.forView(LIBRARY_VIEW)) },
+                            actions = playlistActions,
+                            songs = songActionsOn(page),
+                            onFavoriteToggle = actions.onFavoriteToggle,
                         )
                     }
                 }
@@ -794,6 +813,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                     downloadedRemoteTrackKeys = state.downloadedRemoteTrackKeys,
                     onRefreshExtensions = actions.onRefreshExtensions,
                     onDownloadRemoteTrack = actions.onDownloadRemoteTrack,
+                    onCancelRemoteDownload = actions.onCancelRemoteDownload,
                     songs = SongActions(
                         playlists = state.playlists,
                         onPlayNext = actions.onPlayNext,
@@ -945,6 +965,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                     onReshuffle = actions.onShuffleQueue,
                     onOpenShuffleSettings = openShuffleSettings,
                     onClear = actions.onClearQueue,
+                    songs = songActionsOn(page),
+                    onOpenLibrary = { navigateTo(RelayDestination(LIBRARY_VIEW)) },
                 )
                 page.playerFrom != null -> playerPage(page, if (landscape) topInset else openHeading)
                 page.detailsOf.isNotEmpty() -> {
@@ -955,7 +977,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                     when {
                         page.detailsByHand -> EditDetails(
                             track = song,
-                            onFind = { openDetails(page, songs, false) },
+                            onFind = { openDetails(page, songs, false) }.takeIf { findsDetails },
                             onSave = { actions.onSaveMetadataOverride(song, it); goBack() },
                             onReset = { actions.onResetDetails(song); goBack() },
                             onIgnore = { actions.onMetadataReviewIgnored(song); goBack() },
@@ -981,10 +1003,16 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                 else -> section(page)
             }
         }
+        val messageLine: @Composable (Modifier) -> Unit = { place ->
+            state.detailsUndo?.let { UndoBar(it, actions.onUndoDetails, place) } ?: MessageLine(messages, place)
+        }
         // What the menu and the keys of a computer ask for, the same in a wide and in a narrow window.
         fun like(songs: List<Track>) {
             val liked = songs.all { trackKey(it) in state.favoriteTrackKeys }
             songs.filter { (trackKey(it) in state.favoriteTrackKeys) == liked }.forEach(actions.onFavoriteToggle)
+        }
+        fun editDetails(songs: List<Track>) {
+            if (songs.isNotEmpty() && songActionsOn(destination).editsDetailsOf(songs)) openDetails(RelayDestination(LIBRARY_VIEW), songs, songs.size == 1)
         }
         fun goTo(command: DesktopCommand) {
             val view = when (command) {
@@ -996,7 +1024,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                 DesktopCommand.LYRICS -> return playerFor(destination).press(PressPoint.LYRICS)
                 DesktopCommand.QUEUE -> return playerFor(destination).press(PressPoint.QUEUE)
                 DesktopCommand.FULL_PLAYER -> return if (destination.showsPlayer) goBack() else openPlayer()
-                DesktopCommand.SELECT_ALL, DesktopCommand.PLAY_SELECTED, DesktopCommand.ENQUEUE -> return
+                DesktopCommand.SELECT_ALL, DesktopCommand.PLAY_SELECTED, DesktopCommand.ENQUEUE, DesktopCommand.DELETE -> return
+                DesktopCommand.EDIT_DETAILS -> return editDetails(listOfNotNull(state.playback.currentTrack))
             }
             if (destination.view != view || pages.size > 1 || destination.showsPlayer) show(RelayNavigationState(RelayDestination(view)))
         }
@@ -1035,6 +1064,10 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                             else -> playTracks(chosen, 0)
                         }
                         DesktopCommand.ENQUEUE -> if (chosen.isNotEmpty()) actions.onEnqueue(chosen)
+                        DesktopCommand.EDIT_DETAILS -> editDetails(chosen.ifEmpty { listOfNotNull(state.playback.currentTrack) })
+                        DesktopCommand.DELETE -> actions.onDeleteTracks?.let { delete ->
+                            if (chosen.isNotEmpty()) messages.ask(deleteQuestion(chosen, songsNamed(chosen), toTrash = true) { delete(chosen) })
+                        }
                         DesktopCommand.LIKE -> like(chosen.ifEmpty { listOfNotNull(state.playback.currentTrack) })
                         else -> goTo(command)
                     }
@@ -1063,6 +1096,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                 onRemoveFromQueue = actions.onRemoveQueueIndex,
                 onMoveInQueue = actions.onMoveQueueIndex,
                 hasSources = HostFeature.SOURCES in state.features,
+                ask = messages::ask,
                 behindPlayer = { shown ->
                     if (state.settings.appearance.visualizerFills && state.playback.currentTrack != null) PictureBehindPlayer(state.settings.appearance.visualizer, shown)
                 },
@@ -1090,6 +1124,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                     }
                 }
             }
+            messageLine(Modifier.align(Alignment.BottomCenter).padding(bottom = if (destination.showsPlayer) 24.dp else BAR_HEIGHT + 12.dp))
+            MessageQuestion(messages)
             return@BoxWithConstraints
         }
         state.window?.let { SideEffect { it.onCommand = ::goTo } }
@@ -1175,11 +1211,10 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                 shown = { flow.blend { index -> if (index == 0) rootBar() else if (flow.shown.getOrNull(index)?.hasSmallPlayer == true) 1f else 0f } },
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) { SmallPlayer(playerFor(destination), onOpen = { openPlayer() }) }
-            state.detailsUndo?.let {
-                UndoBar(it, actions.onUndoDetails, Modifier.align(Alignment.BottomCenter).padding(bottom = if (destination.hasSmallPlayer) smallPlayerHeight() else 0.dp))
-            }
+            messageLine(Modifier.align(Alignment.BottomCenter).padding(bottom = if (destination.hasSmallPlayer) smallPlayerHeight() else 0.dp))
             PageFlowOverlay(flow, croppedTitles = !landscape, topInset = topInset)
         }
+        MessageQuestion(messages)
         Apart { if (sectionMenu.shown) MetroSectionMenu(
             pull = sectionMenu,
             sections = METRO_SECTIONS,
@@ -1244,7 +1279,7 @@ private fun OpenedPage(
                 // Upright, the large name of the page below is drawn here by the page flow.
                 .height(height)
                 .semantics(mergeDescendants = true) { contentDescription = "Back to $backTo" }
-                .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onBack)
+                .clickable(role = Role.Button, onClick = onBack)
                 .padding(start = 16.dp, top = if (landscape) topInset else maxOf(39.dp, topInset + 6.dp)),
             verticalAlignment = if (landscape) Alignment.CenterVertically else Alignment.Top,
         ) {

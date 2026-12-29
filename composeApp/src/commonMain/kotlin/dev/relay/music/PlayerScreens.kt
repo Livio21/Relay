@@ -64,6 +64,7 @@ import dev.relay.music.model.prepareLrcForSave
 import dev.relay.music.model.stampLrcLine
 import dev.relay.music.player.PlayerPart
 import dev.relay.music.player.PressPoint
+import dev.relay.music.ui.ActionKind
 import dev.relay.music.ui.RelayBackdrop
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIcons
@@ -165,11 +166,13 @@ internal val PressPoint.haptic: HapticAction
 @Composable
 internal fun PlayerError(player: PlayerFunctions) {
     player.playback.error?.let { message ->
-        BasicText(
-            message,
-            style = RelayType.Metadata.copy(color = RelayColors.Danger),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            BasicText(message, style = RelayType.Metadata.copy(color = RelayColors.Danger))
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TransportAction("TRY AGAIN", "Try to play ${player.title} again", true, { player.press(PressPoint.PLAY) })
+                if (player.playback.currentIndex < player.playback.queue.lastIndex) TransportAction("SKIP", "Skip to the next song", true, { player.press(PressPoint.NEXT) }, kind = ActionKind.QUIET)
+            }
+        }
     }
 }
 
@@ -184,10 +187,14 @@ internal fun PlayingScreen(
     titleHeight: Dp = 0.dp,
     /** The menu of the main sections, which a pull down anywhere on the player opens. */
     sectionMenu: Pull? = null,
+    onOpenLibrary: (() -> Unit)? = null,
 ) {
     if (player.track == null) {
         Box(modifier.fillMaxSize().then(if (sectionMenu != null) Modifier.pullsDown(sectionMenu) else Modifier).padding(top = titleHeight), contentAlignment = Alignment.Center) {
-            BasicText("Nothing is playing. Choose a track from your library.", style = RelayType.Metadata)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                BasicText("Nothing is playing. Choose a track from your library.", style = RelayType.Metadata)
+                onOpenLibrary?.let { TransportAction("OPEN LIBRARY", "Open the library", true, it, Modifier.padding(top = 16.dp)) }
+            }
         }
         return
     }
@@ -202,7 +209,7 @@ internal fun PlayingScreen(
         heading = { sheet -> SheetHeading(player, sheet) },
         items = { sheet ->
             when (sheet) {
-                PlayerSheet.QUEUE -> QueueList(player)
+                PlayerSheet.QUEUE -> QueueList(player, onRemove = player.held.onRemoveFromQueue)
                 PlayerSheet.OPTIONS -> PlayerOptionsMenu(player, side.pressPoints)
                 else -> HeldSheet(player, sheet)
             }
@@ -286,7 +293,8 @@ internal fun QueueList(
             list.animateScrollToItem((playing - 1).coerceAtLeast(0))
         }
     }
-    LazyColumn(state = list, modifier = Modifier.fillMaxWidth()) {
+    val order = rememberRowOrder(queue)
+    WithSongOptions(player.held.songs) { hold -> LazyColumn(state = list, modifier = Modifier.fillMaxWidth().scrollsFor(order, list)) {
         itemsIndexed(queue, key = { index, track -> "$index-${track.sourceId}-${track.id}" }) { index, track ->
             if (slot == index) slotContent()
             TrackOrderRow(
@@ -294,15 +302,17 @@ internal fun QueueList(
                 track = track,
                 active = index == playing,
                 editing = editing,
-                isFirst = index == 0,
+                order = order,
+                listName = "the queue",
                 isLast = index == queue.lastIndex,
                 onPlay = { player.onPlayQueueIndex(index) },
                 onRemove = { onRemove(index) },
-                onMove = { by -> onMove(index, index + by) },
+                onMove = onMove,
+                onHold = hold?.let { { it(heldSong(track, RemoveFrom("remove from the queue") { onRemove(index) })) } },
             )
             if (slot == queue.size && index == queue.lastIndex) slotContent()
         }
-    }
+    } }
 }
 
 /** Secondary player actions, kept off the main surface so transport is always one tap away. */
@@ -456,7 +466,7 @@ internal fun LyricsEditor(
             )
         }
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TransportAction("CANCEL", "Discard lyric changes", true, onDone, Modifier.weight(1f))
+            TransportAction("CANCEL", "Discard lyric changes", true, onDone, Modifier.weight(1f), kind = ActionKind.QUIET)
             TransportAction(
                 "SAVE LYRICS",
                 "Validate, order, and save local lyrics",
@@ -468,6 +478,7 @@ internal fun LyricsEditor(
                     )
                 },
                 Modifier.weight(1f),
+                kind = ActionKind.MAIN,
             )
         }
     }

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -27,8 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,10 +44,10 @@ import dev.relay.music.model.changesFrom
 import dev.relay.music.model.isMeaningfulMetadata
 import dev.relay.music.model.matchesTogether
 import dev.relay.music.model.suggestedFields
+import dev.relay.music.ui.ActionKind
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIcon
 import dev.relay.music.ui.RelayIcons
-import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
 
 /** What was found for one song beside what it has now. Nothing changes before APPLY. */
@@ -85,6 +82,7 @@ internal fun SongDetails(
                     enabled = ticked.isNotEmpty(),
                     onClick = { onApply(DetailChoice(track, match, ticked)) },
                     modifier = Modifier.fillMaxWidth(),
+                    kind = ActionKind.MAIN,
                 )
             }
         },
@@ -200,6 +198,7 @@ internal fun SongsDetails(
             enabled = ticked.isNotEmpty(),
             onClick = { onApply(ticked.mapNotNull { choices[it] }) },
             modifier = Modifier.fillMaxWidth().padding(16.dp),
+            kind = ActionKind.MAIN,
         )
     }
 }
@@ -220,7 +219,8 @@ private fun matchState(find: MetadataFind, match: MetadataCandidate?, choice: De
 @Composable
 internal fun EditDetails(
     track: Track,
-    onFind: () -> Unit,
+    /** Null where details can't be looked up. */
+    onFind: (() -> Unit)?,
     onSave: (MetadataOverride) -> Unit,
     onReset: () -> Unit,
     onIgnore: () -> Unit,
@@ -256,21 +256,26 @@ internal fun EditDetails(
                     )
                 },
                 modifier = Modifier.fillMaxWidth(),
+                kind = ActionKind.MAIN,
             )
         },
     ) {
         PageTitle("edit details")
         DetailsNote("Relay keeps these for itself, and the music file stays as it is. Empty a field to get the file's own value back.")
-        DetailsLink("find details", "Search MusicBrainz for the details of ${track.title}", onFind)
+        onFind?.let { DetailsLink("find details", "Search MusicBrainz for the details of ${track.title}", it) }
         fields.forEach { (field, value) ->
             val number = field == DetailField.TRACK_NUMBER || field == DetailField.DISC_NUMBER
-            MetadataField(if (field == DetailField.COVER) "COVER ADDRESS" else field.label, typed[field] ?: value, { text ->
-                typed = typed + (field to if (number) text.filter(Char::isDigit).take(3) else text)
-            })
+            RelayField(
+                if (field == DetailField.COVER) "COVER ADDRESS" else field.label,
+                typed[field] ?: value,
+                { text -> typed = typed + (field to if (number) text.filter(Char::isDigit).take(3) else text) },
+                hint = if (field == DetailField.COVER) "https://" else "",
+                kind = if (number) FieldKind.NUMBER else if (field == DetailField.COVER) FieldKind.ADDRESS else FieldKind.NAME,
+            )
         }
         Column(Modifier.padding(top = 16.dp)) {
             DetailsLink("use the file's own details", "Take back every change made to ${track.title}", onReset)
-            DetailsLink("don't count it as missing details", "Leave ${track.title} out when missing details are filled", onIgnore)
+            if (onFind != null) DetailsLink("don't count it as missing details", "Leave ${track.title} out when missing details are filled", onIgnore)
         }
     }
 }
@@ -375,8 +380,9 @@ private fun SearchWordsForm(track: Track, onSearch: (String, String) -> Unit) {
     var title by remember(track.id) { mutableStateOf(track.title) }
     var artist by remember(track.id) { mutableStateOf(track.artist.takeIf { it.isMeaningfulMetadata() }.orEmpty()) }
     Column(Modifier.padding(top = 12.dp)) {
-        MetadataField("song title to search", title, { title = it })
-        MetadataField("artist, if you know it", artist, { artist = it })
+        val search = { if (title.isNotBlank()) onSearch(title, artist) }
+        RelayField("song title to search", title, { title = it }, kind = FieldKind.SEARCH, onDone = search)
+        RelayField("artist, if you know it", artist, { artist = it }, kind = FieldKind.SEARCH, onDone = search)
         TransportAction(
             label = "SEARCH",
             description = "Search MusicBrainz with these words",
@@ -389,34 +395,4 @@ private fun SearchWordsForm(track: Track, onSearch: (String, String) -> Unit) {
 
 /** Stays a moment after details were changed, for a change of mind. */
 @Composable
-internal fun UndoBar(text: String, onUndo: () -> Unit, modifier: Modifier = Modifier) = Row(
-    modifier.fillMaxWidth().background(RelayColors.Panel).border(1.dp, RelayColors.Line).padding(start = 16.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    BasicText(text, style = RelayType.Metadata, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-    TransportAction("UNDO", "Take back: $text", true, onUndo, Modifier.width(96.dp))
-}
-
-@Composable
-internal fun MetadataField(label: String, value: String, onValueChange: (String) -> Unit) {
-    Column(modifier = Modifier.padding(top = 12.dp)) {
-        BasicText(label.lowercase(), style = RelayType.Kicker)
-        RelayTextField(
-            value = value,
-            onValueChange = onValueChange,
-            textStyle = RelayType.Track,
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    drawLine(
-                        color = RelayColors.Line,
-                        start = Offset(0f, size.height),
-                        end = Offset(size.width, size.height),
-                        strokeWidth = 1.dp.toPx(),
-                    )
-                }
-                .padding(vertical = 10.dp)
-                .semantics { contentDescription = label.lowercase() },
-        )
-    }
-}
+internal fun UndoBar(text: String, onUndo: () -> Unit, modifier: Modifier = Modifier) = MessageBar(text, "UNDO", onUndo, modifier)

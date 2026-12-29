@@ -4,7 +4,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -12,6 +11,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -22,6 +23,8 @@ import dev.relay.music.haptics.HapticAction
 import dev.relay.music.haptics.LocalRelayHaptics
 import dev.relay.music.player.HoldPoint
 import dev.relay.music.player.PressPoint
+import dev.relay.music.ui.RelayReaction
+import dev.relay.music.ui.rememberRelayReduceMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -52,11 +55,12 @@ internal fun Modifier.tapAndHold(
     onHold: (() -> Unit)? = null,
     haptic: HapticAction? = HapticAction.TRANSPORT_PRESS,
     interactions: MutableInteractionSource? = null,
+    reaction: RelayReaction = RelayReaction(),
 ): Modifier {
     val haptics = LocalRelayHaptics.current
-    return semantics { contentDescription = label }.combinedClickable(
+    return semantics { contentDescription = label }.rightPress(onHold).combinedClickable(
         interactionSource = interactions,
-        indication = LocalIndication.current,
+        indication = reaction.copy(still = rememberRelayReduceMotion()),
         role = Role.Button,
         onLongClickLabel = holdLabel,
         onLongClick = onHold?.let { hold ->
@@ -72,6 +76,24 @@ internal fun Modifier.tapAndHold(
     }
 }
 
+/** On a computer the other mouse button does what holding does. */
+@Composable
+private fun Modifier.rightPress(onPress: (() -> Unit)?): Modifier {
+    if (onPress == null) return this
+    val press by rememberUpdatedState(onPress)
+    return pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed && event.changes.none { it.isConsumed }) {
+                    event.changes.forEach { it.consume() }
+                    press()
+                }
+            }
+        }
+    }
+}
+
 /**
  * Connects a control to one of the player's functions: a tap presses it, a hold opens the function's
  * own options, and the arrows wind for as long as they are held.
@@ -83,6 +105,7 @@ internal fun Modifier.pressPoint(
     hold: HoldPoint? = point.winds,
     haptic: HapticAction? = point.haptic,
     interactions: MutableInteractionSource? = null,
+    reaction: RelayReaction = RelayReaction(),
     onWinding: (Boolean) -> Unit = {},
 ): Modifier {
     val sheet = point.takeIf { hold == null }?.let(player::heldSheet)
@@ -93,6 +116,7 @@ internal fun Modifier.pressPoint(
         onHold = sheet?.let { { player.showSheet(it) } },
         haptic = haptic,
         interactions = interactions,
+        reaction = reaction,
     )
 }
 

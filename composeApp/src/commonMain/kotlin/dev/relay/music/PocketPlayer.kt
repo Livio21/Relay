@@ -68,11 +68,13 @@ import androidx.compose.ui.unit.dp
 import dev.relay.music.haptics.HapticAction
 import dev.relay.music.player.PressPoint
 import dev.relay.music.player.TurnPoint
+import dev.relay.music.ui.ReactionShape
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIcon
 import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayPresentation
+import dev.relay.music.ui.RelayReaction
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.rememberRelayReduceMotion
 import kotlin.math.abs
@@ -385,7 +387,7 @@ private fun PocketWheel(player: PlayerFunctions, menu: PocketMenu, shown: Int, t
             turning == TurnPoint.VOLUME -> "The wheel changes the volume. Switch to seek"
             else -> "The wheel seeks. Switch to volume"
         }
-        Box(Modifier.align(Alignment.Center).size(whole * CENTRE).clip(CircleShape).tapAndHold(label, onSelect)) {
+        Box(Modifier.align(Alignment.Center).size(whole * CENTRE).clip(CircleShape).tapAndHold(label, onSelect, reaction = RelayReaction(shape = ReactionShape.ROUND, sinks = true))) {
             Canvas(Modifier.fillMaxSize()) {
                 drawCircle(Brush.linearGradient(listOf(Color(0xFFBFC2C6), Color(0xFFF1F2F3), Color(0xFFABAFB4))))
                 drawCircle(Color.Black.copy(alpha = 0.45f), size.width / 2 - 1.dp.toPx(), style = Stroke(2.dp.toPx()))

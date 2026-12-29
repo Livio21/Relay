@@ -2,6 +2,21 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Buttons and touch reaction (2026-12-28, branch `design/controls`)
+
+The owner chose this as the first of six steps to bring the older controls into the design.
+
+- **One reaction:** `RelayReaction` in `ui/RelayControls.kt` draws pressed, pointer over and keyboard focus. `RelayTheme` hands it to
+  every `clickable`. Don't pass `indication = null` to a control; only areas that close something by a tap beside it have none.
+- **One button:** `TransportAction` takes a `kind`: main, delete, quiet or normal. Labels are still written in capitals in the code,
+  because theme packs with symbols look them up; `buttonText` turns them into ordinary text.
+- **Tests:** `ControlsScreensTest` presses, points at and tabs to every kind. The small cover on the cassette doesn't tilt under the
+  mouse; its test had passed only because the old reaction darkened it.
+
+**Not checked:** a phone or a Mac. Run on Linux only.
+
+**Next steps, not started:** rows, switches and sliders; one sheet for all menus; queue and playlists; messages and empty pages; sources.
+
 ## Relay for Mac (2026-12-28)
 
 The owner asked for a macOS build. It is on branch `macos-app`, from 1.5.0; `docs/MACOS.md` says how it is made and what it lacks.

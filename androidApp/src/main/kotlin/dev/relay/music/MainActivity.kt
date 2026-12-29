@@ -6,12 +6,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.BroadcastReceiver
 import android.content.Context
-import android.app.PendingIntent
-import android.app.AlertDialog
 import android.app.WallpaperManager
 import android.net.Uri
 import android.content.ComponentName
-import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -106,8 +103,6 @@ import dev.relay.music.wallpaper.WallpaperAudio
 import dev.relay.music.wallpaper.withSoundReactive
 import dev.relay.music.lastfm.LastFmApi
 import dev.relay.music.lastfm.LastFmConnectionState
-import dev.relay.music.lastfm.LastFmResult
-import dev.relay.music.lastfm.LastFmHistoryTrack
 import dev.relay.music.lastfm.LastFmAccountController
 import dev.relay.music.lastfm.SessionKeyStore
 import dev.relay.music.lastfm.asListeningEvent
@@ -119,15 +114,15 @@ import dev.relay.music.metadata.MetadataRepairCoordinator
 import dev.relay.music.platform.AndroidHaptics
 import dev.relay.music.platform.DiagnosticsLog
 import dev.relay.music.platform.UserMessenger
+import androidx.lifecycle.Lifecycle
+import dev.relay.music.playback.insertInQueue
 import dev.relay.music.metadata.MusicBrainzApi
 import dev.relay.music.model.ArtistPicture
 import dev.relay.music.metadata.AppleSearchApi
 import dev.relay.music.lyrics.LyricsApi
 import dev.relay.music.lyrics.LyricsController
-import dev.relay.music.library.TrackLyricsEntity
 import dev.relay.music.library.MetadataOverrideEntity
 import dev.relay.music.library.TrackFlagsEntity
-import dev.relay.music.model.OfflineDownloadEvictionEntry
 import dev.relay.music.model.Track
 import dev.relay.music.model.TrackFlags
 import dev.relay.music.model.DetailChoice
@@ -137,7 +132,6 @@ import dev.relay.music.model.editedFields
 import dev.relay.music.model.withEdits
 import dev.relay.music.model.withMatch
 import dev.relay.music.model.withMetadataOverride
-import dev.relay.music.model.offlineDownloadsToEvict
 import dev.relay.music.extension.RepositoryDescriptor
 import dev.relay.music.extension.ExtensionCatalogEntry
 import dev.relay.music.extension.ThemeAssetStore
@@ -153,8 +147,6 @@ import dev.relay.music.extension.repositoryDescriptorUrl
 import dev.relay.music.extension.AndroidExtensionInstaller
 import dev.relay.music.extension.AndroidExtensionLoader
 import dev.relay.music.extension.ExtensionArtifactClient
-import dev.relay.music.extension.ArtifactDownloadResult
-import dev.relay.music.extension.ExtensionInstallRequest
 import dev.relay.music.extension.asInstalled
 import dev.relay.music.extension.disabled
 import dev.relay.music.extension.isCompatible
@@ -170,7 +162,6 @@ import dev.relay.music.source.api.RelaySourceAccountSpec
 import dev.relay.music.extension.ExtensionSourceResults
 import dev.relay.music.extension.SourceQueryFailure
 import dev.relay.music.extension.sourceSearchMessage
-import dev.relay.music.extension.ExtensionDownloadProgress
 import dev.relay.music.extension.RemoteTrackDownloadProgress
 import dev.relay.music.extension.InstalledExtension
 import dev.relay.music.extension.ExtensionSourceCoordinator
@@ -187,11 +178,8 @@ import dev.relay.music.model.LocalProfile
 import dev.relay.music.model.AlbumChartSpec
 import dev.relay.music.model.InsightsRange
 import dev.relay.music.model.albumChartEntries
-import dev.relay.music.model.effectiveFingerprint
-import dev.relay.music.model.newListeningEventsForImport
 import dev.relay.music.model.OfflineDownload
 import dev.relay.music.model.Playlist
-import dev.relay.music.model.SleepTimer
 import dev.relay.music.model.MetadataHealth
 import dev.relay.music.model.metadataHealth
 import dev.relay.music.model.resolveEffectiveMetadata
@@ -420,9 +408,12 @@ class MainActivity : ComponentActivity() {
 
     // Feature controllers: behavior moved out of the activity body, wired below and in onCreate.
     private val diagnosticsLog by lazy { DiagnosticsLog() }
+    private val relayMessages = RelayMessages()
     private val messenger by lazy {
         UserMessenger(diagnosticsLog) { message, longLength ->
-            Toast.makeText(this, message, if (longLength) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+            // While another app is in front, Android's own message is the only one that is seen.
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) relayMessages.say(message, longLength)
+            else Toast.makeText(this, message, if (longLength) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
         }
     }
     // Theme packs remap patterns per action in a later schema; the override hook is ready now.
@@ -753,12 +744,14 @@ class MainActivity : ComponentActivity() {
         val day = android.text.format.DateUtils.formatDateTime(
             this, found.savedAtEpochMs, android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_MONTH,
         )
-        AlertDialog.Builder(this)
-            .setTitle("Found a backup from $day")
-            .setMessage("This folder has a Relay backup. Do you want to restore it? You can choose what to bring back.")
-            .setNegativeButton("Not now", null)
-            .setPositiveButton("Restore") { _, _ -> chooseRestoreSections(found.contents) }
-            .show()
+        relayMessages.ask(
+            RelayQuestion(
+                "Found a backup from $day",
+                "This folder has a Relay backup. Do you want to restore it? You can choose what to bring back.",
+                yes = "RESTORE",
+                no = "NOT NOW",
+            ) { chooseRestoreSections(found.contents) },
+        )
     }
 
     private val backupImportLauncher = registerForActivityResult(
@@ -889,6 +882,7 @@ class MainActivity : ComponentActivity() {
                     playlistTracks = playlistTracks,
                     metadataFinds = metadataFinds,
                     detailsUndo = detailsUndo?.text,
+                    messages = relayMessages,
                     metadataIgnoredTrackKeys = metadataIgnoredTrackKeys,
                     lyricsText = lyricsController.text,
                     lyricsTrackKey = lyricsController.trackKey,
@@ -976,6 +970,7 @@ class MainActivity : ComponentActivity() {
                     onPlayPlaylist = ::playPlaylist,
                     onRemovePlaylistEntry = { playlistId, index -> updatePlaylistEntries(playlistId) { it.removeAt(index) } },
                     onMovePlaylistEntry = ::movePlaylistEntry,
+                    onInsertPlaylistEntry = { id, index, track -> updatePlaylistEntries(id) { it.add(index.coerceAtMost(it.size), track) } },
                     onRenamePlaylist = ::renamePlaylist,
                     onDeletePlaylist = ::deletePlaylist,
                     onSaveMetadataOverride = ::saveMetadataOverride,
@@ -1023,6 +1018,7 @@ class MainActivity : ComponentActivity() {
                     onSourceAccountCancel = ::handleSourceAccountCancel,
                     onRefreshExtensions = { refreshAllRepositories(announceUpdates = false) },
                     onDownloadRemoteTrack = ::downloadRemoteTrack,
+                    onCancelRemoteDownload = ::cancelRemoteDownload,
                     onFillMetadata = ::fillMetadata,
                     onFindSongFixes = ::findSongFixes,
                     onFixSongs = ::fixSongs,
@@ -1038,6 +1034,8 @@ class MainActivity : ComponentActivity() {
                     onPlayQueueIndex = playerEngine::seekToIndex,
                     onRemoveQueueIndex = ::removeQueueIndex,
                     onMoveQueueIndex = ::moveQueueIndex,
+                    onInsertInQueue = ::insertInQueue,
+                    onRestoreQueue = ::restoreQueue,
                     onClearQueue = { playerEngine.setQueue(emptyList(), 0) },
                     onPlayNext = ::playNext,
                     onEnqueue = ::enqueue,
@@ -1114,11 +1112,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun confirmExit() {
-        AlertDialog.Builder(this)
-            .setMessage("Exit Relay?")
-            .setNegativeButton("CANCEL", null)
-            .setPositiveButton("EXIT") { _, _ -> finishAndRemoveTask() }
-            .show()
+        relayMessages.ask(RelayQuestion("Exit Relay?", "The music stops.", yes = "EXIT") { finishAndRemoveTask() })
     }
 
     private fun saveAudioSettings(settings: RelaySettings) {
@@ -1603,16 +1597,17 @@ class MainActivity : ComponentActivity() {
                 return
             }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
-            AlertDialog.Builder(this)
-                .setTitle("Allow extension installs")
-                .setMessage("Relay installs only APKs verified against a trusted repository, but Android still requires your approval before it can request an installation.")
-                .setNegativeButton("CANCEL", null)
-                .setPositiveButton("OPEN SETTINGS") { _, _ ->
+            relayMessages.ask(
+                RelayQuestion(
+                    "Allow extension installs",
+                    "Relay installs only APKs verified against a trusted repository, but Android still requires your approval before it can request an installation.",
+                    yes = "OPEN SETTINGS",
+                ) {
                     extensionInstallLauncher.launch(
                         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()),
                     )
-                }
-                .show()
+                },
+            )
             return
         }
         val installed = relaySettings.installedExtensions.firstOrNull {
@@ -1630,23 +1625,22 @@ class MainActivity : ComponentActivity() {
             if (entry.kind == ExtensionKind.THEME_PACK) add("Relay will parse only bounded host-rendered theme options; code, assets, CSS, and shaders are not accepted.")
             if (signerChanged) add("APK signer changed. Android may require replacement instead of an update.")
         }.joinToString("\n")
-        AlertDialog.Builder(this)
-            .setTitle(
+        relayMessages.ask(
+            RelayQuestion(
                 when {
                     entry.kind == ExtensionKind.THEME_PACK && installed == null -> "Install theme pack?"
                     entry.kind == ExtensionKind.THEME_PACK -> "Update theme pack?"
                     installed == null -> "Install extension?"
                     else -> "Update extension?"
                 },
-            )
-            .setMessage(summary)
-            .setNegativeButton("CANCEL", null)
-            .setPositiveButton(if (installed == null) "INSTALL" else "UPDATE") { _, _ ->
+                summary,
+                yes = if (installed == null) "INSTALL" else "UPDATE",
+            ) {
                 extensionInstallCoordinator.downloadAndStage(repository, entry) { file ->
                     activityScope.launch { installThemePack(repository, entry, file) }
                 }
-            }
-            .show()
+            },
+        )
     }
 
     private fun setExtensionEnabled(installed: InstalledExtension, enabled: Boolean) {
@@ -1666,12 +1660,14 @@ class MainActivity : ComponentActivity() {
 
     private fun uninstallExtension(installed: InstalledExtension) {
         if (installed.kind == ExtensionKind.THEME_PACK) {
-            AlertDialog.Builder(this)
-                .setTitle("Remove theme pack?")
-                .setMessage("${installed.catalogSnapshot?.name ?: installed.extensionId} will be removed from Relay.")
-                .setNegativeButton("CANCEL", null)
-                .setPositiveButton("REMOVE") { _, _ -> removeThemePack(installed.extensionId) }
-                .show()
+            relayMessages.ask(
+                RelayQuestion(
+                    "Remove theme pack?",
+                    "${installed.catalogSnapshot?.name ?: installed.extensionId} will be removed from Relay.",
+                    yes = "REMOVE",
+                    danger = true,
+                ) { removeThemePack(installed.extensionId) },
+            )
             return
         }
         val packageName = installed.androidPackageName ?: return
@@ -1779,6 +1775,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var remoteDownloadJob: Job? = null
+
+    /** The client throws the unfinished file away when it is stopped. */
+    private fun cancelRemoteDownload() {
+        val job = remoteDownloadJob ?: return
+        remoteDownloadJob = null
+        remoteTrackDownload = null
+        job.cancel()
+        messenger.info("Download cancelled.")
+    }
+
     private fun downloadRemoteTrack(track: Track) {
         if (remoteTrackDownload != null) return
         val rootUri = relaySettings.storageRootUri?.toUri()
@@ -1786,7 +1793,7 @@ class MainActivity : ComponentActivity() {
             messenger.info("Choose a Relay storage folder before downloading music.", longLength = true)
             return
         }
-        activityScope.launch {
+        remoteDownloadJob = activityScope.launch {
             remoteTrackDownload = RemoteTrackDownloadProgress(track.sourceId, track.id, track.title, 0, 0)
             val download = extensionSources.prepareDownload(track, enabledSourceEntries()).getOrElse { error ->
                 remoteTrackDownload = null
@@ -1795,10 +1802,15 @@ class MainActivity : ComponentActivity() {
             }
             when (val result = remoteTrackDownloadClient.download(track, download.url, rootUri, download.headers) { downloaded, total ->
                 runOnUiThread {
-                    remoteTrackDownload = RemoteTrackDownloadProgress(track.sourceId, track.id, track.title, downloaded, total)
+                    // A cancelled download may still report once.
+                    if (remoteTrackDownload?.trackId == track.id) {
+                        remoteTrackDownload = RemoteTrackDownloadProgress(track.sourceId, track.id, track.title, downloaded, total)
+                    }
                 }
             }) {
                 is RemoteTrackDownloadResult.Success -> {
+                    // The file is complete; from here on it is kept.
+                    remoteDownloadJob = null
                     downloadsController.save(track, result)
                      refreshLibrary()
                      val limitGb = relaySettings.downloadStorageLimitGb
@@ -2119,24 +2131,11 @@ class MainActivity : ComponentActivity() {
         onSelected: (Set<RelayBackupSection>) -> Unit,
     ) {
         val ordered = RelayBackupSection.entries.filter(available::contains)
-        val selected = available.toMutableSet()
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMultiChoiceItems(
-                ordered.map { it.displayName }.toTypedArray(),
-                BooleanArray(ordered.size) { true },
-            ) { _, index, checked ->
-                if (checked) selected += ordered[index] else selected -= ordered[index]
-            }
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Continue") { _, _ ->
-                if (selected.isEmpty()) {
-                    messenger.info("Select at least one section.", longLength = false)
-                } else {
-                    onSelected(selected.toSet())
-                }
-            }
-            .show()
+        relayMessages.ask(
+            RelayQuestion(title, "Choose what goes in.", yes = "CONTINUE", choices = ordered.map { it.displayName }) { ticked ->
+                onSelected(ticked.mapTo(mutableSetOf(), ordered::get))
+            },
+        )
     }
 
     private fun chooseRestoreSections(contents: RelayBackupContents) {
@@ -2165,12 +2164,7 @@ class MainActivity : ComponentActivity() {
             addAll(plan.warnings)
             add("Existing data in the selected sections will be replaced after a safety backup is created.")
         }.joinToString("\n\n")
-        AlertDialog.Builder(this)
-            .setTitle("Review restore")
-            .setMessage(report)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Restore") { _, _ -> performRestore(plan) }
-            .show()
+        relayMessages.ask(RelayQuestion("Review restore", report, yes = "RESTORE") { performRestore(plan) })
     }
 
     private fun performRestore(plan: RelayRestorePlan) {
@@ -2600,11 +2594,7 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             if (playable.size < entries.size) {
-                Toast.makeText(
-                    this@MainActivity,
-                    "${entries.size - playable.size} tracks are missing from storage and were skipped.",
-                    Toast.LENGTH_LONG,
-                ).show()
+                messenger.info("${entries.size - playable.size} tracks are missing from storage and were skipped.", longLength = true)
             }
             startQueue(playable, startAt)
         }
@@ -2616,11 +2606,20 @@ class MainActivity : ComponentActivity() {
         applyQueueEdit(edit, state.isPlaying, state.positionMs, keepPosition = index != state.currentIndex)
     }
 
-    private fun moveQueueIndex(index: Int, delta: Int) {
+    private fun moveQueueIndex(from: Int, to: Int) {
         val state = playerEngine.state.value
-        val edit = moveInQueue(state.queue, state.currentIndex, index, index + delta) ?: return
+        val edit = moveInQueue(state.queue, state.currentIndex, from, to) ?: return
         applyQueueEdit(edit, state.isPlaying, state.positionMs, keepPosition = true)
     }
+
+    private fun insertInQueue(songs: List<Track>, at: Int) {
+        val state = playerEngine.state.value
+        applyQueueEdit(insertInQueue(state.queue, state.currentIndex, at, songs), state.isPlaying, state.positionMs, keepPosition = true)
+    }
+
+    /** Puts back a queue that was cleared. Songs added since then come after it. */
+    private fun restoreQueue(songs: List<Track>, index: Int, positionMs: Long, playing: Boolean) =
+        playerEngine.setQueue(songs + playerEngine.state.value.queue, index.coerceAtLeast(0), playWhenReady = playing, startPositionMs = positionMs)
 
     private fun playNext(songs: List<Track>) {
         val queueable = queueableTracks(songs) ?: return
@@ -2753,11 +2752,10 @@ class MainActivity : ComponentActivity() {
         activityScope.launch(Dispatchers.IO) { userLibraryDao.replacePlaylistEntries(playlistId, current) }
     }
 
-    private fun movePlaylistEntry(playlistId: Long, index: Int, delta: Int) {
+    private fun movePlaylistEntry(playlistId: Long, from: Int, to: Int) {
         updatePlaylistEntries(playlistId) { entries ->
-            val target = index + delta
-            require(index in entries.indices && target in entries.indices)
-            entries.add(target, entries.removeAt(index))
+            require(from in entries.indices && to in entries.indices)
+            entries.add(to, entries.removeAt(from))
         }
     }
 

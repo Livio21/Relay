@@ -1,6 +1,9 @@
 package dev.relay.music.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,6 +32,9 @@ fun RelayTextField(
     textStyle: TextStyle = RelayType.Track,
     singleLine: Boolean = true,
     cursorBrush: Brush = SolidColor(RelayColors.Signal),
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    interactionSource: MutableInteractionSource? = null,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value, selection = TextRange(value.length))) }
 
@@ -49,6 +55,9 @@ fun RelayTextField(
         textStyle = textStyle,
         singleLine = singleLine,
         cursorBrush = cursorBrush,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        interactionSource = interactionSource,
         modifier = modifier,
     )
 }

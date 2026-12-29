@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -50,12 +49,12 @@ import dev.relay.music.model.Track
 import dev.relay.music.model.resolveEffectiveMetadata
 import dev.relay.music.playback.PlaybackState
 import dev.relay.music.settings.LibraryDensity
+import dev.relay.music.ui.ActionKind
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIconButton
 import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayPresentation
-import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.asThemedTitle
 
@@ -186,7 +185,7 @@ private fun TrackButtons(title: String, row: TrackRowState) {
 
 /** A song's cover, or a plain square of the same size, so rows without a cover still line up. */
 @Composable
-private fun TrackCover(track: Track, modifier: Modifier) {
+internal fun TrackCover(track: Track, modifier: Modifier) {
     Box(modifier.background(RelayColors.Panel), contentAlignment = Alignment.Center) {
         if (track.artworkUri == null) {
             BasicText("NO ART", style = RelayType.Kicker.copy(fontSize = 8.sp))
@@ -303,22 +302,6 @@ internal fun TrackRow(
 fun trackKey(track: Track): String = "${track.sourceId}\u0000${track.id}"
 
 @Composable
-internal fun EmptyLibrary() {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        BasicText(
-            text = "No music found in the Relay music folder.",
-            style = RelayType.Metadata,
-            modifier = Modifier.semantics { contentDescription = "No music found in the Relay music folder" },
-        )
-    }
-}
-
-@Composable
 internal fun LibraryMessage(
     message: String,
     actionLabel: String,
@@ -342,6 +325,7 @@ internal fun LibraryMessage(
             enabled = true,
             onClick = onAction,
             modifier = Modifier.padding(top = 16.dp),
+            kind = ActionKind.MAIN,
         )
     }
 }
@@ -359,54 +343,34 @@ internal fun LibraryToolbar(
     showDensity: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    var sorting by remember { mutableStateOf(false) }
+    var arranging by remember { mutableStateOf(false) }
+    if (sorting) PickerSheet("sort by", LibrarySort.entries, sort, { it.name.replace('_', ' ') }, { sorting = false }, onSortChange)
+    if (arranging) PickerSheet("album layout", LibraryDensity.entries, density, { it.choiceLabel }, { arranging = false }, onDensityChange)
     Row(
         modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) {
-                BasicText(
-                    text = "search library",
-                    style = RelayType.Track.copy(color = RelayColors.Muted),
-                )
-            }
-            RelayTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                textStyle = RelayType.Track.copy(color = RelayColors.Paper),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .drawBehind {
-                        drawLine(
-                            color = RelayColors.Line,
-                            start = Offset(0f, size.height - 1f),
-                            end = Offset(size.width, size.height - 1f),
-                            strokeWidth = 1.dp.toPx(),
-                        )
-                    }
-                    .padding(bottom = 7.dp)
-                    .semantics { contentDescription = "Search library" },
-            )
-        }
-        if (query.isNotEmpty()) {
-            RelayIconButton(
-                icon = RelayIcons.Close,
-                description = "Clear the library search",
-                onClick = { onQueryChange("") },
-                tint = RelayColors.Muted,
-            )
-        }
+        RelayField(
+            "SEARCH LIBRARY",
+            query,
+            onQueryChange,
+            Modifier.weight(1f),
+            hint = "search library",
+            kind = FieldKind.SEARCH,
+            named = false,
+            description = "Search library",
+        )
         if (showSort) {
             RelayIconButton(
                 icon = RelayIcons.Sort,
                 description = "Sort by ${sort.name.lowercase()}; change library sort order",
-                onClick = { onSortChange(LibrarySort.entries[(sort.ordinal + 1) % LibrarySort.entries.size]) },
+                onClick = { sorting = true },
                 tint = RelayColors.Muted,
                 hapticAction = HapticAction.TAB_CHANGE,
             )
         }
         if (showDensity) {
-            val next = LibraryDensity.entries[(density.ordinal + 1) % LibraryDensity.entries.size]
             RelayIconButton(
                 icon = when (density) {
                     LibraryDensity.THREE -> RelayIcons.Grid
@@ -414,7 +378,7 @@ internal fun LibraryToolbar(
                     LibraryDensity.LIST -> RelayIcons.List
                 },
                 description = "Album layout: ${density.label.lowercase()}. Change layout",
-                onClick = { onDensityChange(next) },
+                onClick = { arranging = true },
                 tint = RelayColors.Signal,
                 hapticAction = HapticAction.TAB_CHANGE,
             )

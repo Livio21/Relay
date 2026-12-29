@@ -6,13 +6,17 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.relay.music.LibraryUiState
+import dev.relay.music.RelayMessages
 import dev.relay.music.lastfm.ScrobbleListenTimer
 import dev.relay.music.lastfm.ScrobbleRule
+import dev.relay.music.model.MetadataOverride
 import dev.relay.music.model.Playlist
 import dev.relay.music.model.SleepTimer
 import dev.relay.music.model.Track
+import dev.relay.music.model.withMetadataOverride
 import dev.relay.music.playback.QueueEdit
 import dev.relay.music.playback.queueToStart
+import dev.relay.music.playback.removeAllFromQueue
 import dev.relay.music.playback.savedPlace
 import dev.relay.music.playback.shuffledQueue
 import dev.relay.music.playback.unshuffledQueue
@@ -40,8 +44,12 @@ internal class DesktopRelay(
 
     var settings by mutableStateOf(data.relaySettings())
         private set
-    var tracks by mutableStateOf(emptyList<Track>())
-        private set
+    private var found by mutableStateOf(emptyList<Track>())
+    private val details by derivedStateOf { data.details }
+
+    /** The songs in the folder, with what was typed over their details. */
+    val tracks by derivedStateOf { found.map { track -> details[trackKey(track)]?.let { track.withMetadataOverride(it.asOverride()) } ?: track } }
+    val messages = RelayMessages()
     var library by mutableStateOf<LibraryUiState>(LibraryUiState.Ready)
         private set
     var positionMs by mutableLongStateOf(0L)
@@ -82,8 +90,8 @@ internal class DesktopRelay(
         }
         reading = scope.launch {
             runCatching { reader.tracks(root) }.fold(
-                onSuccess = { found ->
-                    tracks = found
+                onSuccess = { songs ->
+                    found = songs
                     library = LibraryUiState.Ready
                     if (restoreQueue) restoreQueue()
                 },
@@ -99,7 +107,7 @@ internal class DesktopRelay(
         store.update { copy(musicRoot = root.absolutePath) }
         settings = settings.copy(storageRootUri = root.toURI().toString())
         clearQueue()
-        tracks = emptyList()
+        found = emptyList()
         readLibrary()
     }
 
@@ -167,6 +175,50 @@ internal class DesktopRelay(
     fun addToPlaylist(id: Long, songs: List<Track>) = store.update { changePlaylist(id) { it.adding(songs.map(::trackKey)) } }
     fun removePlaylistEntry(id: Long, index: Int) = store.update { changePlaylist(id) { it.removingAt(index, ::exists) } }
     fun movePlaylistEntry(id: Long, from: Int, to: Int) = store.update { changePlaylist(id) { it.moving(from, to, ::exists) } }
+
+    fun insertPlaylistEntry(id: Long, index: Int, track: Track) = store.update { changePlaylist(id) { it.inserting(index, trackKey(track), ::exists) } }
+
+    /** Puts back a queue that was cleared. Songs added since then come after it. */
+    fun bringBackQueue(songs: List<Track>, index: Int, positionMs: Long, playing: Boolean) {
+        val since = playback.queue
+        engine.setQueue(songs + since, index.coerceAtLeast(0), playWhenReady = playing, startPositionMs = positionMs)
+    }
+
+    // Details and files
+
+    fun saveDetails(track: Track, edits: MetadataOverride) = changeDetails(track, "Saved the details of") { withDetails(it, edits) }
+    fun resetDetails(track: Track) = changeDetails(track, "Took back the changes to") { copy(details = details - it) }
+
+    private fun changeDetails(track: Track, did: String, change: SavedData.(String) -> SavedData) {
+        val key = trackKey(track)
+        val before = data.details[key]
+        store.update { change(key) }
+        showDetailsInQueue()
+        messages.say("$did ${byKey[key]?.title ?: track.title}.") {
+            store.update { copy(details = if (before == null) details - key else details + (key to before)) }
+            showDetailsInQueue()
+        }
+    }
+
+    private fun showDetailsInQueue() {
+        if (playback.queue.isNotEmpty()) engine.rearrangeQueue(playback.queue.map { byKey[trackKey(it)] ?: it }, playback.currentIndex)
+    }
+
+    /** Moves the files to the Trash, and the songs leave the queue and the playlists. */
+    fun trash(songs: List<Track>, toTrash: (File) -> Boolean) {
+        scope.launch {
+            val gone = withContext(Dispatchers.IO) {
+                songs.filter { track -> runCatching { toTrash(File(URI(track.playbackUri))) }.getOrDefault(false) }.mapTo(hashSetOf(), ::trackKey)
+            }
+            if (gone.isNotEmpty()) {
+                removeAllFromQueue(playback.queue, playback.currentIndex, gone)?.let { if (it.queue.isEmpty()) clearQueue() else applyQueueEdit(it) }
+                startedOrder = startedOrder.filterNot { trackKey(it) in gone }
+                found = found.filterNot { trackKey(it) in gone }
+                store.update { without(gone) }
+            }
+            messages.say(trashMessage(songs.size, gone.size), long = gone.size < songs.size)
+        }
+    }
 
     // Lyrics: what was saved here, otherwise the .lrc file beside the song.
 
@@ -264,6 +316,13 @@ internal class DesktopRelay(
         runCatching { store.write() }
         engine.release()
     }
+}
+
+internal fun trashMessage(asked: Int, moved: Int): String = when {
+    moved == 0 -> "The computer wouldn't let Relay move ${if (asked == 1) "this file" else "these files"} to the Trash."
+    moved < asked -> "Moved $moved of $asked songs to the Trash. The computer wouldn't let Relay move the others."
+    moved == 1 -> "Moved 1 song to the Trash."
+    else -> "Moved $moved songs to the Trash."
 }
 
 private const val FOLLOW_MS = 100L

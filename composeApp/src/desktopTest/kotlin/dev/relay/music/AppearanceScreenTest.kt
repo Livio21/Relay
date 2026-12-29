@@ -68,12 +68,12 @@ class AppearanceScreenTest : AppScreens() {
         press(447f, 2293f) { copy(lyricsSize = LyricsSize.LARGE) }
         press(199f, 2453f) { copy(artistPicture = false) }
         // Without a visualiser there is nothing to place.
-        press(480f, 2933f) { this }
-        press(230f, 2773f) { copy(visualizer = VisualizerChoice.FLOW) }
-        press(480f, 2933f) { copy(visualizerFills = true) }
-        press(62f, 3093f) { copy(titleVisualizer = true) }
-        press(258f, 3253f) { copy(reducedMotion = true) }
-        press(496f, 3413f) { copy(libraryView = LibraryDensity.LIST) }
+        press(480f, 2903f) { this }
+        press(230f, 2742f) { copy(visualizer = VisualizerChoice.FLOW) }
+        press(480f, 2903f) { copy(visualizerFills = true) }
+        press(62f, 3014f) { copy(titleVisualizer = true) }
+        press(258f, 3144f) { copy(reducedMotion = true) }
+        press(496f, 3323f) { copy(libraryView = LibraryDensity.LIST) }
         press(423f, 981f) { copy(background = BackgroundChoice.STILL) }
         // The strength does nothing over a still background, so it can't be pressed.
         press(50f, 1141f) { this }
@@ -136,7 +136,7 @@ class AppearanceScreenTest : AppScreens() {
     fun resetGoesBackToTheThemeAndKeepsThePicture() {
         val name = "0123456789abcdef01234567.jpg"
         val changed = Appearance(BackgroundChoice.STILL, name, TintStrength.LIGHT, AccentChoice.PINK, artistPicture = false, reducedMotion = true, albumMaterials = mapOf("album" to 3))
-        open(changed, "reset", height = TALL) { tap(184f, 3536f) }
+        open(changed, "reset", height = TALL) { tap(184f, 3449f) }
         assertEquals(Appearance(picture = name, albumMaterials = mapOf("album" to 3)), appearance)
     }
 

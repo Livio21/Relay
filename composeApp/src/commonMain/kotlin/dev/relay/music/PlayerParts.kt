@@ -3,14 +3,17 @@ package dev.relay.music
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -57,6 +60,11 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -90,12 +98,15 @@ import dev.relay.music.player.TurnPoint
 import dev.relay.music.player.fit
 import dev.relay.music.settings.VisualizerChoice
 import dev.relay.music.ui.LocalPlayerParallax
+import dev.relay.music.ui.ReactionGround
+import dev.relay.music.ui.ReactionShape
 import dev.relay.music.ui.RelayChrome
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIcon
 import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayParallax
 import dev.relay.music.ui.RelayPresentation
+import dev.relay.music.ui.RelayReaction
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.asThemedTitle
 import dev.relay.music.ui.relayBorder
@@ -250,6 +261,28 @@ internal fun Modifier.turnSemantics(player: PlayerFunctions, point: TurnPoint) =
     }
 }
 
+/** The left and right keys turn [point] while the control has the keyboard: 5 seconds, or 5 percent of the volume. */
+@Composable
+internal fun Modifier.turnsWithKeys(player: PlayerFunctions, point: TurnPoint): Modifier {
+    val newest by rememberUpdatedState(player)
+    val interactions = remember { MutableInteractionSource() }
+    return onKeyEvent { event ->
+        val way = when (event.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
+        if (way == 0) return@onKeyEvent false
+        if (event.type == KeyEventType.KeyDown) {
+            val step = if (point == TurnPoint.VOLUME) 0.05f else 5_000f / newest.playback.durationMs.coerceAtLeast(1)
+            newest.turnTo(point, (newest.fraction(point) + way * step).coerceIn(0f, 1f))
+        }
+        true
+    }.indication(interactions, LocalIndication.current).focusable(interactionSource = interactions)
+}
+
+/** A cover gets a little smaller under the finger. No colour is laid over the picture. */
+internal val COVER_REACTION = RelayReaction(ReactionGround.PICTURE, sinks = true)
+private val ROUND_REACTION = RelayReaction(shape = ReactionShape.ROUND, sinks = true)
+private val PLAY_REACTION = RelayReaction(ReactionGround.ACCENT, ReactionShape.ROUND, sinks = true)
+private val KEY_REACTION = RelayReaction(ReactionGround.PICTURE)
+
 /** The cover: a tap does what the layout says, a hold opens what can be done with the song and its cover. */
 @Composable
 internal fun Modifier.coverPress(player: PlayerFunctions, press: PressPoint?): Modifier = tapAndHold(
@@ -258,12 +291,13 @@ internal fun Modifier.coverPress(player: PlayerFunctions, press: PressPoint?): M
     holdLabel = "Open cover options",
     onHold = { player.showSheet(PlayerSheet.COVER) },
     haptic = null,
+    reaction = COVER_REACTION,
 )
 
 @Composable
 internal fun ButtonPart(player: PlayerFunctions, point: PressPoint, colour: Color? = null, onWinding: (Boolean) -> Unit = {}) {
     BoxWithConstraints(
-        Modifier.fillMaxSize().pressPoint(player, point, onWinding = onWinding),
+        Modifier.fillMaxSize().pressPoint(player, point, reaction = ROUND_REACTION, onWinding = onWinding),
         contentAlignment = Alignment.Center,
     ) {
         val tint = when {
@@ -325,7 +359,7 @@ internal fun TransportControl(player: PlayerFunctions, point: PressPoint, iconSi
             .size(size)
             .clip(CircleShape)
             .then(if (filled) Modifier.background(RelayColors.Signal) else Modifier)
-            .pressPoint(player, point),
+            .pressPoint(player, point, reaction = if (filled) PLAY_REACTION else ROUND_REACTION),
         contentAlignment = Alignment.Center,
     ) {
         RelayIcon(icon = point.icon(player), description = null, tint = tint, size = iconSize)
@@ -373,7 +407,8 @@ internal fun PlayerProgress(player: PlayerFunctions, modifier: Modifier = Modifi
                     newest.turnTo(TurnPoint.POSITION, x / width)
                 }
             }
-            .turnSemantics(player, TurnPoint.POSITION),
+            .turnSemantics(player, TurnPoint.POSITION)
+            .turnsWithKeys(player, TurnPoint.POSITION),
         verticalArrangement = Arrangement.Center,
     ) {
         Bar(3.dp) { player.fraction(TurnPoint.POSITION) }
@@ -460,7 +495,7 @@ private fun KeyPart(player: PlayerFunctions, point: PressPoint, hold: HoldPoint?
             .fillMaxSize()
             .semantics { selected = stays }
             // The key itself shows that it is pressed, and its haptics follow it down and up.
-            .pressPoint(player, point, hold ?: point.winds, haptic = null, interactions = interactions) { winding = it },
+            .pressPoint(player, point, hold ?: point.winds, haptic = null, interactions = interactions, reaction = KEY_REACTION) { winding = it },
         contentAlignment = Alignment.Center,
     ) {
         val depth = minOf(12.dp, maxHeight * 0.1f)

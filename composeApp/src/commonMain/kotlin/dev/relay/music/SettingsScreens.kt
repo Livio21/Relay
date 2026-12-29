@@ -5,20 +5,17 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -30,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +39,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -56,8 +51,6 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 import dev.relay.music.model.OfflineDownload
 import dev.relay.music.model.Track
@@ -71,9 +64,7 @@ import dev.relay.music.playback.ShuffleGrouping
 import dev.relay.music.playback.MissingShuffleValue
 import dev.relay.music.playback.ShuffleProfile
 import dev.relay.music.ui.RelayIcon
-import dev.relay.music.ui.RelayIconButton
 import dev.relay.music.ui.RelayIcons
-import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
 import dev.relay.music.playback.newShuffleProfile
 import dev.relay.music.haptics.HapticIntensity
@@ -82,20 +73,14 @@ import dev.relay.music.sync.DiscoveredLanHost
 import dev.relay.music.sync.LanPairingLink
 import dev.relay.music.wallpaper.WallpaperArtworkFit
 import dev.relay.music.wallpaper.ArtworkFilter
-import dev.relay.music.wallpaper.WallpaperAnchor
 import dev.relay.music.wallpaper.WallpaperCanvasBackground
-import dev.relay.music.wallpaper.WallpaperFont
 import dev.relay.music.wallpaper.WallpaperMoment
 import dev.relay.music.wallpaper.WallpaperPageOffset
 import dev.relay.music.wallpaper.WallpaperPicture
 import dev.relay.music.wallpaper.WallpaperPreset
-import dev.relay.music.wallpaper.WallpaperTextAlignment
-import dev.relay.music.wallpaper.WallpaperVisibility
 import dev.relay.music.wallpaper.WallpaperVisualizer
 import dev.relay.music.wallpaper.activeVisualizer
-import dev.relay.music.wallpaper.defaultWallpaperElement
 import dev.relay.music.wallpaper.label
-import dev.relay.music.wallpaper.withLayout
 import dev.relay.music.wallpaper.withMetadataShown
 import dev.relay.music.wallpaper.withSoundReactive
 import dev.relay.music.wallpaper.withVisualizer
@@ -107,6 +92,7 @@ import dev.relay.music.settings.AudioQuality
 import dev.relay.music.settings.EqualizerPreset
 import dev.relay.music.settings.equalizerPresetLevels
 import dev.relay.music.settings.normalizedEqualizerBands
+import dev.relay.music.ui.ActionKind
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.asThemeColor
 import kotlinx.coroutines.launch
@@ -196,7 +182,7 @@ internal fun SettingsScreen(
                 val offered = when (item) {
                     SettingsSubmenu.AUDIO -> onAudioSettingsChange != null && HostFeature.SOUND_EFFECTS in features
                     SettingsSubmenu.TRACKING -> HostFeature.TRACKING in features
-                    SettingsSubmenu.METADATA -> HostFeature.EDIT_DETAILS in features
+                    SettingsSubmenu.METADATA -> HostFeature.FIND_DETAILS in features
                     SettingsSubmenu.BACKUP -> HostFeature.BACKUP in features
                     SettingsSubmenu.ADVANCED -> onExportDiagnostics != null
                     SettingsSubmenu.SYNC -> onSyncExport != null && onSyncImport != null
@@ -341,6 +327,7 @@ private fun LanDiscoveryControls(
                     enabled = true,
                     onClick = { onJoinDiscovered(host) },
                     modifier = Modifier.width(96.dp),
+                    kind = ActionKind.MAIN,
                 )
             }
         }
@@ -373,127 +360,49 @@ internal fun PlaybackSettings(
     onPickShuffleSeed: ((String) -> Unit)? = null,
     fades: Boolean = true,
 ) {
-    var picker by remember { mutableStateOf<PlaybackPicker?>(null) }
     var editingShuffleProfile by remember { mutableStateOf(false) }
     val profile = settings.activeShuffleProfile()
     Column {
-        SettingsValueRow(
-            label = "restore queue",
-            value = if (settings.resumeQueue) "on" else "off",
-            description = "Restore queue ${if (settings.resumeQueue) "on" else "off"}",
-            onClick = { onResumeQueueChange(!settings.resumeQueue) },
-        )
+        SwitchRow("restore queue", settings.resumeQueue, onChange = onResumeQueueChange)
         onAudioSettingsChange?.let { onChange ->
-            SettingsChoice(
-                "SPEED",
-                "${settings.playbackSpeed}×",
-                "Choose playback speed",
-            ) {
-                picker = PlaybackPicker.SPEED
+            PickerRow("speed", PLAYBACK_SPEEDS, settings.playbackSpeed, "Choose playback speed", "playback speed", name = { "$it×" }) {
+                onChange(settings.copy(playbackSpeed = it))
             }
             if (fades) {
-                SettingsChoice(
-                    "FADE IN",
-                    fadeLabel(settings.fadeInMs),
-                    "Choose track fade in duration",
-                ) {
-                    picker = PlaybackPicker.FADE_IN
+                PickerRow("fade in", FADE_DURATIONS, settings.fadeInMs, "Choose track fade in duration", name = ::fadeLabel) {
+                    onChange(settings.copy(fadeInMs = it))
                 }
-                SettingsChoice(
-                    "FADE OUT",
-                    fadeLabel(settings.fadeOutMs),
-                    "Choose track fade out duration",
-                ) {
-                    picker = PlaybackPicker.FADE_OUT
+                PickerRow("fade out", FADE_DURATIONS, settings.fadeOutMs, "Choose track fade out duration", name = ::fadeLabel) {
+                    onChange(settings.copy(fadeOutMs = it))
                 }
-                SettingsChoice(
-                    "CROSSFADE",
-                    fadeLabel(settings.crossfadeMs),
-                    "Choose overlap duration between compatible tracks",
-                ) {
-                    picker = PlaybackPicker.CROSSFADE
+                PickerRow("crossfade", FADE_DURATIONS, settings.crossfadeMs, "Choose overlap duration between compatible tracks", name = ::fadeLabel) {
+                    onChange(settings.copy(crossfadeMs = it))
                 }
-                if (settings.crossfadeMs > 0) {
-                    BasicText(
-                        "Crossfade replaces fade-out when it can overlap tracks. Effects use sequential fades; a failed preload returns to a normal transition.",
-                        style = RelayType.Metadata,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                } else if (settings.fadeInMs > 0 || settings.fadeOutMs > 0) {
-                    BasicText(
-                        "Fades apply when tracks change. They do not overlap tracks.",
-                        style = RelayType.Metadata,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+                val about = when {
+                    settings.crossfadeMs > 0 -> "Crossfade replaces fade-out when it can overlap tracks. Effects use sequential fades; a failed preload returns to a normal transition."
+                    settings.fadeInMs > 0 || settings.fadeOutMs > 0 -> "Fades apply when tracks change. They do not overlap tracks."
+                    else -> null
                 }
+                about?.let { BasicText(it, style = RelayType.Metadata, modifier = Modifier.padding(top = 8.dp)) }
             }
-            SettingsChoice(
-                "SHUFFLE PROFILE",
-                profile.name,
+            // Null stands for a new profile, which is made and used at once.
+            PickerRow(
+                "shuffle profile",
+                settings.shuffleProfiles.map { it.id } + null,
+                profile.id as String?,
                 "Choose a saved shuffle profile",
-            ) {
-                picker = PlaybackPicker.SHUFFLE_PROFILE
+                name = { id -> settings.shuffleProfiles.firstOrNull { it.id == id }?.name ?: "new profile" },
+            ) { id ->
+                onChange(
+                    if (id == null) settings.withActiveShuffleProfile(newShuffleProfile(settings.shuffleProfiles))
+                    else settings.withActiveShuffleProfileId(id),
+                )
             }
-            SettingsChoice(
-                "EDIT SHUFFLE PROFILE",
-                if (profile.rules.isEmpty()) "NORMAL" else profile.rules.joinToString(" → "),
+            SettingRow(
+                "edit shuffle profile",
+                if (profile.rules.isEmpty()) "normal" else profile.rules.joinToString(" → ") { it.name.lowercase() },
                 "Edit shuffle rules and seed for ${profile.name}",
-            ) {
-                editingShuffleProfile = true
-            }
-        }
-        when (picker) {
-            PlaybackPicker.SPEED -> ValuePickerDialog(
-                title = "PLAYBACK SPEED",
-                choices = PLAYBACK_SPEEDS.map { "${it}×" },
-                selectedIndex = PLAYBACK_SPEEDS.indexOf(settings.playbackSpeed),
-                onSelect = { index -> onAudioSettingsChange?.invoke(settings.copy(playbackSpeed = PLAYBACK_SPEEDS[index])); picker = null },
-                onDismiss = { picker = null },
-            )
-            PlaybackPicker.FADE_IN, PlaybackPicker.FADE_OUT, PlaybackPicker.CROSSFADE -> ValuePickerDialog(
-                title = when (picker) {
-                    PlaybackPicker.FADE_IN -> "FADE IN"
-                    PlaybackPicker.FADE_OUT -> "FADE OUT"
-                    PlaybackPicker.CROSSFADE -> "CROSSFADE"
-                    else -> error("Unexpected playback picker")
-                },
-                choices = FADE_DURATIONS.map(::fadeLabel),
-                selectedIndex = FADE_DURATIONS.indexOf(
-                    when (picker) {
-                        PlaybackPicker.FADE_IN -> settings.fadeInMs
-                        PlaybackPicker.FADE_OUT -> settings.fadeOutMs
-                        PlaybackPicker.CROSSFADE -> settings.crossfadeMs
-                        else -> 0
-                    },
-                ),
-                onSelect = { index ->
-                    onAudioSettingsChange?.invoke(
-                        when (picker) {
-                            PlaybackPicker.FADE_IN -> settings.copy(fadeInMs = FADE_DURATIONS[index])
-                            PlaybackPicker.FADE_OUT -> settings.copy(fadeOutMs = FADE_DURATIONS[index])
-                            PlaybackPicker.CROSSFADE -> settings.copy(crossfadeMs = FADE_DURATIONS[index])
-                            else -> settings
-                        },
-                    )
-                    picker = null
-                },
-                onDismiss = { picker = null },
-            )
-            PlaybackPicker.SHUFFLE_PROFILE -> ValuePickerDialog(
-                title = "SHUFFLE PROFILE",
-                choices = settings.shuffleProfiles.map { it.name } + "NEW PROFILE",
-                selectedIndex = settings.shuffleProfiles.indexOfFirst { it.id == profile.id },
-                onSelect = { index ->
-                    if (index == settings.shuffleProfiles.size) {
-                        onAudioSettingsChange?.invoke(settings.withActiveShuffleProfile(newShuffleProfile(settings.shuffleProfiles)))
-                    } else {
-                        onAudioSettingsChange?.invoke(settings.withActiveShuffleProfileId(settings.shuffleProfiles[index].id))
-                    }
-                    picker = null
-                },
-                onDismiss = { picker = null },
-            )
-            null -> Unit
+            ) { editingShuffleProfile = true }
         }
         if (editingShuffleProfile) {
             ShuffleProfileEditorDialog(
@@ -529,7 +438,6 @@ internal fun AudioSettings(
     onAudioSettingsChange: ((RelaySettings) -> Unit)?,
     supportsAudioQuality: Boolean = false,
 ) {
-    var picker by remember { mutableStateOf<AudioPicker?>(null) }
     var draftBands by remember(settings.equalizerBandLevels) {
         mutableStateOf(normalizedEqualizerBands(settings.equalizerBandLevels))
     }
@@ -537,35 +445,17 @@ internal fun AudioSettings(
         BasicText("Relay applies these effects to its own playback session.", style = RelayType.Metadata)
         onAudioSettingsChange?.let { onChange ->
             if (supportsAudioQuality) {
-                SettingsChoice(
-                    "QUALITY",
-                    settings.audioQuality.name,
-                    "Choose streaming and download quality",
-                ) {
-                    picker = AudioPicker.QUALITY
+                PickerRow("quality", AudioQuality.entries, settings.audioQuality, "Choose streaming and download quality", name = { it.name }) {
+                    onChange(settings.copy(audioQuality = it))
                 }
             }
-            SettingsChoice(
-                "HAPTICS",
-                settings.hapticIntensity.name,
-                "Set the strength of interaction feedback",
-            ) {
-                val values = HapticIntensity.entries
-                val next = values[(values.indexOf(settings.hapticIntensity) + 1) % values.size]
-                onChange(settings.copy(hapticIntensity = next))
+            PickerRow("haptics", HapticIntensity.entries, settings.hapticIntensity, "Set the strength of interaction feedback", name = { it.name }) {
+                onChange(settings.copy(hapticIntensity = it))
             }
-            SettingsChoice(
-                "EQUALIZER",
-                if (settings.equalizerEnabled) "ON" else "OFF",
-                "Toggle equalizer",
-            ) { onChange(settings.copy(equalizerEnabled = !settings.equalizerEnabled)) }
+            SwitchRow("equalizer", settings.equalizerEnabled) { onChange(settings.copy(equalizerEnabled = it)) }
             if (settings.equalizerEnabled) {
-                SettingsChoice(
-                    "PRESET",
-                    settings.equalizerPreset.name,
-                    "Choose equalizer preset",
-                ) {
-                    picker = AudioPicker.PRESET
+                PickerRow("preset", EQUALIZER_PRESETS, settings.equalizerPreset, "Choose equalizer preset", "equalizer preset", name = { it.name }) {
+                    onChange(settings.copy(equalizerPreset = it, equalizerBandLevels = equalizerPresetLevels(it)))
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().height(232.dp).padding(top = 16.dp),
@@ -592,45 +482,8 @@ internal fun AudioSettings(
                     }
                 }
             }
-            SettingsChoice(
-                "BASS BOOST",
-                "${settings.bassBoostStrength / 10}%",
-                "Choose bass boost strength",
-            ) { picker = AudioPicker.BASS_BOOST }
-        }
-        when (picker) {
-            AudioPicker.QUALITY -> ValuePickerDialog(
-                title = "QUALITY",
-                choices = AUDIO_QUALITY_CHOICES,
-                selectedIndex = AUDIO_QUALITY_CHOICES.indexOf(settings.audioQuality.name),
-                onSelect = { index ->
-                    onAudioSettingsChange?.invoke(settings.copy(audioQuality = AudioQuality.entries[index]))
-                    picker = null
-                },
-                onDismiss = { picker = null },
-            )
-            AudioPicker.PRESET -> ValuePickerDialog(
-                title = "EQUALIZER PRESET",
-                choices = EQUALIZER_PRESETS.map { it.name },
-                selectedIndex = EQUALIZER_PRESETS.indexOf(settings.equalizerPreset),
-                onSelect = { index ->
-                    val preset = EQUALIZER_PRESETS[index]
-                    onAudioSettingsChange?.invoke(settings.copy(equalizerPreset = preset, equalizerBandLevels = equalizerPresetLevels(preset)))
-                    picker = null
-                },
-                onDismiss = { picker = null },
-            )
-            AudioPicker.BASS_BOOST -> ValuePickerDialog(
-                title = "BASS BOOST",
-                choices = BASS_BOOST_STRENGTHS.map { "${it / 10}%" },
-                selectedIndex = BASS_BOOST_STRENGTHS.indexOf(settings.bassBoostStrength),
-                onSelect = { index ->
-                    onAudioSettingsChange?.invoke(settings.copy(bassBoostStrength = BASS_BOOST_STRENGTHS[index]))
-                    picker = null
-                },
-                onDismiss = { picker = null },
-            )
-            null -> Unit
+            val bass = settings.bassBoostStrength / 10
+            StepSlider("bass boost", if (bass == 0) "off" else "$bass%", bass, 0..100, 5) { onChange(settings.copy(bassBoostStrength = it * 10)) }
         }
     }
 }
@@ -643,6 +496,8 @@ internal fun EqualizerBandSlider(
     onValueChangeFinished: () -> Unit,
 ) {
     var heightPx by remember { mutableIntStateOf(0) }
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
     val progress = ((levelMb + 1_200).toFloat() / 2_400).coerceIn(0f, 1f)
@@ -664,6 +519,14 @@ internal fun EqualizerBandSlider(
                 .height(160.dp)
                 .onSizeChanged { heightPx = it.height }
                 .pointerInput(heightPx) {
+                    detectTapGestures {
+                        if (heightPx > 0) {
+                            update(it.y)
+                            currentOnValueChangeFinished()
+                        }
+                    }
+                }
+                .pointerInput(heightPx) {
                     detectDragGestures(
                         onDragStart = { offset -> if (heightPx > 0) update(offset.y) },
                         onDrag = { change, _ ->
@@ -673,9 +536,15 @@ internal fun EqualizerBandSlider(
                             }
                         },
                         onDragEnd = { currentOnValueChangeFinished() },
-                        onDragCancel = {},
+                        // What was reached before the page took the finger away still counts.
+                        onDragCancel = { currentOnValueChangeFinished() },
                     )
                 }
+                .stepKeys {
+                    currentOnValueChange((levelMb + it * 100).coerceIn(-1_200, 1_200))
+                    currentOnValueChangeFinished()
+                }
+                .focusable(interactionSource = source)
                 .semantics {
                     contentDescription = "$label equalizer band"
                     progressBarRangeInfo = ProgressBarRangeInfo(levelMb.toFloat(), -1_200f..1_200f, 23)
@@ -696,130 +565,12 @@ internal fun EqualizerBandSlider(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .absoluteOffset { IntOffset(0, -((heightPx - 12) * progress).roundToInt()) }
-                    .size(12.dp)
-                    .background(RelayColors.Paper),
+                    .absoluteOffset { IntOffset(0, -((heightPx - 16.dp.roundToPx()) * progress).roundToInt()) }
+                    .size(16.dp)
+                    .background(if (focused) RelayColors.Signal else RelayColors.Paper),
             )
         }
         BasicText(levelLabel(levelMb), style = RelayType.Utility, modifier = Modifier.padding(top = 8.dp))
-    }
-}
-
-/**
- * The one sheet shell: an ink scrim over the page, then a panel that slides up from the bottom.
- * The title is printed once in the header next to its close control; back and a tap outside both
- * dismiss. Pages own the top of the screen, so the hub stays the hub.
- */
-@Composable
-private fun RelaySheet(
-    title: String,
-    onDismiss: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(RelayColors.Ink.copy(alpha = 0.62f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            AnimatedVisibility(
-                visible = visible,
-                enter = slideInVertically { height -> height } + fadeIn(),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(RelayColors.Panel)
-                        // Swallow taps on the panel: only the scrim outside dismisses.
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        )
-                        .navigationBarsPadding(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .padding(start = 16.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BasicText(title.lowercase(), style = RelayType.Kicker.copy(color = RelayColors.Signal))
-                        Spacer(Modifier.weight(1f))
-                        RelayIconButton(
-                            icon = RelayIcons.Close,
-                            description = "Close ${title.lowercase()} sheet",
-                            onClick = onDismiss,
-                            tint = RelayColors.Paper,
-                            modifier = Modifier.background(
-                                RelayColors.Line.copy(alpha = 0.55f),
-                                androidx.compose.foundation.shape.CircleShape,
-                            ),
-                        )
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(bottom = 16.dp),
-                        content = content,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ValuePickerDialog(
-    title: String,
-    choices: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    RelaySheet(title = title, onDismiss = onDismiss) {
-        choices.forEachIndexed { index, choice ->
-            val selected = index == selectedIndex
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .semantics {
-                        contentDescription = if (selected) "$choice, selected" else "Select $choice"
-                    }
-                    .clickable(role = Role.RadioButton) { onSelect(index) }
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BasicText(
-                    text = choice.lowercase(),
-                    style = RelayType.HeroArtist.copy(
-                        fontSize = 20.sp,
-                        lineHeight = 24.sp,
-                        color = if (selected) RelayColors.Signal else RelayColors.Paper,
-                    ),
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-                if (selected) {
-                    RelayIcon(RelayIcons.Check, description = null, tint = RelayColors.Signal, size = 20.dp)
-                }
-            }
-        }
     }
 }
 
@@ -833,28 +584,21 @@ private fun ShuffleProfileEditorDialog(
     onDismiss: () -> Unit,
 ) {
     var draft by remember(profile) { mutableStateOf(profile) }
-    var confirmDelete by remember(profile) { mutableStateOf(false) }
-    RelaySheet(title = "SHUFFLE PROFILE", onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .heightIn(max = 560.dp)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            MetadataField("PROFILE NAME", draft.name) { draft = draft.copy(name = it.take(32)) }
+    RelaySheet("shuffle profile", onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            RelayField("PROFILE NAME", draft.name, { draft = draft.copy(name = it.take(32)) })
             SettingsHeading("ORDERED RULES", top = 16.dp)
             if (draft.rules.isEmpty()) {
                 BasicText("No rules: unbiased normal shuffle.", style = RelayType.Metadata)
             }
             draft.rules.forEachIndexed { index, rule ->
-                SettingsChoice(
-                "RULE ${index + 1}",
-                rule.name,
-                "Change shuffle rule ${index + 1}",
-            ) {
-                    val choices = ShuffleGrouping.entries.filter { it == rule || it !in draft.rules }
-                    val next = choices[(choices.indexOf(rule) + 1) % choices.size]
-                    draft = draft.copy(rules = draft.rules.toMutableList().apply { this[index] = next })
-                }
+                PickerRow(
+                    "rule ${index + 1}",
+                    ShuffleGrouping.entries.filter { it == rule || it !in draft.rules },
+                    rule,
+                    "Change shuffle rule ${index + 1}",
+                    name = { it.name.replace('_', ' ') },
+                ) { next -> draft = draft.copy(rules = draft.rules.toMutableList().apply { this[index] = next }) }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -885,17 +629,15 @@ private fun ShuffleProfileEditorDialog(
                 },
                 Modifier.fillMaxWidth().padding(top = 8.dp),
             )
-            SettingsChoice(
-                "MISSING METADATA",
-                draft.missingValue.name,
+            PickerRow(
+                "songs without details",
+                MissingShuffleValue.entries,
+                draft.missingValue,
                 "Choose where tracks with missing metadata appear",
-            ) {
-                draft = draft.copy(
-                    missingValue = if (draft.missingValue == MissingShuffleValue.LAST) MissingShuffleValue.FIRST else MissingShuffleValue.LAST,
-                )
-            }
+                name = { it.name },
+            ) { draft = draft.copy(missingValue = it) }
             SettingsHeading("IMAGE SEED", top = 16.dp)
-            MetadataField("OPTIONAL SALT", draft.seedSalt) { draft = draft.copy(seedSalt = it.take(64)) }
+            RelayField("EXTRA WORD, IF YOU WANT ONE", draft.seedSalt, { draft = draft.copy(seedSalt = it.take(64)) })
             BasicText(
                 draft.seedLabel?.let { "SEED $it — image bytes stay on this device." }
                     ?: "No fixed seed — each reshuffle is random.",
@@ -917,41 +659,12 @@ private fun ShuffleProfileEditorDialog(
                     Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             }
-            TransportAction("SAVE", "Save shuffle profile", true, { onSave(draft) }, Modifier.fillMaxWidth().padding(top = 16.dp))
+            TransportAction("SAVE", "Save shuffle profile", true, { onSave(draft) }, Modifier.fillMaxWidth().padding(top = 16.dp), kind = ActionKind.MAIN)
             if (canDelete) {
-                TransportAction(
-                    if (confirmDelete) "CONFIRM DELETE PROFILE" else "DELETE PROFILE",
-                    "Delete ${profile.name}",
-                    true,
-                    { if (confirmDelete) onDelete() else confirmDelete = true },
-                    Modifier.fillMaxWidth().padding(top = 4.dp),
-                )
+                AskButton("DELETE PROFILE", "Delete ${profile.name}", "delete ${profile.name}?", "Its rules and image seed are lost.", "DELETE", Modifier.fillMaxWidth().padding(top = 4.dp), onYes = onDelete)
             }
         }
     }
-}
-
-@Composable
-internal fun SettingsChoice(label: String, value: String, description: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .semantics { contentDescription = description }
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BasicText(
-            text = label.lowercase(),
-            style = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp),
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-        BasicText(value, style = RelayType.Metadata.copy(color = RelayColors.Signal))
-        RelayIcon(RelayIcons.ChevronRight, null, tint = RelayColors.Muted, size = 18.dp)
-    }
-    Rule()
 }
 
 @Composable
@@ -964,13 +677,11 @@ private fun WallpaperSettings(
     onEditComposition: (() -> Unit)? = null,
 ) {
     var selectedFilterLabel by remember { mutableStateOf(settings.wallpaperPreset.filters.firstOrNull()?.label ?: "GRAYSCALE") }
-    var picker by remember { mutableStateOf<WallpaperPickerRequest?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var resetting by remember { mutableStateOf(false) }
     val preset = settings.wallpaperPreset
     val selectedFilter = preset.filters.firstOrNull { it.label == selectedFilterLabel }
     fun save(updated: WallpaperPreset) = onSettingsChange?.invoke(settings.copy(wallpaperPreset = updated))
-    fun choose(title: String, values: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-        picker = WallpaperPickerRequest(title, values, selected) { index -> onSelect(index); picker = null }
-    }
     fun replaceSelectedFilter(filter: ArtworkFilter) = save(preset.copy(filters = preset.filters.map {
         if (it.label == selectedFilterLabel) filter else it
     }))
@@ -993,61 +704,38 @@ private fun WallpaperSettings(
             BasicText(warning, style = RelayType.Metadata.copy(color = RelayColors.Signal), modifier = Modifier.padding(top = 8.dp))
         }
         onSettingsChange?.let { onChange ->
-            SettingsChoice(
-                "CANVAS",
-                preset.canvas.background.name.replace('_', ' '),
+            PickerRow(
+                "canvas",
+                WallpaperCanvasBackground.entries,
+                preset.canvas.background,
                 "Choose a solid or artwork-derived canvas",
-            ) {
-                val values = WallpaperCanvasBackground.entries
-                val next = values[(values.indexOf(preset.canvas.background) + 1) % values.size]
-                save(preset.copy(canvas = preset.canvas.copy(background = next)))
-            }
+                name = { it.name.replace('_', ' ') },
+            ) { save(preset.copy(canvas = preset.canvas.copy(background = it))) }
             if (preset.canvas.background == WallpaperCanvasBackground.SOLID) {
-                SettingsChoice(
-                    "SOLID COLOR",
-                    if (preset.canvas.solidColorArgb == 0xFFF3F0E8L) "PAPER" else "INK",
+                PickerRow(
+                    "solid colour",
+                    listOf(INK_CANVAS, PAPER_CANVAS),
+                    if (preset.canvas.solidColorArgb == PAPER_CANVAS) PAPER_CANVAS else INK_CANVAS,
                     "Choose the solid wallpaper canvas color",
-                ) {
-                    val next = if (preset.canvas.solidColorArgb == 0xFFF3F0E8L) 0xFF101010 else 0xFFF3F0E8
-                    save(preset.copy(canvas = preset.canvas.copy(solidColorArgb = next)))
-                }
+                    name = { if (it == PAPER_CANVAS) "paper" else "ink" },
+                ) { save(preset.copy(canvas = preset.canvas.copy(solidColorArgb = it))) }
             }
-            SettingsChoice(
-                "ARTWORK CROP",
-                preset.canvas.artworkFit.name,
+            PickerRow(
+                "artwork crop",
+                WallpaperArtworkFit.entries,
+                preset.canvas.artworkFit,
                 "Choose whether artwork fills or fits the wallpaper",
-            ) {
-                val next = if (preset.canvas.artworkFit == WallpaperArtworkFit.FILL) WallpaperArtworkFit.FIT else WallpaperArtworkFit.FILL
-                save(preset.copy(canvas = preset.canvas.copy(artworkFit = next)))
+                name = { it.name },
+            ) { save(preset.copy(canvas = preset.canvas.copy(artworkFit = it))) }
+            SwitchRow("move with home screen pages", preset.canvas.pageOffset == WallpaperPageOffset.FOLLOW) {
+                save(preset.copy(canvas = preset.canvas.copy(pageOffset = if (it) WallpaperPageOffset.FOLLOW else WallpaperPageOffset.FIXED)))
             }
-            SettingsChoice(
-                "PAGE OFFSET",
-                preset.canvas.pageOffset.name,
-                "Choose whether home-screen pages shift artwork",
-            ) {
-                val next = if (preset.canvas.pageOffset == WallpaperPageOffset.FIXED) WallpaperPageOffset.FOLLOW else WallpaperPageOffset.FIXED
-                save(preset.copy(canvas = preset.canvas.copy(pageOffset = next)))
+            SwitchRow("title, artist and album", preset.showMetadata, "Show title, artist, and album on the wallpaper") { save(preset.withMetadataShown(it)) }
+            SwitchRow("lock screen info", settings.showLockscreenMetadata, "Show title and artist in lock-screen widgets") {
+                onChange(settings.copy(showLockscreenMetadata = it))
             }
-            SettingsChoice(
-                "WALLPAPER METADATA",
-                if (preset.showMetadata) "SHOW" else "HIDE",
-                "Show or hide title, artist, and album wallpaper elements",
-            ) {
-                save(preset.withMetadataShown(!preset.showMetadata))
-            }
-            SettingsChoice(
-                "LOCK SCREEN INFO",
-                if (settings.showLockscreenMetadata) "SHOW" else "HIDE",
-                "Show or hide title and artist in lock-screen widgets",
-            ) {
-                onChange(settings.copy(showLockscreenMetadata = !settings.showLockscreenMetadata))
-            }
-            SettingsChoice(
-                "BATTERY SAVER",
-                if (preset.batterySaver) "ON" else "OFF",
-                "Disable audio animation and continuous progress redraws",
-            ) {
-                save(preset.copy(batterySaver = !preset.batterySaver))
+            SwitchRow("battery saver", preset.batterySaver, "Battery saver: no audio animation or continuous progress") {
+                save(preset.copy(batterySaver = it))
             }
 
             onEditComposition?.let { edit ->
@@ -1063,42 +751,37 @@ private fun WallpaperSettings(
 
             BasicText("FILTERS", style = RelayType.Track, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
             if (preset.filters.isNotEmpty()) {
-                SettingsChoice("FILTER", selectedFilter?.label ?: preset.filters.first().label, "Choose an artwork filter to edit") {
-                    choose("ARTWORK FILTER", preset.filters.map(ArtworkFilter::label), preset.filters.indexOf(selectedFilter).coerceAtLeast(0)) {
-                        selectedFilterLabel = preset.filters[it].label
-                    }
+                PickerRow("filter", preset.filters.map { it.label }, selectedFilter?.label ?: preset.filters.first().label, "Choose an artwork filter to edit", "artwork filter", name = { it }) {
+                    selectedFilterLabel = it
                 }
             }
             selectedFilter?.let { filter ->
                 when (filter) {
-                    is ArtworkFilter.Grayscale -> FilterAmountChoice(filter.amount) {
-                        choose("FILTER AMOUNT", NORMALIZED_STEPS.map { "$it%" }, NORMALIZED_STEPS.indexOf((filter.amount * 100).roundToInt()).coerceAtLeast(0)) { replaceSelectedFilter(filter.copy(amount = NORMALIZED_STEPS[it] / 100f)) }
-                    }
-                    is ArtworkFilter.Blur -> SettingsChoice("RADIUS", "${filter.radius.roundToInt()}", "Set blur radius") {
-                        choose("BLUR RADIUS", FILTER_STEPS.map(Int::toString), FILTER_STEPS.indexOf(filter.radius.roundToInt()).coerceAtLeast(0)) { replaceSelectedFilter(filter.copy(radius = FILTER_STEPS[it].toFloat())) }
+                    is ArtworkFilter.Grayscale -> PercentSlider("amount", filter.amount) { replaceSelectedFilter(filter.copy(amount = it)) }
+                    is ArtworkFilter.Blur -> StepSlider("radius", "${filter.radius.roundToInt()}", filter.radius.roundToInt(), 0..25, 1) {
+                        replaceSelectedFilter(filter.copy(radius = it.toFloat()))
                     }
                     is ArtworkFilter.Duotone -> {
-                        FilterAmountChoice(filter.amount) {
-                            choose("FILTER AMOUNT", NORMALIZED_STEPS.map { "$it%" }, NORMALIZED_STEPS.indexOf((filter.amount * 100).roundToInt()).coerceAtLeast(0)) { replaceSelectedFilter(filter.copy(amount = NORMALIZED_STEPS[it] / 100f)) }
-                        }
-                        SettingsChoice("COLORS", if (filter.shadowColorArgb == 0xFF112244L) "BLUE / ORANGE" else "INK / PAPER", "Choose duotone colors") {
-                            replaceSelectedFilter(if (filter.shadowColorArgb == 0xFF112244L) filter.copy(shadowColorArgb = 0xFF101010, highlightColorArgb = 0xFFF3F0E8) else filter.copy(shadowColorArgb = 0xFF112244, highlightColorArgb = 0xFFFFAA55))
+                        PercentSlider("amount", filter.amount) { replaceSelectedFilter(filter.copy(amount = it)) }
+                        PickerRow(
+                            "colours",
+                            listOf(true, false),
+                            filter.shadowColorArgb == 0xFF112244L,
+                            "Choose duotone colors",
+                            name = { blue -> if (blue) "blue and orange" else "ink and paper" },
+                        ) { blue ->
+                            replaceSelectedFilter(
+                                if (blue) filter.copy(shadowColorArgb = 0xFF112244, highlightColorArgb = 0xFFFFAA55)
+                                else filter.copy(shadowColorArgb = INK_CANVAS, highlightColorArgb = PAPER_CANVAS),
+                            )
                         }
                     }
                     is ArtworkFilter.BrightnessContrast -> {
-                        SettingsChoice("BRIGHTNESS", "${(filter.brightness * 100).roundToInt()}%", "Set brightness") {
-                            choose("BRIGHTNESS", SIGNED_STEPS.map { "$it%" }, SIGNED_STEPS.indexOf((filter.brightness * 100).roundToInt()).coerceAtLeast(0)) { replaceSelectedFilter(filter.copy(brightness = SIGNED_STEPS[it] / 100f)) }
-                        }
-                        SettingsChoice("CONTRAST", "${(filter.contrast * 100).roundToInt()}%", "Set contrast") {
-                            choose("CONTRAST", CONTRAST_STEPS.map { "$it%" }, CONTRAST_STEPS.indexOf((filter.contrast * 100).roundToInt()).coerceAtLeast(0)) { replaceSelectedFilter(filter.copy(contrast = CONTRAST_STEPS[it] / 100f)) }
-                        }
+                        PercentSlider("brightness", filter.brightness, -100..100) { replaceSelectedFilter(filter.copy(brightness = it)) }
+                        PercentSlider("contrast", filter.contrast, 25..200) { replaceSelectedFilter(filter.copy(contrast = it)) }
                     }
-                    is ArtworkFilter.Vignette -> FilterAmountChoice(filter.strength) {
-                        choose("FILTER AMOUNT", NORMALIZED_STEPS.map { "$it%" }, NORMALIZED_STEPS.indexOf((filter.strength * 100).roundToInt()).coerceAtLeast(0)) { replaceSelectedFilter(filter.copy(strength = NORMALIZED_STEPS[it] / 100f)) }
-                    }
-                    is ArtworkFilter.Grain -> FilterAmountChoice(filter.strength) {
-                        choose("FILTER AMOUNT", NORMALIZED_STEPS.map { "$it%" }, NORMALIZED_STEPS.indexOf((filter.strength * 100).roundToInt()).coerceAtLeast(0)) { replaceSelectedFilter(filter.copy(strength = NORMALIZED_STEPS[it] / 100f)) }
-                    }
+                    is ArtworkFilter.Vignette -> PercentSlider("amount", filter.strength) { replaceSelectedFilter(filter.copy(strength = it)) }
+                    is ArtworkFilter.Grain -> PercentSlider("amount", filter.strength) { replaceSelectedFilter(filter.copy(strength = it)) }
                 }
                 TransportAction("REMOVE FILTER", "Remove ${filter.label}", true, {
                     val remaining = preset.filters.filterNot { it.label == filter.label }
@@ -1107,34 +790,29 @@ private fun WallpaperSettings(
                 }, Modifier.fillMaxWidth().padding(top = 4.dp))
             }
             val missingFilters = WALLPAPER_FILTER_LABELS.filter { label -> preset.filters.none { it.label == label } }
-            TransportAction("ADD FILTER", "Add a cached static artwork filter", missingFilters.isNotEmpty(), {
-                choose("ADD FILTER", missingFilters, -1) { index ->
-                    selectedFilterLabel = missingFilters[index]
-                    save(preset.copy(filters = preset.filters + defaultArtworkFilter(missingFilters[index])))
-                }
-            }, Modifier.fillMaxWidth().padding(top = 8.dp))
+            TransportAction("ADD FILTER", "Add a cached static artwork filter", missingFilters.isNotEmpty(), { adding = true }, Modifier.fillMaxWidth().padding(top = 8.dp))
+            if (adding) PickerSheet("add filter", missingFilters, null, { it }, { adding = false }) {
+                selectedFilterLabel = it
+                save(preset.copy(filters = preset.filters + defaultArtworkFilter(it)))
+            }
 
-            SettingsChoice(
-                "VISUALIZER",
-                preset.visualizer.name,
-                "Choose the wallpaper visualizer",
-            ) {
-                val values = WallpaperVisualizer.entries
-                choose("VISUALIZER", values.map(WallpaperVisualizer::name), values.indexOf(preset.visualizer)) {
-                    save(preset.withVisualizer(values[it]))
-                }
+            PickerRow("visualizer", WallpaperVisualizer.entries, preset.visualizer, "Choose the wallpaper visualizer", name = { it.name }) {
+                save(preset.withVisualizer(it))
             }
-            SettingsChoice(
-                "SOUND REACTIVE",
-                if (preset.soundReactive) "ON" else "OFF",
-                "Allow the wallpaper to react to Relay playback; Android will request microphone permission",
-            ) {
-                save(preset.withSoundReactive(!preset.soundReactive))
+            SwitchRow("sound reactive", preset.soundReactive, "Allow the wallpaper to react to Relay playback; Android will request microphone permission") {
+                save(preset.withSoundReactive(it))
             }
-            TransportAction("RESET PRESET", "Reset wallpaper composition and filters", true, {
-                selectedFilterLabel = "GRAYSCALE"
-                save(WallpaperPreset())
-            }, Modifier.fillMaxWidth().padding(top = 12.dp))
+            TransportAction("RESET WALLPAPER", "Reset wallpaper composition and filters", true, { resetting = true }, Modifier.fillMaxWidth().padding(top = 12.dp), kind = ActionKind.DELETE)
+            if (resetting) AskSheet(
+                "reset the wallpaper?",
+                "The elements you placed and the filters go back to how they were at first.",
+                "RESET",
+                {
+                    selectedFilterLabel = "GRAYSCALE"
+                    save(WallpaperPreset())
+                },
+                { resetting = false },
+            )
         }
         TransportAction(
             "OPEN SYSTEM PICKER",
@@ -1144,24 +822,13 @@ private fun WallpaperSettings(
             Modifier.fillMaxWidth().padding(top = 16.dp),
         )
     }
-    picker?.let { request ->
-        ValuePickerDialog(request.title, request.choices, request.selectedIndex, request.onSelect) { picker = null }
-    }
 }
 
 @Composable
-private fun FilterAmountChoice(value: Float, onClick: () -> Unit) {
-    SettingsChoice("AMOUNT", "${(value * 100).roundToInt()}%", "Set filter amount") {
-        onClick()
-    }
+private fun PercentSlider(name: String, value: Float, range: IntRange = 0..100, onChange: (Float) -> Unit) {
+    val percent = (value * 100).roundToInt()
+    StepSlider(name, "$percent%", percent, range, 5) { onChange(it / 100f) }
 }
-
-private data class WallpaperPickerRequest(
-    val title: String,
-    val choices: List<String>,
-    val selectedIndex: Int,
-    val onSelect: (Int) -> Unit,
-)
 
 private val ArtworkFilter.label: String
     get() = when (this) {
@@ -1182,20 +849,9 @@ private fun defaultArtworkFilter(label: String): ArtworkFilter = when (label) {
     else -> ArtworkFilter.Grayscale()
 }
 
-private fun <T> List<T>.swap(first: Int, second: Int): List<T> = toMutableList().apply {
-    val item = this[first]
-    this[first] = this[second]
-    this[second] = item
-}
-
-private val WALLPAPER_ELEMENT_LABELS = listOf("ARTWORK", "TITLE", "ARTIST", "ALBUM", "CLOCK", "PROGRESS")
 private val WALLPAPER_FILTER_LABELS = listOf("GRAYSCALE", "BLUR", "DUOTONE", "BRIGHTNESS / CONTRAST", "VIGNETTE", "GRAIN")
-private val NORMALIZED_STEPS = (0..100 step 10).toList()
-private val SIZE_STEPS = listOf(1, 10, 25, 50, 75, 100)
-private val HEIGHT_STEPS = listOf(1, 5, 10, 25, 50, 75, 100)
-private val FILTER_STEPS = listOf(0, 5, 10, 15, 20, 25)
-private val SIGNED_STEPS = listOf(-100, -50, -25, 0, 25, 50, 100)
-private val CONTRAST_STEPS = listOf(25, 50, 75, 100, 125, 150, 200)
+private const val INK_CANVAS = 0xFF101010L
+private const val PAPER_CANVAS = 0xFFF3F0E8L
 
 @Composable
 private fun SyncSettings(
@@ -1261,12 +917,14 @@ private fun SyncSettings(
         lanSync.warning?.let { BasicText("NOTE · $it", style = RelayType.Metadata, modifier = Modifier.padding(top = 4.dp)) }
         if (!lanSync.active && !lanSync.awaitingConfirmation) {
             TransportAction("HOST LAN SYNC", "Host one encrypted local-network data sync session", true, onStartLanSyncHost, Modifier.fillMaxWidth().padding(top = 8.dp))
-            RelayTextField(
-                value = address,
-                onValueChange = { address = it.take(128) },
-                textStyle = RelayType.Metadata.copy(color = RelayColors.Paper),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, RelayColors.Line).padding(12.dp)
-                    .semantics { contentDescription = "LAN sync host address and port" },
+            RelayField(
+                "ADDRESS OF THE OTHER DEVICE",
+                address,
+                { address = it.take(128) },
+                hint = "192.168.1.20:4000",
+                kind = FieldKind.ADDRESS,
+                description = "LAN sync host address and port",
+                onDone = { if (address.isNotBlank()) onJoinLanSync(address) },
             )
             TransportAction("JOIN LAN SYNC", "Join an encrypted LAN sync host", address.isNotBlank(), { onJoinLanSync(address) }, Modifier.fillMaxWidth().padding(top = 8.dp))
             LanDiscoveryControls(
@@ -1283,8 +941,8 @@ private fun SyncSettings(
             BasicText("VERIFY CODE · ${lanSync.pairingCode}", style = RelayType.Title, modifier = Modifier.padding(top = 12.dp))
             BasicText("Peer ${lanSync.peerFingerprint}. Confirm only if both devices show this code.", style = RelayType.Metadata, modifier = Modifier.padding(top = 4.dp))
             Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TransportAction("CONFIRM", "Confirm this LAN sync pairing code", true, { onConfirmLanSync(true) }, Modifier.weight(1f))
-                TransportAction("CANCEL", "Cancel LAN sync pairing", true, { onConfirmLanSync(false) }, Modifier.weight(1f))
+                TransportAction("CONFIRM", "Confirm this LAN sync pairing code", true, { onConfirmLanSync(true) }, Modifier.weight(1f), kind = ActionKind.MAIN)
+                TransportAction("CANCEL", "Cancel LAN sync pairing", true, { onConfirmLanSync(false) }, Modifier.weight(1f), kind = ActionKind.QUIET)
             }
         }
         if (lanSync.active && !lanSync.awaitingConfirmation) {
@@ -1295,7 +953,14 @@ private fun SyncSettings(
             pairedDevices.forEach { device ->
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BasicText(device.name, style = RelayType.Metadata, modifier = Modifier.weight(1f).padding(top = 12.dp))
-                    TransportAction("UNPAIR", "Remove ${device.name} from trusted Relay devices", true, { onUnpairDevice(device.id) }, Modifier.weight(1f))
+                    AskButton(
+                        "UNPAIR",
+                        "Remove ${device.name} from trusted Relay devices",
+                        "unpair ${device.name}?",
+                        "The two devices have to be paired again, with a code, before they can sync.",
+                        "UNPAIR",
+                        Modifier.weight(1f),
+                    ) { onUnpairDevice(device.id) }
                 }
             }
         }
@@ -1323,12 +988,14 @@ private fun SyncSettings(
                 onJoinDiscovered = onJoinDiscovered,
                 onScanPairingLink = onScanPairingLink,
             )
-            RelayTextField(
-                value = playTogetherAddress,
-                onValueChange = { playTogetherAddress = it.take(128) },
-                textStyle = RelayType.Metadata.copy(color = RelayColors.Paper),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, RelayColors.Line).padding(12.dp)
-                    .semantics { contentDescription = "Play Together host address and port" },
+            RelayField(
+                "ADDRESS OF THE OTHER DEVICE",
+                playTogetherAddress,
+                { playTogetherAddress = it.take(128) },
+                hint = "192.168.1.20:4000",
+                kind = FieldKind.ADDRESS,
+                description = "Play Together host address and port",
+                onDone = { if (playTogetherAddress.isNotBlank()) onJoinPlayTogether(playTogetherAddress) },
             )
             TransportAction("JOIN PLAY TOGETHER", "Join a foreground synchronized-playback host", playTogetherAddress.isNotBlank(), { onJoinPlayTogether(playTogetherAddress) }, Modifier.fillMaxWidth().padding(top = 8.dp))
         }
@@ -1336,8 +1003,8 @@ private fun SyncSettings(
             BasicText("VERIFY CODE · ${playTogether.pairingCode}", style = RelayType.Title, modifier = Modifier.padding(top = 12.dp))
             BasicText("Peer ${playTogether.peerFingerprint}. Confirm only if both devices show this code.", style = RelayType.Metadata, modifier = Modifier.padding(top = 4.dp))
             Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TransportAction("CONFIRM", "Confirm this Play Together pairing code", true, { onConfirmPlayTogether(true) }, Modifier.weight(1f))
-                TransportAction("CANCEL", "Cancel Play Together pairing", true, { onConfirmPlayTogether(false) }, Modifier.weight(1f))
+                TransportAction("CONFIRM", "Confirm this Play Together pairing code", true, { onConfirmPlayTogether(true) }, Modifier.weight(1f), kind = ActionKind.MAIN)
+                TransportAction("CANCEL", "Cancel Play Together pairing", true, { onConfirmPlayTogether(false) }, Modifier.weight(1f), kind = ActionKind.QUIET)
             }
         }
         if (playTogether.active) {
@@ -1350,16 +1017,15 @@ private fun SyncSettings(
             BasicText("CONFLICTS", style = RelayType.Track, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
             BasicText("Local values were preserved. Choose which version to keep for each item.", style = RelayType.Metadata)
             conflicts.forEach { conflict ->
-                SettingsChoice(conflict.description, "KEEP LOCAL", "Dismiss sync conflict ${conflict.description}") {
-                    onDismissConflict(conflict.id)
-                }
-                if (conflict.canUseReceived) {
-                    TransportAction(
-                        "USE RECEIVED VALUE",
+                BasicText(conflict.description, style = RelayType.Track, modifier = Modifier.padding(top = 12.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TransportAction("KEEP MINE", "Dismiss sync conflict ${conflict.description}", true, { onDismissConflict(conflict.id) }, Modifier.weight(1f))
+                    if (conflict.canUseReceived) TransportAction(
+                        "USE RECEIVED",
                         "Replace local value for ${conflict.description}",
                         true,
                         { onUseReceived(conflict.id) },
-                        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+                        Modifier.weight(1f),
                     )
                 }
             }
@@ -1367,14 +1033,9 @@ private fun SyncSettings(
     }
 }
 
-private enum class PlaybackPicker { SPEED, FADE_IN, FADE_OUT, CROSSFADE, SHUFFLE_PROFILE }
-private enum class AudioPicker { QUALITY, PRESET, BASS_BOOST }
-
-private val AUDIO_QUALITY_CHOICES = AudioQuality.entries.map { it.name }
 
 private val FADE_DURATIONS = listOf(0, 250, 500, 1_000, 2_000, 4_000)
 private val EQUALIZER_PRESETS = listOf(EqualizerPreset.FLAT, EqualizerPreset.BASS, EqualizerPreset.TREBLE, EqualizerPreset.VOCAL)
-private val BASS_BOOST_STRENGTHS = listOf(0, 250, 500, 750, 1_000)
 
 internal fun fadeLabel(durationMs: Int): String = if (durationMs == 0) "OFF" else "${durationMs} MS"
 
@@ -1398,19 +1059,10 @@ internal fun StorageSettings(
     onFixSongDetails: () -> Unit = {},
     downloadsMusic: Boolean = true,
 ) {
-    var confirmDeleteAll by remember { mutableStateOf(false) }
     val totalDownloadBytes = downloads.sumOf { it.sizeBytes }
     val limitGb = settings.downloadStorageLimitGb
     val limitBytes = limitGb * 1024L * 1024L * 1024L
     val isExceeded = limitGb > 0 && totalDownloadBytes > limitBytes
-    val nextLimitGb = when (limitGb) {
-        0 -> 1
-        1 -> 2
-        2 -> 5
-        5 -> 10
-        10 -> 20
-        else -> 0
-    }
 
     Column {
         BasicText(
@@ -1427,34 +1079,36 @@ internal fun StorageSettings(
         )
         if (!downloadsMusic) return@Column
 
-        SettingsValueRow(
-            label = "storage limit",
-            value = if (limitGb == 0) "unlimited" else "$limitGb gb",
-            description = "Download storage limit ${if (limitGb == 0) "unlimited" else "$limitGb gigabytes"}",
-            onClick = { onDownloadLimitChange(nextLimitGb) },
+        PickerRow(
+            "storage limit",
+            DOWNLOAD_LIMITS_GB,
+            limitGb,
+            "Choose how much space downloads may take",
+            name = { if (it == 0) "no limit" else "$it GB" },
+            onSelect = onDownloadLimitChange,
         )
-
-        SettingsValueRow(
-            label = "auto cleanup",
-            value = if (settings.downloadAutoCleanup) "enabled" else "disabled",
-            description = "Automatic download cleanup ${if (settings.downloadAutoCleanup) "enabled" else "disabled"}",
-            onClick = { onDownloadAutoCleanupChange(!settings.downloadAutoCleanup) },
-        )
+        SwitchRow("auto cleanup", settings.downloadAutoCleanup, "Delete the oldest downloads when they pass the limit", limitGb > 0, onDownloadAutoCleanupChange)
 
         BasicText(
-            if (settings.downloadAutoCleanup) "Automatically deletes oldest downloads when storage limit is exceeded." else "Manually clean up downloads when storage limit is exceeded.",
+            when {
+                limitGb == 0 -> "Choose a limit first to have old downloads cleaned up."
+                settings.downloadAutoCleanup -> "The oldest downloads are deleted when they take more than $limitGb GB."
+                else -> "Nothing is deleted by itself. When downloads pass the limit, a button here deletes the oldest."
+            },
             style = RelayType.Metadata,
             modifier = Modifier.padding(top = 4.dp),
         )
 
         if (isExceeded) {
             val exceededBytes = totalDownloadBytes - limitBytes
-            TransportAction(
-                label = "EVICT EXCEEDED (${formatFileSize(exceededBytes)})",
-                description = "Delete oldest downloads exceeding storage limit",
-                enabled = true,
-                onClick = onEvictExceededDownloads,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            AskButton(
+                "FREE ${formatFileSize(exceededBytes)}",
+                "Delete the oldest downloads until they fit the limit",
+                "free ${formatFileSize(exceededBytes)}?",
+                "The oldest downloads are deleted until they fit in $limitGb GB. You can download them again from their source.",
+                "DELETE THE OLDEST",
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                onYes = onEvictExceededDownloads,
             )
         }
 
@@ -1488,12 +1142,14 @@ internal fun StorageSettings(
                 style = RelayType.Metadata,
                 modifier = Modifier.padding(top = 4.dp),
             )
-            TransportAction(
-                label = if (confirmDeleteAll) "CONFIRM DELETE ALL" else "DELETE ALL DOWNLOADS",
-                description = "Delete every downloaded file",
-                enabled = true,
-                onClick = { if (confirmDeleteAll) { onDeleteAllDownloads(); confirmDeleteAll = false } else confirmDeleteAll = true },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            AskButton(
+                "DELETE ALL DOWNLOADS",
+                "Delete every downloaded file",
+                "delete all downloads?",
+                (if (downloads.size == 1) "1 file" else "${downloads.size} files") + ", ${formatFileSize(totalDownloadBytes)}. You can download them again from their source.",
+                "DELETE ALL",
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                onYes = onDeleteAllDownloads,
             )
             downloads.forEach { download ->
                 Row(
@@ -1512,12 +1168,14 @@ internal fun StorageSettings(
                             modifier = Modifier.padding(top = 4.dp),
                         )
                     }
-                    TransportAction(
-                        label = "DELETE",
-                        description = "Delete the download for ${download.title}",
-                        enabled = true,
-                        onClick = { onDeleteDownload(download.sourceId, download.trackId) },
-                        modifier = Modifier.padding(start = 8.dp),
+                    AskButton(
+                        "DELETE",
+                        "Delete the download for ${download.title}",
+                        "delete this download?",
+                        "${download.title}, ${formatFileSize(download.sizeBytes)}. You can download it again from its source.",
+                        "DELETE",
+                        Modifier.padding(start = 8.dp),
+                        onYes = { onDeleteDownload(download.sourceId, download.trackId) },
                     )
                 }
             }
@@ -1556,20 +1214,15 @@ internal fun BackupSettings(
             modifier = Modifier.padding(top = 8.dp),
         )
         if (settings.storageRootUri != null) {
-            SettingsValueRow(
-                label = "auto backup",
-                value = settings.backupSchedule.name.lowercase(),
-                description = "Automatic backup ${settings.backupSchedule.name.lowercase()}",
-                onClick = { onBackupScheduleChange(settings.backupSchedule.next()) },
+            PickerRow("auto backup", BackupSchedule.entries, settings.backupSchedule, "Choose how often Relay backs up by itself", name = { it.name }, onSelect = onBackupScheduleChange)
+            if (settings.backupSchedule != BackupSchedule.OFF) PickerRow(
+                "delete auto after",
+                BACKUP_EXPIRY_DAYS,
+                settings.autoBackupExpiryDays,
+                "Choose when automatic backups are deleted",
+                name = Int::label,
+                onSelect = onAutoBackupExpiryChange,
             )
-            if (settings.backupSchedule != BackupSchedule.OFF) {
-                SettingsValueRow(
-                    label = "delete auto after",
-                    value = settings.autoBackupExpiryDays.label().lowercase(),
-                    description = "Delete automatic backups after ${settings.autoBackupExpiryDays} days",
-                    onClick = { onAutoBackupExpiryChange(settings.autoBackupExpiryDays.nextExpiryDays()) },
-                )
-            }
         }
     }
 }
@@ -1613,7 +1266,14 @@ internal fun RepositorySettings(
                 )
                 Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TransportAction("REFRESH", "Refresh ${repository.name}", true, { onRefreshRepository(repository) }, Modifier.weight(1f))
-                    TransportAction("REMOVE", "Remove ${repository.name}", true, { onRemoveTrustedRepository(repository.id) }, Modifier.weight(1f))
+                    AskButton(
+                        "REMOVE",
+                        "Remove ${repository.name}",
+                        "remove ${repository.name}?",
+                        "Relay stops trusting this repository. Its address and key have to be entered again to get it back.",
+                        "REMOVE",
+                        Modifier.weight(1f),
+                    ) { onRemoveTrustedRepository(repository.id) }
                 }
                 repositoryMessages[repository.id]?.let { BasicText(it, style = RelayType.Metadata, modifier = Modifier.padding(top = 8.dp)) }
                 repositoryCatalogs[repository.id].orEmpty().forEach { extension ->
@@ -1626,7 +1286,7 @@ internal fun RepositorySettings(
             }
             Rule()
         }
-        MetadataField("ADD REPOSITORY (OWNER/REPO OR URL)", descriptorUrl, { descriptorUrl = it; error = null })
+        RelayField("ADD REPOSITORY", descriptorUrl, { descriptorUrl = it; error = null }, hint = "owner/repo or an address", kind = FieldKind.ADDRESS)
         val resolvedUrl = repositoryDescriptorUrl(descriptorUrl)
         if (resolvedUrl != null && resolvedUrl != descriptorUrl.trim()) {
             BasicText("Reads $resolvedUrl", style = RelayType.Metadata, modifier = Modifier.padding(top = 8.dp))
@@ -1648,10 +1308,10 @@ internal fun RepositorySettings(
             BasicText(it, style = RelayType.Metadata, modifier = Modifier.padding(top = 8.dp))
         }
         BasicText("Review imported details before trusting the repository.", style = RelayType.Metadata, modifier = Modifier.padding(top = 12.dp))
-        MetadataField("REPOSITORY ID", id, { id = it.lowercase(); error = null })
-        MetadataField("NAME", name, { name = it; error = null })
-        MetadataField("HTTPS INDEX URL", indexUrl, { indexUrl = it; error = null })
-        MetadataField("P-256 PUBLIC KEY (BASE64)", signingKey, { signingKey = it; error = null })
+        RelayField("REPOSITORY ID", id, { id = it.lowercase(); error = null }, kind = FieldKind.ADDRESS)
+        RelayField("NAME", name, { name = it; error = null })
+        RelayField("HTTPS INDEX URL", indexUrl, { indexUrl = it; error = null }, kind = FieldKind.ADDRESS)
+        RelayField("P-256 PUBLIC KEY (BASE64)", signingKey, { signingKey = it; error = null }, kind = FieldKind.ADDRESS)
         TransportAction("TRUST REPOSITORY", "Save this repository identity", true, {
             val repository = RepositoryDescriptor(id.trim(), name.trim(), indexUrl.trim(), signingKey.trim())
             error = repository.validate() ?: when {
@@ -1662,22 +1322,13 @@ internal fun RepositorySettings(
                 onAddTrustedRepository(repository)
                 id = ""; name = ""; indexUrl = ""; signingKey = ""
             }
-        }, Modifier.fillMaxWidth().padding(top = 12.dp))
+        }, Modifier.fillMaxWidth().padding(top = 12.dp), kind = ActionKind.MAIN)
         error?.let { BasicText(it, style = RelayType.Metadata.copy(color = RelayColors.Danger), modifier = Modifier.padding(top = 8.dp)) }
     }
 }
 
-internal fun BackupSchedule.next(): BackupSchedule = when (this) {
-    BackupSchedule.OFF -> BackupSchedule.WEEKLY
-    BackupSchedule.WEEKLY -> BackupSchedule.DAILY
-    BackupSchedule.DAILY -> BackupSchedule.OFF
-}
-
-internal fun Int.nextExpiryDays(): Int = when (this) {
-    7 -> 30
-    30 -> 90
-    else -> 7
-}
+private val BACKUP_EXPIRY_DAYS = listOf(7, 30, 90)
+private val DOWNLOAD_LIMITS_GB = listOf(0, 1, 2, 5, 10, 20, 50)
 
 internal fun Int.label(): String = when (this) {
     7 -> "1 WEEK"
@@ -1830,13 +1481,14 @@ internal fun ThemePackSettings(
                         )
                     }
                     if (!builtIn) {
-                        TransportAction(
-                            label = "REMOVE",
-                            description = "Remove theme ${pack.name}",
-                            enabled = true,
-                            onClick = { onRemoveThemePack(pack.id) },
-                            modifier = Modifier.weight(1f),
-                        )
+                        AskButton(
+                            "REMOVE",
+                            "Remove theme ${pack.name}",
+                            "remove ${pack.name}?",
+                            "The theme and its background image are deleted from Relay.",
+                            "REMOVE",
+                            Modifier.weight(1f),
+                        ) { onRemoveThemePack(pack.id) }
                     }
                 }
             }
@@ -1852,32 +1504,4 @@ private fun SettingsHeading(text: String, top: androidx.compose.ui.unit.Dp = 0.d
         style = RelayType.SectionTitle.copy(fontSize = 28.sp, lineHeight = 30.sp),
         modifier = Modifier.padding(top = top, bottom = 4.dp),
     )
-}
-
-
-@Composable
-private fun SettingsValueRow(
-    label: String,
-    value: String,
-    description: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .semantics { contentDescription = description }
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BasicText(
-            label,
-            style = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp),
-            modifier = Modifier.weight(1f),
-        )
-        BasicText(value, style = RelayType.Metadata.copy(color = RelayColors.Signal))
-        RelayIcon(RelayIcons.ChevronRight, null, tint = RelayColors.Muted, size = 18.dp)
-    }
-    Rule()
 }

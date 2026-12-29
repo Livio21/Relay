@@ -2,7 +2,11 @@ package dev.relay.music
 
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -129,6 +133,38 @@ class DesktopViewTest {
         click(700, 211)
         click(700, 275, PointerKeyboardModifiers(isShiftPressed = true))
         click(700, 243, secondary = true)
+    }
+
+    /** Every choice for songs is under the mouse: with the arrow keys, and with a question before a file goes. */
+    @Test fun theMenuWalksWithTheKeysAndAsksBeforeTheTrash() {
+        var asked: List<Track>? = null
+        var gone: List<Track>? = null
+        val messages = RelayMessages()
+        val able = state.copy(features = setOf(HostFeature.EDIT_DETAILS))
+        val doing = actions.copy(onPlayNext = { asked = it }, onDeleteTracks = { gone = it })
+        screenshot("desktop/menu-all.png", 2_880, 1_800, { click(700, 211, secondary = true) }) { RelayAppContent(able, doing) }
+        screenshot("desktop/menu-keys.png", 2_880, 1_800, {
+            click(700, 211, secondary = true)
+            key(Key.DirectionDown)
+            key(Key.Enter)
+        }) { RelayAppContent(able, doing) }
+        assertEquals(1, asked?.size)
+        screenshot("desktop/menu-trash.png", 2_880, 1_800, {
+            click(700, 211, secondary = true)
+            key(Key.DirectionUp)
+            key(Key.Enter)
+        }) { RelayAppContent(able.copy(messages = messages), doing) }
+        val question = messages.questions.single()
+        assertEquals(null, gone)
+        question.onYes(emptySet())
+        assertEquals(1, gone?.size)
+    }
+
+    @OptIn(InternalComposeUiApi::class)
+    private fun ImageComposeScene.key(key: Key) {
+        sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown))
+        sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp))
+        settle(300)
     }
 
     @Test fun menuAboveThePlayer() = shot("menu-low") { click(700, 780, secondary = true) }

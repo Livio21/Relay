@@ -2,20 +2,17 @@ package dev.relay.music
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,8 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,14 +30,12 @@ import dev.relay.music.model.InsightEntry
 import dev.relay.music.model.InsightsRange
 import dev.relay.music.model.AlbumChartSpec
 import dev.relay.music.model.ListeningDay
-import dev.relay.music.haptics.HapticAction
-import dev.relay.music.haptics.LocalRelayHaptics
 import dev.relay.music.model.ListeningEvent
 import dev.relay.music.model.LocalProfile
 import dev.relay.music.model.albumChartEntries
 import dev.relay.music.model.insightsFor
+import dev.relay.music.ui.ActionKind
 import dev.relay.music.ui.RelayColors
-import dev.relay.music.ui.RelayTextField
 import dev.relay.music.ui.RelayType
 
 @Composable
@@ -83,37 +76,14 @@ internal fun InsightsScreen(
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            val haptics = LocalRelayHaptics.current
-            InsightsRange.entries.forEach { candidate ->
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { contentDescription = "Show ${candidate.label()} insights" }
-                        .clickable(role = Role.Tab) {
-                            haptics.perform(HapticAction.TAB_CHANGE)
-                            range = candidate
-                        },
-                ) {
-                    BasicText(
-                        text = candidate.label().lowercase(),
-                        style = RelayType.HeroArtist.copy(
-                            fontSize = 18.sp,
-                            lineHeight = 20.sp,
-                            color = if (candidate == range) RelayColors.Signal else RelayColors.Muted,
-                        ),
-                        maxLines = 1,
-                        modifier = Modifier.padding(vertical = 14.dp),
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .background(if (candidate == range) RelayColors.Signal else Color.Transparent),
-                    )
-                }
-            }
-        }
+        RelayTabs(
+            InsightsRange.entries.map { it.label().lowercase() },
+            range.ordinal,
+            { range = InsightsRange.entries[it] },
+            Modifier.padding(top = 8.dp),
+            inset = 0.dp,
+            description = { "Show $it insights" },
+        )
 
         if (insights.plays == 0) {
             BasicText(
@@ -182,18 +152,13 @@ private fun LocalProfilePanel(
     ) {
         BasicText("LOCAL PROFILE", style = RelayType.Utility.copy(color = RelayColors.Muted))
         if (editing) {
-            RelayTextField(
-                value = draft,
-                onValueChange = { draft = it.take(64) },
-                textStyle = RelayType.Track.copy(color = RelayColors.Paper),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, RelayColors.Line).padding(12.dp),
-            )
+            RelayField("PROFILE NAME", draft, { draft = it.take(64) })
             Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TransportAction("SAVE", "Save local profile name", draft.trim().isNotEmpty(), {
                     onProfileNameChange(draft)
                     editing = false
-                }, Modifier.weight(1f))
-                TransportAction("CANCEL", "Cancel profile name edit", true, { editing = false }, Modifier.weight(1f))
+                }, Modifier.weight(1f), kind = ActionKind.MAIN)
+                TransportAction("CANCEL", "Cancel profile name edit", true, { editing = false }, Modifier.weight(1f), kind = ActionKind.QUIET)
             }
         } else {
             BasicText(profile.displayName, style = RelayType.Track, modifier = Modifier.padding(top = 4.dp))
@@ -225,6 +190,7 @@ private fun LocalProfilePanel(
                         true,
                         { confirmingImportedRemoval = true },
                         Modifier.weight(1f),
+                        kind = ActionKind.DELETE,
                     )
                 }
             }
@@ -247,6 +213,7 @@ private fun LocalProfilePanel(
                             confirmingImportedRemoval = false
                         },
                         Modifier.weight(1f),
+                        kind = ActionKind.DELETE,
                     )
                     TransportAction(
                         "CANCEL",
@@ -254,6 +221,7 @@ private fun LocalProfilePanel(
                         true,
                         { confirmingImportedRemoval = false },
                         Modifier.weight(1f),
+                        kind = ActionKind.QUIET,
                     )
                 }
             }
@@ -311,7 +279,7 @@ private fun AlbumCharts(
             }
             Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TransportAction("SHARE", "Create and share this album chart", entries.isNotEmpty(), { onExport(spec) }, Modifier.weight(1f))
-                TransportAction("REMOVE", "Remove this saved album chart", true, { onRemove(spec.id) }, Modifier.weight(1f))
+                TransportAction("REMOVE", "Remove this saved album chart", true, { onRemove(spec.id) }, Modifier.weight(1f), kind = ActionKind.DELETE)
             }
             Rule()
         }

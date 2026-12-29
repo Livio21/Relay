@@ -1,9 +1,8 @@
 package dev.relay.music
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -32,15 +31,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import dev.relay.music.extension.ExtensionCatalogEntry
 import dev.relay.music.extension.ExtensionDownloadProgress
 import dev.relay.music.extension.ExtensionKind
@@ -60,6 +60,7 @@ import dev.relay.music.extension.hostApiSupportLabel
 import dev.relay.music.extension.isCompatible
 import dev.relay.music.model.Track
 import dev.relay.music.settings.RelaySettings
+import dev.relay.music.ui.ActionKind
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIcon
 import dev.relay.music.ui.RelayIcons
@@ -163,6 +164,7 @@ internal fun ExtensionsScreen(
     downloadedRemoteTrackKeys: Set<String>,
     onRefreshExtensions: () -> Unit,
     onDownloadRemoteTrack: (Track) -> Unit,
+    onCancelRemoteDownload: () -> Unit,
     songs: SongActions,
     browsedExtensionId: String?,
     onBrowseExtension: (String) -> Unit,
@@ -198,6 +200,7 @@ internal fun ExtensionsScreen(
             remoteTrackDownload = remoteTrackDownload,
             downloadedRemoteTrackKeys = downloadedRemoteTrackKeys,
             onDownloadTrack = onDownloadRemoteTrack,
+            onCancelDownload = onCancelRemoteDownload,
             songs = songs,
         )
         ExtensionsSubmenu.DETAILS -> selectedExtension?.let { extension ->
@@ -333,33 +336,14 @@ internal fun ExtensionCatalogScreen(
             .verticalScroll(scrollState)
             .padding(16.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            ExtensionsTab.entries.forEach { tab ->
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { contentDescription = "Show ${tab.name.lowercase()} extensions" }
-                        .clickable(role = Role.Tab, onClick = { onTabChange(tab) }),
-                ) {
-                    BasicText(
-                        text = tab.name.lowercase(),
-                        style = RelayType.HeroArtist.copy(
-                            fontSize = 18.sp,
-                            lineHeight = 20.sp,
-                            color = if (tab == selectedTab) RelayColors.Signal else RelayColors.Muted,
-                        ),
-                        maxLines = 1,
-                        modifier = Modifier.padding(vertical = 14.dp),
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .background(if (tab == selectedTab) RelayColors.Signal else Color.Transparent),
-                    )
-                }
-            }
-        }
+        RelayTabs(
+            ExtensionsTab.entries.map { it.name.lowercase() },
+            selectedTab.ordinal,
+            { onTabChange(ExtensionsTab.entries[it]) },
+            Modifier.padding(top = 8.dp),
+            inset = 0.dp,
+            description = { "Show $it extensions" },
+        )
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
             SourceAction(
                 label = "repositories",
@@ -394,11 +378,7 @@ internal fun ExtensionCatalogScreen(
                 )
                 val sources = settings.installedExtensions.filter { it.enabled && it.kind == ExtensionKind.SOURCE }
                 if (sources.isEmpty()) {
-                    BasicText(
-                        "No enabled source extensions. Install one from Available.",
-                        style = RelayType.Metadata,
-                        modifier = Modifier.padding(top = 16.dp),
-                    )
+                    NothingHere("No source is installed and switched on yet.", "SHOW AVAILABLE") { onTabChange(ExtensionsTab.AVAILABLE) }
                 } else {
                     sources.forEach { installed ->
                         val name = installed.catalogSnapshot?.name ?: catalogExtensions.firstOrNull {
@@ -429,11 +409,7 @@ internal fun ExtensionCatalogScreen(
             }
             ExtensionsTab.INSTALLED -> {
                 if (settings.installedExtensions.isEmpty()) {
-                    BasicText(
-                        "No extensions are installed.",
-                        style = RelayType.Metadata,
-                        modifier = Modifier.padding(top = 16.dp),
-                    )
+                    NothingHere("No extensions are installed.", "SHOW AVAILABLE") { onTabChange(ExtensionsTab.AVAILABLE) }
                 } else {
                     settings.installedExtensions.forEach { installed ->
                         InstalledExtensionRow(
@@ -452,7 +428,7 @@ internal fun ExtensionCatalogScreen(
                 }
             }
             ExtensionsTab.AVAILABLE -> {
-                MetadataField("SEARCH EXTENSIONS", extensionQuery, { extensionQuery = it })
+                RelayField("SEARCH EXTENSIONS", extensionQuery, { extensionQuery = it }, hint = "search extensions", kind = FieldKind.SEARCH, named = false)
                 if (settings.trustedRepositories.isEmpty()) {
                     BasicText(
                         "Add a trusted HTTPS repository to browse its signed catalog.",
@@ -460,11 +436,7 @@ internal fun ExtensionCatalogScreen(
                         modifier = Modifier.padding(top = 12.dp),
                     )
                 } else if (matchingExtensions.isEmpty()) {
-                    BasicText(
-                        "No matching extensions. Refresh a repository to retrieve its current catalog.",
-                        style = RelayType.Metadata,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
+                    NothingHere("No matching extensions. Refreshing brings in what the repositories offer now.", "REFRESH", onRefreshAll)
                 } else {
                     matchingExtensions.sortedByDescending { it.entry.isCompatible }.forEach { extension ->
                         val installed = settings.installedExtensions.firstOrNull {
@@ -484,7 +456,7 @@ internal fun ExtensionCatalogScreen(
                 }
             }
             ExtensionsTab.UPDATES -> if (componentUpdates.isEmpty()) {
-                BasicText("No updates found.", style = RelayType.Metadata, modifier = Modifier.padding(top = 16.dp))
+                NothingHere("Everything is up to date.", "CHECK AGAIN", onRefreshAll)
             } else {
                 componentUpdates.forEach { update ->
                     val extension = update.candidate.payload
@@ -619,6 +591,7 @@ private fun InstalledExtensionRow(
                 enabled = download == null && (isThemePack || installed.androidPackageName != null),
                 onClick = { onUninstall(installed) },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                kind = ActionKind.DELETE,
             )
         }
     }
@@ -719,18 +692,19 @@ private fun ExtensionDetailsScreen(
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
                 )
                 sourceReady && account != null && account.status == SourceAccountStatus.PENDING -> TransportAction(
-                    label = "OPEN ${account.providerName.uppercase()} AGAIN",
+                    label = "Open ${account.providerName} again",
                     description = "Open ${account.providerName} sign-in in the browser again",
                     enabled = true,
                     onClick = onSourceAccountAction,
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
                 )
                 sourceReady && account != null && account.status != SourceAccountStatus.CONNECTED -> TransportAction(
-                    label = "SIGN IN WITH ${account.providerName.uppercase()}",
+                    label = "Sign in with ${account.providerName}",
                     description = "Sign in with ${account.providerName}",
                     enabled = true,
                     onClick = onSourceAccountAction,
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                    kind = ActionKind.MAIN,
                 )
                 sourceReady -> TransportAction(
                     label = "BROWSE MUSIC",
@@ -738,6 +712,7 @@ private fun ExtensionDetailsScreen(
                     enabled = true,
                     onClick = { onBrowseExtension(entry.id) },
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                    kind = ActionKind.MAIN,
                 )
                 installed != null && !installed.enabled && source -> TransportAction(
                     label = "ENABLE SOURCE",
@@ -745,6 +720,7 @@ private fun ExtensionDetailsScreen(
                     enabled = true,
                     onClick = { onSetExtensionEnabled(installed, true) },
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                    kind = ActionKind.MAIN,
                 )
                 installed == null && isThemePack -> TransportAction(
                     label = "INSTALL THEME",
@@ -752,6 +728,7 @@ private fun ExtensionDetailsScreen(
                     enabled = true,
                     onClick = { onInstallExtension(extension.repository, entry) },
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                    kind = ActionKind.MAIN,
                 )
                 installed == null && entry.androidPackageName != null -> TransportAction(
                     label = "INSTALL SOURCE",
@@ -759,6 +736,7 @@ private fun ExtensionDetailsScreen(
                     enabled = true,
                     onClick = { onInstallExtension(extension.repository, entry) },
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                    kind = ActionKind.MAIN,
                 )
                 installed == null -> BasicText(
                     "This catalog artifact is not an Android APK.",
@@ -785,6 +763,7 @@ private fun ExtensionDetailsScreen(
                 enabled = download == null,
                 onClick = onSourceAccountCancel,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                kind = ActionKind.QUIET,
             )
         } else if (sourceReady && account != null && account.status == SourceAccountStatus.ERROR) {
             account.message?.let { message ->
@@ -812,7 +791,7 @@ private fun ExtensionDetailsScreen(
                 modifier = Modifier.padding(top = 22.dp),
             )
             TransportAction(
-                label = "SIGN OUT OF ${account.providerName.uppercase()}",
+                label = "Sign out of ${account.providerName}",
                 description = "Sign out of ${account.providerName}",
                 enabled = download == null,
                 onClick = onSourceAccountAction,
@@ -837,6 +816,7 @@ private fun ExtensionDetailsScreen(
                     enabled = true,
                     onClick = { onInstallExtension(extension.repository, entry) },
                     modifier = Modifier.width(112.dp),
+                    kind = ActionKind.MAIN,
                 )
             }
         }
@@ -860,6 +840,7 @@ private fun ExtensionDetailsScreen(
                     enabled = download == null && (isThemePack || installed.androidPackageName != null),
                     onClick = { onUninstallExtension(installed) },
                     modifier = if (canDisable) Modifier.weight(1f) else Modifier.fillMaxWidth(),
+                    kind = ActionKind.DELETE,
                 )
             }
         }
@@ -956,27 +937,17 @@ private fun SourceSettingsSection(
             schema.forEach { definition ->
                 val current = values[definition.id] ?: definition.defaultValue
                 when (definition.type) {
-                    SourceSettingType.TEXT -> MetadataField(definition.label.uppercase(), current) { value ->
-                        onChange(extensionId, values + (definition.id to value.take(1_024)))
+                    SourceSettingType.TEXT -> RelayField(definition.label, current, { onChange(extensionId, values + (definition.id to it.take(1_024))) }, kind = FieldKind.ADDRESS)
+                    SourceSettingType.TOGGLE -> SwitchRow(definition.label, current == "true") {
+                        onChange(extensionId, values + (definition.id to it.toString()))
                     }
-                    SourceSettingType.TOGGLE -> SettingsChoice(
-                        label = definition.label.uppercase(),
-                        value = if (current == "true") "ON" else "OFF",
-                        description = "Toggle ${definition.label}",
-                        onClick = {
-                            onChange(extensionId, values + (definition.id to if (current == "true") "false" else "true"))
-                        },
-                    )
-                    SourceSettingType.CHOICE -> SettingsChoice(
-                        label = definition.label.uppercase(),
-                        value = current.ifEmpty { definition.choices.firstOrNull().orEmpty() }.uppercase(),
-                        description = "Cycle ${definition.label}",
-                        onClick = {
-                            val index = definition.choices.indexOf(current.ifEmpty { definition.choices.firstOrNull() })
-                            val next = definition.choices[(index + 1).mod(definition.choices.size)]
-                            onChange(extensionId, values + (definition.id to next))
-                        },
-                    )
+                    SourceSettingType.CHOICE -> PickerRow(
+                        definition.label,
+                        definition.choices,
+                        current.ifEmpty { definition.choices.firstOrNull().orEmpty() },
+                        "Choose ${definition.label}",
+                        name = { it },
+                    ) { onChange(extensionId, values + (definition.id to it)) }
                 }
             }
         }
@@ -1036,6 +1007,7 @@ private fun SourceSearchScreen(
     remoteTrackDownload: RemoteTrackDownloadProgress?,
     downloadedRemoteTrackKeys: Set<String>,
     onDownloadTrack: (Track) -> Unit,
+    onCancelDownload: () -> Unit,
     songs: SongActions,
 ) {
     var menuTrack by remember { mutableStateOf<Track?>(null) }
@@ -1056,161 +1028,167 @@ private fun SourceSearchScreen(
         )
     }
     LaunchedEffect(results, query, field) {
-        if (query.isNotBlank()) expandedSourceIds = results.mapTo(linkedSetOf()) { it.extensionId }
+        // One source alone is what they came for, so it is open from the start.
+        if (query.isNotBlank() || results.size == 1) expandedSourceIds = results.mapTo(linkedSetOf()) { it.extensionId }
     }
     Box(modifier = Modifier.fillMaxSize()) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-    ) {
-        PageTitle("search")
-        MetadataField("SEARCH MUSIC", query, { query = it; listing = null })
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            SourceSearchField.entries.forEach { candidate ->
-                BasicText(
-                    text = candidate.name,
-                    style = RelayType.Utility.copy(color = if (candidate == field) RelayColors.Signal else RelayColors.Muted),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 44.dp)
-                        .border(1.dp, RelayColors.Line)
-                        .clickable(role = Role.Tab) { field = candidate }
-                        .padding(horizontal = 6.dp, vertical = 13.dp),
-                )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 16.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                PageTitle("search")
+                RelayField("SEARCH MUSIC", query, { query = it; listing = null }, hint = "search music", kind = FieldKind.SEARCH, named = false)
             }
-        }
-        message?.let { BasicText(it, style = RelayType.Metadata, modifier = Modifier.padding(top = 12.dp)) }
-        results.forEach { result ->
-            val expanded = result.extensionId in expandedSourceIds
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-                    .border(1.dp, RelayColors.Line),
-            ) {
-                BasicText(
-                    text = result.extensionName,
-                    style = RelayType.Track,
+            RelayTabs(
+                SourceSearchField.entries.map { it.name.lowercase() },
+                field.ordinal,
+                { field = SourceSearchField.entries[it] },
+                Modifier.padding(top = 4.dp),
+                small = true,
+                description = { "Search in $it" },
+            )
+            message?.let {
+                BasicText(it, style = RelayType.Metadata, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            }
+            if (message == null && query.isNotBlank() && results.isNotEmpty() && results.all { it.tracks.isEmpty() }) {
+                BasicText("Nothing found for \"$query\".", style = RelayType.Metadata, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            }
+            results.forEach { result ->
+                val expanded = result.extensionId in expandedSourceIds
+                val turn by animateFloatAsState(if (expanded) 90f else 0f, label = "source arrow")
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp)
+                        .semantics { stateDescription = if (expanded) "open" else "closed" }
                         .clickable(role = Role.Button) {
                             expandedSourceIds = if (expanded) expandedSourceIds - result.extensionId else expandedSourceIds + result.extensionId
                         }
-                        .padding(horizontal = 12.dp, vertical = 16.dp),
-                )
-                if (expanded) {
-                    if (result.listings.isNotEmpty() && query.isBlank()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                        ) {
-                            result.listings.forEach { candidate ->
-                                val selected = listing?.first == result.extensionId && listing?.second?.id == candidate.id
-                                BasicText(
-                                    text = candidate.name.uppercase(),
-                                    style = RelayType.Utility.copy(color = if (selected) RelayColors.Signal else RelayColors.Muted),
-                                    modifier = Modifier
-                                        .padding(end = 8.dp)
-                                        .heightIn(min = 44.dp)
-                                        .border(1.dp, if (selected) RelayColors.Signal else RelayColors.Line)
-                                        .clickable(role = Role.Tab) {
-                                            listing = if (selected) null else result.extensionId to candidate
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 13.dp),
-                                )
-                            }
-                        }
-                    }
-                    result.tracks.forEach { track ->
-                        val downloading = remoteTrackDownload?.takeIf {
-                            it.sourceId == track.sourceId && it.trackId == track.id
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            track.artworkUri?.let { artwork ->
-                                AsyncImage(
-                                    model = artwork,
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .padding(end = 8.dp)
-                                        .size(40.dp)
-                                        .border(1.dp, RelayColors.Line),
-                                )
-                            }
-                            BasicText(
-                                text = listOfNotNull(
-                                    "${track.title} — ${track.artist}",
-                                    track.album,
-                                    track.durationMs?.let(::formatDuration),
-                                ).joinToString(" · "),
-                                style = RelayType.Metadata,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .combinedClickable(
-                                        role = Role.Button,
-                                        onClick = { onTrackSelected(track) },
-                                        onLongClick = { menuTrack = track },
-                                    )
-                                    .padding(vertical = 14.dp),
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BasicText(result.extensionName, style = RelayType.Track, modifier = Modifier.weight(1f))
+                    RelayIcon(RelayIcons.ChevronRight, null, tint = RelayColors.Muted, size = 18.dp, modifier = Modifier.graphicsLayer { rotationZ = turn })
+                }
+                if (!expanded) return@forEach
+                if (result.listings.isNotEmpty() && query.isBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        result.listings.forEach { candidate ->
+                            val selected = listing?.first == result.extensionId && listing?.second?.id == candidate.id
+                            TransportAction(
+                                candidate.name.uppercase(),
+                                if (selected) "Close ${candidate.name}" else "Show ${candidate.name}",
+                                true,
+                                { listing = if (selected) null else result.extensionId to candidate },
+                                kind = if (selected) ActionKind.MAIN else ActionKind.NORMAL,
                             )
-                            when {
-                                trackKey(track) in downloadedRemoteTrackKeys -> BasicText(
-                                    "DOWNLOADED",
-                                    style = RelayType.Utility.copy(color = RelayColors.Muted),
-                                    modifier = Modifier.padding(start = 8.dp),
-                                )
-                                downloading != null -> BasicText(
-                                    if (downloading.totalBytes > 0) "${(downloading.fraction * 100).toInt()}%" else "DOWNLOADING",
-                                    style = RelayType.Utility.copy(color = RelayColors.Signal),
-                                    modifier = Modifier.padding(start = 8.dp),
-                                )
-                                else -> TransportAction(
-                                    "DOWNLOAD",
-                                    "Download ${track.title} for offline playback",
-                                    true,
-                                    { onDownloadTrack(track) },
-                                    Modifier.padding(start = 8.dp),
-                                )
-                            }
                         }
                     }
-                    if (result.hasNextPage && result.tracks.isNotEmpty()) {
-                        BasicText(
-                            text = "LOAD MORE",
-                            style = RelayType.Utility.copy(color = RelayColors.Signal),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clickable(role = Role.Button) {
-                                    onSearch(
-                                        SourceBrowseRequest(
-                                            query = query,
-                                            field = field,
-                                            extensionId = result.extensionId,
-                                            listingId = listing?.takeIf { it.first == result.extensionId }?.second?.id,
-                                            page = result.page + 1,
-                                        ),
-                                    )
-                                }
-                                .padding(horizontal = 12.dp, vertical = 15.dp),
-                        )
-                    }
+                }
+                result.tracks.forEach { track ->
+                    SourceSongRow(
+                        track = track,
+                        downloaded = trackKey(track) in downloadedRemoteTrackKeys,
+                        download = remoteTrackDownload?.takeIf { it.sourceId == track.sourceId && it.trackId == track.id },
+                        canDownload = remoteTrackDownload == null,
+                        onPlay = { onTrackSelected(track) },
+                        onHold = { menuTrack = track },
+                        onDownload = { onDownloadTrack(track) },
+                        onCancel = onCancelDownload,
+                    )
+                }
+                if (result.hasNextPage && result.tracks.isNotEmpty()) {
+                    TransportAction(
+                        "LOAD MORE",
+                        "Load more from ${result.extensionName}",
+                        true,
+                        {
+                            onSearch(
+                                SourceBrowseRequest(
+                                    query = query,
+                                    field = field,
+                                    extensionId = result.extensionId,
+                                    listingId = listing?.takeIf { it.first == result.extensionId }?.second?.id,
+                                    page = result.page + 1,
+                                ),
+                            )
+                        },
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
                 }
             }
         }
-    }
         menuTrack?.let { track ->
-            SongOptionsPanel(listOf(track), track.title, track.artist, songs) { menuTrack = null }
+            SongOptionsPanel(heldSong(track), songs) { menuTrack = null }
         }
     }
+}
+
+/** A song a source offers: tap plays it, hold opens its options, and the end of the row downloads it or stops that. */
+@Composable
+private fun SourceSongRow(
+    track: Track,
+    downloaded: Boolean,
+    download: RemoteTrackDownloadProgress?,
+    canDownload: Boolean,
+    onPlay: () -> Unit,
+    onHold: () -> Unit,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .tapAndHold("${track.title}, ${track.artist}", onPlay, onHold = onHold)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TrackCover(track, Modifier.padding(end = 12.dp).size(48.dp))
+        Column(Modifier.weight(1f)) {
+            BasicText(track.title, style = RelayType.Track, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(
+                listOfNotNull(track.artist, track.album, track.durationMs?.let(::formatDuration)).joinToString(" · "),
+                style = RelayType.Metadata,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        when {
+            downloaded -> BasicText("downloaded", style = RelayType.Metadata, modifier = Modifier.padding(start = 8.dp))
+            download != null -> {
+                BasicText(
+                    if (download.totalBytes > 0) "${(download.fraction * 100).toInt()}%" else "starting",
+                    style = RelayType.Metadata.copy(color = RelayColors.Signal),
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+                TransportAction("CANCEL", "Cancel the download of ${track.title}", true, onCancel, kind = ActionKind.QUIET)
+            }
+            else -> TransportAction(
+                "DOWNLOAD",
+                "Download ${track.title} for offline playback",
+                canDownload,
+                onDownload,
+                Modifier.padding(start = 8.dp),
+            )
+        }
+    }
+}
+
+/** Says why a list is empty, with the one thing to do about it. */
+@Composable
+private fun NothingHere(message: String, action: String, onAction: () -> Unit) {
+    BasicText(message, style = RelayType.Metadata, modifier = Modifier.padding(top = 16.dp))
+    TransportAction(action, action.lowercase(), true, onAction, Modifier.padding(top = 12.dp))
 }
 
 @Composable
@@ -1284,7 +1262,7 @@ private fun SourcesRootScreen(
         val scroll = key(tab) { rememberScrollState() }
         Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (tab == 0) {
-                MetadataField("SEARCH SOURCES", query) { query = it }
+                RelayField("SEARCH SOURCES", query, { query = it }, hint = "search sources", kind = FieldKind.SEARCH, named = false)
 
                 if (componentUpdates.isNotEmpty() && needle.isEmpty()) {
                     Row(
@@ -1304,7 +1282,8 @@ private fun SourcesRootScreen(
                             if (showUpdates) "hide" else "review",
                             style = RelayType.Kicker,
                         )
-                        RelayIcon(RelayIcons.ChevronRight, null, tint = RelayColors.Muted, size = 18.dp)
+                        val turn by animateFloatAsState(if (showUpdates) 90f else 0f, label = "updates arrow")
+                        RelayIcon(RelayIcons.ChevronRight, null, tint = RelayColors.Muted, size = 18.dp, modifier = Modifier.graphicsLayer { rotationZ = turn })
                     }
                     if (showUpdates) {
                         componentUpdates.forEach { update ->
@@ -1535,35 +1514,15 @@ private fun RepositoryBrowseScreen(
             style = RelayType.Kicker,
             modifier = Modifier.padding(top = 4.dp),
         )
-        MetadataField("SEARCH THIS REPOSITORY", query) { query = it }
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            RepositoryBrowseFilter.entries.forEach { candidate ->
-                val selected = candidate == filter
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { contentDescription = "Show ${candidate.label} sources" }
-                        .clickable(role = Role.Tab) { filter = candidate },
-                ) {
-                    BasicText(
-                        candidate.label,
-                        style = RelayType.HeroArtist.copy(
-                            fontSize = 14.sp,
-                            lineHeight = 16.sp,
-                            color = if (selected) RelayColors.Signal else RelayColors.Muted,
-                        ),
-                        maxLines = 1,
-                        modifier = Modifier.padding(vertical = 10.dp),
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .background(if (selected) RelayColors.Signal else Color.Transparent),
-                    )
-                }
-            }
-        }
+        RelayField("SEARCH THIS REPOSITORY", query, { query = it }, hint = "search this repository", kind = FieldKind.SEARCH, named = false)
+        RelayTabs(
+            RepositoryBrowseFilter.entries.map { it.label },
+            filter.ordinal,
+            { filter = RepositoryBrowseFilter.entries[it] },
+            small = true,
+            inset = 0.dp,
+            description = { "Show $it sources" },
+        )
         visible.forEach { entry ->
             val installedEntry = installed.firstOrNull {
                 it.repositoryId == repository.id && it.extensionId == entry.id

@@ -1,7 +1,6 @@
 package dev.relay.music.library
 
 import android.content.Context
-import android.widget.Toast
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import dev.relay.music.extension.ExtensionCatalogEntry
@@ -171,11 +170,7 @@ internal class DownloadsController(
             onLibraryChanged()
             withContext(Dispatchers.Main) {
                 val evicted = toEvict.size
-                Toast.makeText(
-                    context,
-                    "Removed $evicted download${if (evicted == 1) "" else "s"} to stay within limit.",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                messenger.info("Removed $evicted download${if (evicted == 1) "" else "s"} to stay within limit.")
             }
         }
     }

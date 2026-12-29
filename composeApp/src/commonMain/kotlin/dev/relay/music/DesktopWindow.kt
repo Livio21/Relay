@@ -28,7 +28,7 @@ class DesktopWindow(
 }
 
 /** What a menu or a key of the computer can ask for. */
-enum class DesktopCommand { FIND, SELECT_ALL, PLAY_SELECTED, ENQUEUE, LIKE, LYRICS, QUEUE, FULL_PLAYER, LIBRARY, PLAYLISTS, INSIGHTS, SETTINGS }
+enum class DesktopCommand { FIND, SELECT_ALL, PLAY_SELECTED, ENQUEUE, LIKE, EDIT_DETAILS, DELETE, LYRICS, QUEUE, FULL_PLAYER, LIBRARY, PLAYLISTS, INSIGHTS, SETTINGS }
 
 /** What is open beside the music. The player bar and the full player share it, so it carries over between them. */
 @Stable

@@ -51,6 +51,9 @@ internal class HeldOptions(
     val onOpenAlbum: (() -> Unit)? = null,
     val onOpenArtist: (() -> Unit)? = null,
     val onEditDetails: (() -> Unit)? = null,
+    /** What can be done with a song in the queue. */
+    val songs: SongActions? = null,
+    val onRemoveFromQueue: (Int) -> Unit = {},
 )
 
 @Composable
@@ -58,11 +61,6 @@ private fun SheetRows(rows: @Composable ColumnScope.() -> Unit) =
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp), content = rows)
 
 internal fun materialName(own: CoverMaterial?): String = own?.label ?: "Same as the others"
-
-/** One of several choices, with the one in use marked. */
-@Composable
-private fun ChoiceRow(label: String, description: String, chosen: Boolean, onChoose: () -> Unit) =
-    OptionRow(label, description, onChoose, value = if (chosen) "on" else "")
 
 @Composable
 internal fun HeldSheet(player: PlayerFunctions, sheet: PlayerSheet) {
@@ -74,7 +72,7 @@ internal fun HeldSheet(player: PlayerFunctions, sheet: PlayerSheet) {
         PlayerSheet.COVER_MATERIAL -> SheetRows {
             (listOf(null) + CoverMaterial.entries).forEach { material ->
                 val name = materialName(material).lowercase()
-                ChoiceRow(name, "Material for ${player.album}: $name", material == held.albumMaterial) {
+                TickRow(name, material == held.albumMaterial, "Material for ${player.album}: $name") {
                     held.onAlbumMaterial?.invoke(material)
                     close()
                 }
@@ -83,20 +81,20 @@ internal fun HeldSheet(player: PlayerFunctions, sheet: PlayerSheet) {
         PlayerSheet.SHUFFLE -> SheetRows {
             val on = player.playback.shuffleEnabled
             player.options.onShuffleEnabledChange?.let {
-                OptionRow("shuffle", "Turn playback shuffle ${if (on) "off" else "on"}", { it(!on) }, value = if (on) "on" else "off")
+                SwitchRow("shuffle", on, "Playback shuffle", onChange = it)
             }
             player.options.onReshuffle?.let {
                 OptionRow("shuffle again", "Put the queue in a new order", it, value = "", enabled = player.playback.queue.size > 1)
             }
             held.shuffleProfiles.forEach { profile ->
                 val name = profile.name.lowercase()
-                ChoiceRow(name, "Shuffle with $name", profile.id == held.shuffleProfileId) { held.onShuffleProfile(profile.id) }
+                TickRow(name, profile.id == held.shuffleProfileId, "Shuffle with $name") { held.onShuffleProfile(profile.id) }
             }
             player.options.onOpenShuffleSettings?.let { OptionRow("shuffle settings", "Change how each way of shuffling works", it) }
         }
         PlayerSheet.REPEAT -> SheetRows {
             RepeatMode.entries.forEach { mode ->
-                ChoiceRow(repeatName(mode), repeatName(mode), mode == player.playback.repeatMode) {
+                TickRow(repeatName(mode), mode == player.playback.repeatMode) {
                     player.options.onRepeatModeChange?.invoke(mode)
                     close()
                 }
@@ -124,12 +122,11 @@ internal fun HeldSheet(player: PlayerFunctions, sheet: PlayerSheet) {
             SleepTimer.entries.forEach { timer ->
                 val chosen = timer == player.options.sleepTimer
                 val left = player.options.sleepLeftMs().takeIf { chosen }?.let(::sleepLeft)
-                OptionRow(
-                    timer.label.lowercase(),
+                TickRow(
+                    timer.label.lowercase() + left?.let { " · $it" }.orEmpty(),
+                    chosen,
                     if (timer == SleepTimer.OFF) "Turn the sleep timer off" else "Pause after ${timer.label.lowercase()}",
-                    { player.options.onSelectSleepTimer?.invoke(timer); close() },
-                    value = left ?: if (chosen) "on" else "",
-                )
+                ) { player.options.onSelectSleepTimer?.invoke(timer); close() }
             }
         }
     }
@@ -140,12 +137,12 @@ internal fun HeldSheet(player: PlayerFunctions, sheet: PlayerSheet) {
 private fun CoverRows(player: PlayerFunctions) = SheetRows {
     val held = player.held
     held.onVisualizer?.let { choose ->
-        OptionRow("visualiser", "Change the visualiser", { choose(held.visualizer.next()) }, value = held.visualizer.label)
-        if (held.visualizer != VisualizerChoice.OFF) OptionRow(
+        PickerRow("visualiser", VisualizerChoice.entries, held.visualizer, "Change the visualiser", name = { it.label }, onSelect = choose)
+        if (held.visualizer != VisualizerChoice.OFF) SwitchRow(
             "fill the screen",
-            if (held.visualizerFills) "Show the visualiser on the cover" else "Show the visualiser behind the whole player",
-            { held.onVisualizerFills(!held.visualizerFills) },
-            value = if (held.visualizerFills) "on" else "off",
+            held.visualizerFills,
+            "Show the visualiser behind the whole player",
+            onChange = held.onVisualizerFills,
         )
     }
     if (held.onAlbumMaterial != null) OptionRow(
@@ -155,7 +152,7 @@ private fun CoverRows(player: PlayerFunctions) = SheetRows {
         value = materialName(held.albumMaterial).lowercase(),
     )
     held.onSpeed?.let { change ->
-        OptionRow("speed", "Change the playback speed", { change(nextSpeed(held.speed)) }, value = "${held.speed}×")
+        PickerRow("speed", PLAYBACK_SPEEDS, PLAYBACK_SPEEDS.minBy { kotlin.math.abs(it - held.speed) }, "Change the playback speed", name = { "$it×" }, onSelect = change)
     }
     held.onNextEqualizer?.let { OptionRow("equaliser", "Change the equaliser preset", it, value = held.equalizer) }
     held.onOpenSound?.let { OptionRow("sound settings", "Open the sound settings", it) }
@@ -175,13 +172,12 @@ private fun QueueRows(player: PlayerFunctions, close: () -> Unit) {
     val held = player.held
     val count = player.playback.queue.size
     var name by remember { mutableStateOf("") }
-    var sure by remember { mutableStateOf(false) }
     SheetRows {
         OptionRow("edit the queue", "Reorder or remove queued tracks", player.onEditQueue)
         OptionRow(
-            if (sure) "tap again to clear ${trackCountLabel(count)}" else "clear the queue",
-            if (sure) "Clear ${trackCountLabel(count)} from the queue" else "Clear the queue",
-            { if (sure) { held.onClearQueue(); close() } else sure = true },
+            "clear the queue",
+            "Clear ${trackCountLabel(count)} from the queue",
+            { held.onClearQueue(); close() },
             value = "",
             enabled = count > 0,
         )
@@ -205,8 +201,6 @@ private fun repeatName(mode: RepeatMode) = when (mode) {
 internal val PLAYBACK_SPEEDS = listOf(0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 2f)
 
 internal fun nextSpeed(speed: Float): Float = PLAYBACK_SPEEDS.firstOrNull { it > speed + 0.001f } ?: PLAYBACK_SPEEDS.first()
-
-private fun VisualizerChoice.next() = VisualizerChoice.entries[(ordinal + 1) % VisualizerChoice.entries.size]
 
 /** "12 min left", and seconds in the last minute. */
 internal fun sleepLeft(ms: Long): String = if (ms > 60_000) "${(ms + 59_999) / 60_000} min left" else "${(ms.coerceAtLeast(0) + 999) / 1_000} s left"

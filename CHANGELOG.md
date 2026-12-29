@@ -19,6 +19,18 @@ versioning follows [SemVer](https://semver.org/).
 ### Changed
 
 - The material and the visualiser stay on the cover while it moves between screens.
+- **Settings say what they do.** A switch is a switch, a row with a value opens a list with every choice, and an amount is a slider.
+- **One sheet for every menu.** It slides up, can be pulled down, and closes with a tap outside. In a wide window it opens in the middle.
+- **The queue and playlists change by dragging.** Songs move by their handle, and up, down and remove no longer fill the rows.
+- **Undo** after clearing the queue, taking a song out of the queue or a playlist, and hiding or archiving. Relay asks first only before deleting files, deleting a playlist, removing a source and unpairing.
+- **Relay's own messages and questions** replace Android's grey ones, and empty pages have a button for what to do next.
+- **Text fields** have one look, a visible name, and the right keyboard for numbers, web addresses and search.
+- **Playlists** can be renamed, played next and added to the queue from their hold menu.
+- **Sources** show when they search, say when nothing is found, and a download can be cancelled.
+- **Wallpaper editor:** sliders and larger position boxes in place of plus and minus steps.
+- **Desktop:** right click can edit details and move songs to the Trash, and works with the arrow keys.
+- **Every control shows that it is touched.** Buttons, rows, icons and covers answer a finger, the mouse and the keyboard in one way, and a control reached with the keyboard has an outline.
+- **Buttons** use ordinary text in place of small capitals. The main button of a page is filled with the accent colour, the ones that delete are red, and one that can't be used now is faded.
 
 ## [1.5.0] - 2026-12-24
 
