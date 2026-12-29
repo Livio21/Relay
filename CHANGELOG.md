@@ -19,8 +19,9 @@ versioning follows [SemVer](https://semver.org/).
 - **Your year** in insights: a summary to share as a picture.
 - **Seek bar settings** under Settings → appearance: rounded with a handle, rounded or flat, three thicknesses, and the accent, the cover's colour or white. The small player's line follows them.
 - **About this song:** press the artist picture on now playing. It lists the credits, genre, release and file details that Relay knows, from the song file and MusicBrainz.
-- **Wear** for every cover material, with a slider. Each album always wears in the same places.
+- **Wear** for every cover material, with a slider: fine scratches, dirt along the edges, dust and stains. Each album always wears in the same places.
 - **Four cover materials:** linen, shrink wrap, glass and pearl.
+- **Shuffle by artist, album, year or colour,** ready to pick when you hold the shuffle button.
 - **Covers with depth,** off by default and switchable for one album: what stands in front moves more than what is behind. Relay guesses it on the phone, and leaves covers flat where the guess is poor.
 
 ### Changed
@@ -28,6 +29,7 @@ versioning follows [SemVer](https://semver.org/).
 - **New widget** in three sizes, in the cover's colour or black, with shuffle and like on the large one. A tap on it opens now playing.
 - **New insights page:** your most played album, covers, plays over time and songs.
 - On an upright phone, tabs and search sit in one strip directly above the small player, on every page that has them. The page goes on behind the chosen tab.
+- Lists and covers go on, blurred, behind the title when you scroll, as the cover does on now playing. The cover and buttons above an album's songs scroll away with them.
 - **Appearance has five pages:** colours, player, cover, light and beat, pages and text. HDR has one place, in light and beat, and choosing something that needs it switches it on.
 - Pressing the artist picture opens "about this song", which also leads to the artist.
 - On now playing, the song jumps once, when you let go of the seek bar. The small player's line only shows the progress.
@@ -37,6 +39,8 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Choosing a special shuffle now reorders the queue that is playing and switches shuffle on. Artists and albums come in a random order, not from A to Z, and songs without the detail no longer end up in the middle.
+- Shuffle by year reads the year of FLAC and Ogg files.
 - Buttons no longer react while a page is still moving, so a swipe can't start an album or playlist.
 - Insights count days in the phone's own time, so a play after midnight lands on the right day.
 - Search finds "çelësi" when you type "celesi".

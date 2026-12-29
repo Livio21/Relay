@@ -28,7 +28,6 @@ import dev.relay.music.settings.COVER_SPEED
 import dev.relay.music.settings.COVER_WEAR_PERCENT
 import dev.relay.music.settings.CoverMaterial
 import dev.relay.music.settings.CoverTurn
-import dev.relay.music.settings.offeredMaterials
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.depthIsDrawn
 import dev.relay.music.ui.phoneCanMove
@@ -72,7 +71,7 @@ internal fun CoverScreen(
     val choices: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             Setting("material for every album") {
-                offeredMaterials(appearance.coverMaterial).forEach { Choice(it.label, appearance.coverMaterial == it) { change(appearance.copy(coverMaterial = it)) } }
+                CoverMaterial.entries.forEach { Choice(it.label, appearance.coverMaterial == it) { change(appearance.copy(coverMaterial = it)) } }
             }
             val shine = appearance.coverShinePercent
             StepSlider("shine", "$shine%", shine, COVER_SHINE_PERCENT, 5) { change(appearance.copy(coverShinePercent = it)) }
@@ -94,7 +93,7 @@ internal fun CoverScreen(
                         val name = albums.firstOrNull { it.key == key }?.title ?: albumNameIn(key)
                         Choice("$name: ${own.label}", openAlbum == key) { openAlbum = key.takeIf { openAlbum != key } }
                         if (openAlbum == key) Setting("material for $name") {
-                            (listOf(null) + offeredMaterials(own)).forEach { material ->
+                            (listOf(null) + CoverMaterial.entries).forEach { material ->
                                 Choice(materialName(material), own == material) {
                                     if (material == null) openAlbum = null
                                     change(appearance.withMaterial(key, material))

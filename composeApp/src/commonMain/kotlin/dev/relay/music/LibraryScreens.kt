@@ -107,18 +107,14 @@ internal fun TrackList(
     }
     // While songs are selected the bar for them stands on the strip, and the list ends above it.
     val strip = LocalStripRoom.current
-    val room = PaddingValues(bottom = if (selection.on) 0.dp else strip)
+    val room = pageRoom(if (selection.on) 0.dp else strip)
+    val header = LocalListHeader.current ?: { }
     Column(modifier = modifier.fillMaxSize().padding(bottom = if (selection.on) strip else 0.dp)) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (tracks.isEmpty()) {
-                BasicText(
-                    text = emptyMessage,
-                    style = RelayType.Metadata,
-                    modifier = Modifier.padding(16.dp).semantics { contentDescription = emptyMessage },
-                )
-            }
             when (RelayPresentation.libraryLayout) {
-                ThemeLibraryLayout.LIST -> androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = room) {
+                ThemeLibraryLayout.LIST -> androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.fillMaxSize().underTitle(), contentPadding = room) {
+                    item(key = "header") { Column { header() } }
+                    if (tracks.isEmpty()) item(key = "empty") { NoTracks(emptyMessage) }
                     items(count = tracks.size, key = { trackKey(tracks[it]) }) { index ->
                         val track = tracks[index]
                         Column {
@@ -133,7 +129,9 @@ internal fun TrackList(
                     // The options take the full width under the line of covers that holds the song.
                     val openAt = tracks.indexOfFirst { trackKey(it) == openKey }
                     val split = if (openAt < 0) tracks.size else ((openAt / columns + 1) * columns).coerceAtMost(tracks.size)
-                    LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize(), contentPadding = room) {
+                    LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize().underTitle(), contentPadding = room) {
+                        item(key = "header", span = { GridItemSpan(maxLineSpan) }) { Column { header() } }
+                        if (tracks.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { NoTracks(emptyMessage) }
                         items(tracks.subList(0, split), key = ::trackKey) { TrackGridCard(it, rowFor(it)) }
                         if (openAt >= 0) item(key = "options", span = { GridItemSpan(maxLineSpan) }) { options(tracks[openAt]) }
                         items(tracks.subList(split, tracks.size), key = ::trackKey) { TrackGridCard(it, rowFor(it)) }
@@ -144,6 +142,13 @@ internal fun TrackList(
         if (selection.on) SelectionBar(selection, tracks, songs)
     }
 }
+
+@Composable
+private fun NoTracks(message: String) = BasicText(
+    text = message,
+    style = RelayType.Metadata,
+    modifier = Modifier.padding(16.dp).semantics { contentDescription = message },
+)
 
 /** How a song's row or card stands, and what touching it does. */
 internal class TrackRowState(

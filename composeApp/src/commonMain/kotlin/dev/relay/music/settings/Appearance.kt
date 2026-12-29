@@ -55,9 +55,6 @@ enum class CoverMaterial(val number: Int, val label: String) {
     PEARL(9, "Pearl"),
 }
 
-/** The materials to choose from, with the [chosen] one among them in any case. */
-fun offeredMaterials(chosen: CoverMaterial?): List<CoverMaterial> = CoverMaterial.entries.filter { it != CoverMaterial.WORN || it == chosen }
-
 /** How the cover follows a finger or the phone: [degrees] at most, and quicker with a higher [speed]. */
 @Serializable
 data class CoverTurn(val on: Boolean = true, val degrees: Int = 9, val speed: Int = 50)

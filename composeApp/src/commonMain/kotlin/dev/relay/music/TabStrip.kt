@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -121,7 +122,8 @@ internal fun StripPage(
     val height = (if (tabRow) TAB_ROW else 0.dp) + (if (searching) FIELD_ROW else 0.dp)
     val icons = (if (search != null && !search.always) 1 else 0) + (if (buttons != null) 1 else 0)
     Box(modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().meltsInto(tabs, height, END + ICON * icons)) {
+        // As tall as what is drawn, so the page's upper end behind the title is kept as well.
+        Box(Modifier.fillMaxSize().underTitle().meltsInto(tabs, height, END + ICON * icons).padding(top = LocalTitleRoom.current)) {
             CompositionLocalProvider(LocalStripRoom provides height) { content { } }
         }
         Column(
@@ -197,7 +199,8 @@ private fun StripTab(tabs: StripTabs, index: Int, modifier: Modifier) {
             style = RelayType.HeroArtist.copy(
                 fontSize = if (tabs.labels.size > 3) 15.sp else 18.sp,
                 lineHeight = 20.sp,
-                color = if (chosen) RelayColors.Paper else RelayColors.Muted,
+                fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (chosen) Color.White else RelayColors.Muted.copy(alpha = OTHERS),
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -251,6 +254,8 @@ private fun Modifier.meltsInto(tabs: StripTabs?, height: Dp, end: Dp): Modifier 
                 Offset(0f, top),
                 Size(size.width, TAB.toPx()),
             )
+            // Over dark covers the tab would be as black as the band around it.
+            drawRect(Color.White, Offset(0f, top), Size(size.width, TAB.toPx()), alpha = LIFT)
         }
     }
 }
@@ -278,8 +283,10 @@ private val END = 4.dp
 private val CORNER = 12.dp
 private val MELT = 10.dp
 private val FADE = 14.dp
+private const val OTHERS = 0.8f
 private const val SLIDE_MS = 280
-private const val BAND = 0.9f
-private const val BAND_SHADE = 0.45f
-private const val SHADE = 0.62f
+private const val BAND = 0.96f
+private const val BAND_SHADE = 0.7f
+private const val SHADE = 0.6f
+private const val LIFT = 0.08f
 private const val PLAIN_SHADE = 0.86f

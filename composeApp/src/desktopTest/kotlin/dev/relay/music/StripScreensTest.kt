@@ -1,6 +1,7 @@
 package dev.relay.music
 
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
 import dev.relay.music.model.SongFact
 import dev.relay.music.model.SongInfo
 import dev.relay.music.settings.Appearance
@@ -26,6 +27,19 @@ class StripScreensTest : AppScreens() {
 
     @Test
     fun overCovers() = library("covers")
+
+    /** What scrolls goes on behind the title, on a section and on an opened page. */
+    @Test
+    fun behindTheTitle() {
+        val up: ImageComposeScene.() -> Unit = { swipe(Offset(390f, 1200f), Offset(390f, 760f), 400) }
+        library("title", interact = up)
+        library("title-pale", pale = true, interact = up)
+        val tracks = many(pale = false)
+        val album = albumGroups(tracks.map { it.copy(album = "One album", albumArtist = "Someone") })
+        val songs = album.single().tracks
+        upright("strip/title-album", state(tracks = songs), RelayDestination(LIBRARY_VIEW, albumKey = album.single().key), interact = up)
+        upright("strip/title-settings", state(tracks = tracks), RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PLAYBACK), interact = up)
+    }
 
     @Test
     fun overPaleCovers() = library("pale", pale = true)

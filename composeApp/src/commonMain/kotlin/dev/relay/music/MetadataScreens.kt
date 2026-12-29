@@ -149,7 +149,7 @@ internal fun SongsDetails(
     val ticked = tracks.indices.filter { choices[it] != null && pressed[trackKey(tracks[it])] ?: finds[it].sure }
     val left = finds.count { it.searching }
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f).underTitle(), contentPadding = pageRoom()) {
             item {
                 Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
                     PageTitle(if (inFile) "fix song details" else "find details")
@@ -284,7 +284,7 @@ internal fun EditDetails(
 @Composable
 private fun DetailsPage(action: (@Composable () -> Unit)?, content: @Composable ColumnScope.() -> Unit) =
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp), content = content)
+        Column(Modifier.weight(1f).pageScroll().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), content = content)
         action?.let { Box(Modifier.padding(16.dp)) { it() } }
     }
 

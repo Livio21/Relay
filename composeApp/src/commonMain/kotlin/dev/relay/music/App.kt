@@ -61,6 +61,7 @@ import dev.relay.music.model.metadataHealth
 import dev.relay.music.playback.PLAY_ALL
 import dev.relay.music.player.PressPoint
 import dev.relay.music.settings.equalizerName
+import dev.relay.music.playback.offeredShuffles
 import dev.relay.music.settings.withActiveShuffleProfileId
 import dev.relay.music.settings.withNextEqualizer
 import dev.relay.music.settings.LandscapeChoice
@@ -462,9 +463,13 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     onSelectSleepTimer = actions.onSelectSleepTimer,
                 ),
                 held = HeldOptions(
-                    shuffleProfiles = settings.shuffleProfiles,
+                    shuffleProfiles = offeredShuffles(settings.shuffleProfiles),
                     shuffleProfileId = settings.activeShuffleProfile().id,
-                    onShuffleProfile = { actions.onAudioSettingsChange?.invoke(settings.withActiveShuffleProfileId(it)) },
+                    onShuffleProfile = {
+                        actions.onAudioSettingsChange?.invoke(settings.withActiveShuffleProfileId(it))
+                        // Choosing how to shuffle is asking for it.
+                        if (!state.playback.shuffleEnabled) actions.onShuffleEnabledChange(true)
+                    },
                     playlists = state.playlists,
                     onAddToPlaylist = actions.onAddToPlaylist,
                     onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
@@ -649,9 +654,11 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                                 )
                             },
                         ) { controls -> Column(modifier = Modifier.fillMaxSize()) {
-                            controls()
-                            Rule()
-                            when (libraryBrowse) {
+                            if (landscape) {
+                                controls()
+                                Rule()
+                            }
+                            Below(landscape) { when (libraryBrowse) {
                                 LibraryBrowseMode.TRACKS -> songListOn(page)(
                                     listedTracks,
                                     actions.onTrackSelected,
@@ -683,6 +690,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                                     songs = songActionsOn(page),
                                     modifier = Modifier.weight(1f),
                                 )
+                            }
                             }
                         } } }
                     }
@@ -1234,8 +1242,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                             // The player places itself under the title, because it moves up behind it.
                             // Its cover drifts within the page, and never over the section beside it.
                             if (view == NOW_PLAYING_VIEW) Box(Modifier.fillMaxSize().clipToBounds()) { section(shownPage) }
-                            else Column(Modifier.fillMaxSize().padding(top = rootHeading, bottom = smallPlayerHeight())) {
-                                Rule()
+                            else BehindTitle(rootHeading, Modifier.padding(bottom = smallPlayerHeight())) {
                                 Box(if (view == LIBRARY_VIEW) Modifier else Modifier.listWidth()) {
                                     CompositionLocalProvider(LocalPageInFront provides (shownPage == destination)) { section(shownPage) }
                                 }
@@ -1331,7 +1338,7 @@ private fun OpenedPage(
 ) {
     val landscape = LocalLandscape.current
     Box(Modifier.fillMaxSize().padding(bottom = if (smallPlayer) smallPlayerHeight() else 0.dp)) {
-        Box(Modifier.fillMaxSize().padding(top = if (behind) 0.dp else height ?: topInset)) { content() }
+        if (behind) Box(Modifier.fillMaxSize()) { content() } else BehindTitle(height ?: topInset, content = content)
         if (height != null) Row(
             Modifier
                 .fillMaxWidth()

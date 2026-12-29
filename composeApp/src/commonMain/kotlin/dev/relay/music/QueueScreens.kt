@@ -41,7 +41,7 @@ internal fun QueueScreen(
     var editing by remember { mutableStateOf(playbackState.queue.isNotEmpty()) }
     val queue = playbackState.queue
     HeaderAndList(
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        modifier = Modifier.padding(horizontal = 16.dp),
         header = {
             PageTitle("queue")
             BasicText(
@@ -118,13 +118,15 @@ internal fun QueueScreen(
         },
         list = {
             // Lazy with stable keys: long queues reuse rows instead of composing them all.
+            val header = LocalListHeader.current ?: { }
             val list = rememberLazyListState()
             val order = rememberRowOrder(queue)
             WithSongOptions(songs, Modifier.fillMaxWidth().weight(1f)) { hold -> LazyColumn(
                 state = list,
-                modifier = Modifier.fillMaxSize().scrollsFor(order, list).padding(start = if (LocalLandscape.current) 12.dp else 0.dp),
-                contentPadding = PaddingValues(bottom = 16.dp),
+                modifier = Modifier.fillMaxSize().scrollsFor(order, list).underTitle().padding(start = if (LocalLandscape.current) 12.dp else 0.dp),
+                contentPadding = pageRoom(bottom = 16.dp),
             ) {
+                item(key = "header") { header() }
                 itemsIndexed(queue, key = { index, track -> "$index-${track.sourceId}-${track.id}" }) { index, track ->
                     TrackOrderRow(
                         index = index,

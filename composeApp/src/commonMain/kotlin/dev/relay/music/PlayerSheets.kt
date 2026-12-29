@@ -34,7 +34,6 @@ import dev.relay.music.playback.ShuffleProfile
 import dev.relay.music.player.PressPoint
 import dev.relay.music.settings.CoverMaterial
 import dev.relay.music.settings.VisualizerChoice
-import dev.relay.music.settings.offeredMaterials
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayType
 
@@ -92,7 +91,7 @@ internal fun HeldSheet(player: PlayerFunctions, sheet: PlayerSheet) {
         PlayerSheet.COVER -> CoverRows(player)
         PlayerSheet.SONG -> SongRows(player)
         PlayerSheet.COVER_MATERIAL -> SheetRows {
-            (listOf(null) + offeredMaterials(held.albumMaterial)).forEach { material ->
+            (listOf(null) + CoverMaterial.entries).forEach { material ->
                 val name = materialName(material).lowercase()
                 TickRow(name, material == held.albumMaterial, "Material for ${player.album}: $name") {
                     held.onAlbumMaterial?.invoke(material)

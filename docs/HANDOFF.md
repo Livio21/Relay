@@ -17,6 +17,10 @@ The owner asked for the rest of the map in one build, then a release once it has
 - **`TabStrip.kt`:** `StripPage` is the one strip with tabs, search and buttons for every upright page. Sideways and on a computer the
   same controls stand in the page. A page adds `LocalStripRoom` below its last row, and wraps the strip in `WithSongOptions` so that
   the options sheet covers it. Sheets, forms and the collage's size keep their own controls. The title bar stays at the top.
+- **`UnderTitle.kt`:** a page that scrolls uses `pageScroll`, a lazy list `underTitle` and `pageRoom`, so its rows go on behind the title.
+  A list with something fixed above it goes in `Below`. `HeaderAndList` hands its header to the list, which draws `LocalListHeader` first.
+- **Shuffle:** `playback/Shuffle.kt` orders the queue for every app. A changed rule has to reshuffle the queue that is playing, which
+  `saveAudioSettings` on Android and `LocalRelay.changeSettings` elsewhere do.
 - **About this song:** `model/SongInfo`, filled by `host/SongFileInfo` from the file and, on Android, by `metadata/SongCredits`.
 - **Appearance:** five pages in `AppearanceScreen.kt` and `CoverScreen.kt`. Put a new setting on the page where it is used, and don't
   make one depend on a switch on another page.

@@ -5,6 +5,7 @@ import dev.relay.music.extension.ThemePack
 import dev.relay.music.extension.builtInThemePacks
 import dev.relay.music.haptics.HapticIntensity
 import dev.relay.music.playback.ShuffleProfile
+import dev.relay.music.playback.offeredShuffles
 import dev.relay.music.wallpaper.WallpaperPreset
 import dev.relay.music.extension.InstalledExtension
 import kotlinx.coroutines.flow.StateFlow
@@ -95,8 +96,14 @@ fun RelaySettings.withActiveShuffleProfile(profile: ShuffleProfile): RelaySettin
     return copy(shuffleProfiles = profiles, activeShuffleProfileId = normalized.id)
 }
 
-fun RelaySettings.withActiveShuffleProfileId(profileId: String): RelaySettings =
-    copy(activeShuffleProfileId = shuffleProfiles.firstOrNull { it.id == profileId }?.id ?: activeShuffleProfile().id)
+/** A built-in way of shuffling is kept with the listener's own once it is chosen. */
+fun RelaySettings.withActiveShuffleProfileId(profileId: String): RelaySettings {
+    val chosen = offeredShuffles(shuffleProfiles).firstOrNull { it.id == profileId } ?: activeShuffleProfile()
+    return copy(
+        shuffleProfiles = if (chosen in shuffleProfiles) shuffleProfiles else shuffleProfiles + chosen,
+        activeShuffleProfileId = chosen.id,
+    )
+}
 
 interface SettingsStore {
     val settings: StateFlow<RelaySettings>

@@ -85,7 +85,7 @@ internal fun InsightsScreen(
     val music = played.music
     val insights = remember(played.events, music, range, today) { played.insights(range, SHOWN + 1) }
     StripPage(tabs = rangeTabs(range, onRange)) { controls -> Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = LocalStripRoom.current),
+        Modifier.pageScroll().padding(16.dp),
     ) {
         controls()
         if (insights.plays == 0) {
@@ -346,7 +346,7 @@ internal fun InsightsProfilePage(
     onImportLastFmHistory: (() -> Unit)?,
     importMessage: String?,
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.pageScroll().padding(16.dp)) {
         PageTitle(InsightsPage.PROFILE.title)
         profile?.let { LocalProfilePanel(it, onProfileNameChange, onUnlinkLastFmHistory) }
         onImportLastFmHistory?.let { import ->

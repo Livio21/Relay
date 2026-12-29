@@ -103,7 +103,7 @@ internal fun CollagePage(
     val albums = remember(played.events, music, range, today) { played.insights(range, Int.MAX_VALUE).topAlbums.known(COLLAGE_SIDES.last * COLLAGE_SIDES.last) }
     val picture = rememberGraphicsLayer()
     StripPage(tabs = rangeTabs(range, onRange)) { controls -> Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = LocalStripRoom.current),
+        Modifier.pageScroll().padding(16.dp),
     ) {
         PageTitle(InsightsPage.COLLAGE.title)
         controls()
@@ -267,7 +267,7 @@ internal fun YearPage(played: PlayedLibrary, share: PictureShare) {
         insightsBetween(played.events, epochDayOf(year, 1)..epochDayOf(year, 12, 31), limit = 4, songOf = music::songId, albumOf = music::albumId)
     }
     val picture = rememberGraphicsLayer()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.pageScroll().padding(16.dp)) {
         PageTitle("your $year")
         if (insights.plays == 0) {
             BasicText("Nothing was played in $year.", style = RelayType.Metadata)

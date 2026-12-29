@@ -25,6 +25,7 @@ import dev.relay.music.playback.savedPlace
 import dev.relay.music.playback.shuffledQueue
 import dev.relay.music.playback.unshuffledQueue
 import dev.relay.music.settings.RelaySettings
+import dev.relay.music.playback.ordersLike
 import dev.relay.music.settings.activeShuffleProfile
 import dev.relay.music.trackKey
 import dev.relay.music.tracking.SecretPlace
@@ -170,8 +171,10 @@ class LocalRelay(
 
     fun changeSettings(changed: RelaySettings) {
         if (changed.playbackSpeed != settings.playbackSpeed) engine.setPlaybackSpeed(changed.playbackSpeed)
+        val before = settings.activeShuffleProfile()
         settings = changed
         store.update { copy(settings = changed.toSaved()) }
+        if (playback.shuffleEnabled && !changed.activeShuffleProfile().ordersLike(before)) shuffleQueue()
     }
 
     // The queue

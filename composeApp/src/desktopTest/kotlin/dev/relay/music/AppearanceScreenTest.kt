@@ -122,17 +122,17 @@ class AppearanceScreenTest : AppScreens() {
                 assertEquals(moves, difference(theCover(moving), theCover(still)) > 1f, "The cover moves by itself after a change")
             }
             press(66f, 1110f) { copy(coverMaterial = CoverMaterial.FOIL) }
-            press(745f, 1364f) { copy(coverShinePercent = 150) }
-            press(745f, 1524f) { copy(coverWearPercent = 100) }
-            press(704f, 1638f) { copy(coverDepth = true) }
-            press(745f, 2060f) { copy(coverTouch = CoverTurn(degrees = 20)) }
-            press(36f, 2220f) { copy(coverTouch = CoverTurn(degrees = 20, speed = 0)) }
-            press(200f, 1884f, moves = false) { copy(coverTouch = coverTouch.copy(on = false)) }
+            press(745f, 1460f) { copy(coverShinePercent = 150) }
+            press(745f, 1620f) { copy(coverWearPercent = 100) }
+            press(704f, 1734f) { copy(coverDepth = true) }
+            press(745f, 2156f) { copy(coverTouch = CoverTurn(degrees = 20)) }
+            press(36f, 2316f) { copy(coverTouch = CoverTurn(degrees = 20, speed = 0)) }
+            press(200f, 1980f, moves = false) { copy(coverTouch = coverTouch.copy(on = false)) }
             // Nothing to set while it is off.
-            press(200f, 2060f, moves = false) { this }
+            press(200f, 2156f, moves = false) { this }
             // Opening the album shows it with its own material.
-            press(170f, 2382f, moves = false) { this }
-            press(80f, 2637f, moves = false) { copy(albumMaterials = mapOf(album to CoverMaterial.CD_CASE.number)) }
+            press(170f, 2478f, moves = false) { this }
+            press(80f, 2733f, moves = false) { copy(albumMaterials = mapOf(album to CoverMaterial.CD_CASE.number)) }
         }
         open(Appearance(coverTouch = CoverTurn(on = false)), "cover-sideways", 1600, 720, at = cover)
     }

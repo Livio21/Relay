@@ -1,5 +1,10 @@
 package dev.relay.music
 
+import dev.relay.music.settings.withActiveShuffleProfileId
+import dev.relay.music.settings.activeShuffleProfile
+import dev.relay.music.settings.RelaySettings
+import dev.relay.music.playback.ordersLike
+import dev.relay.music.playback.offeredShuffles
 import dev.relay.music.model.Track
 import dev.relay.music.playback.ShuffleGrouping
 import dev.relay.music.playback.MissingShuffleValue
@@ -51,24 +56,94 @@ class ShuffleTest {
         assertNotEquals(first, other)
     }
 
-    @Test
-    fun groupedShuffleOrdersGroupsAlphabeticallyWithUnknownLast() {
-        val mixed = listOf(
-            track(1, artist = "Zeta"),
-            track(2, artist = " "),
-            track(3, artist = "alpha"),
-            track(4, artist = "Zeta"),
-            track(5, artist = "alpha"),
-        )
-        val shuffled = shuffledQueue(
-            mixed,
-            currentIndex = -1,
-            profile = ShuffleProfile(rules = listOf(ShuffleGrouping.ARTIST), seed = 7),
-        )
+    private fun shuffle(songs: List<Track>, vararg rules: ShuffleGrouping, current: Int = -1, seed: Long? = 7) =
+        shuffledQueue(songs, current, ShuffleProfile(rules = rules.toList(), seed = seed))
 
-        val groups = shuffled.map { it.artist.trim().lowercase() }
-        assertEquals(listOf("alpha", "alpha", "zeta", "zeta", ""), groups)
-        assertEquals(mixed.toSet(), shuffled.toSet())
+    /** The values in the order they come up, each named once per run of songs. */
+    private fun <T> List<T>.runs() = filterIndexed { index, value -> index == 0 || value != this[index - 1] }
+
+    @Test
+    fun artistsStayTogetherAndFollowEachOtherInRandomOrder() {
+        val orders = (1L..40L).map { seed -> shuffle(queue, ShuffleGrouping.ARTIST, seed = seed).map { it.artist }.runs() }
+
+        assertTrue(orders.all { it.size == 4 && it.toSet().size == 4 })
+        assertTrue(orders.map { it.first() }.toSet().size > 1)
+        assertTrue(orders.any { it != it.sorted() })
+    }
+
+    @Test
+    fun theSongThatPlaysIsFollowedByItsOwnGroup() {
+        (1L..20L).forEach { seed ->
+            val shuffled = shuffle(queue, ShuffleGrouping.ARTIST, current = 6, seed = seed)
+            assertEquals(queue[6], shuffled.first())
+            assertEquals(List(5) { "Artist 2" }, shuffled.take(5).map { it.artist })
+        }
+    }
+
+    @Test
+    fun albumsOfTheSameNameByTwoArtistsAreTwoAlbums() {
+        val hits = List(12) { track(it, artist = if (it % 2 == 0) "A" else "B", album = "Greatest hits") }
+        assertEquals(2, shuffle(hits, ShuffleGrouping.ALBUM).map { it.artist }.runs().size)
+    }
+
+    @Test
+    fun albumArtistFallsBackToTheArtist() {
+        val songs = List(12) { track(it, artist = "Artist ${it % 3}") }
+        assertEquals(3, shuffle(songs, ShuffleGrouping.ALBUM_ARTIST).map { it.artist }.runs().size)
+    }
+
+    @Test
+    fun titlesGoByLetterAndNotOneByOne() {
+        val songs = listOf("Apple", "Ant", "Arrow", "Axe", "Çelësi", "Cat", "Cow", "7 days").mapIndexed { id, title -> track(id).copy(title = title) }
+        val orders = (1L..20L).map { seed -> shuffle(songs, ShuffleGrouping.TITLE, seed = seed).map { it.title } }
+
+        assertTrue(orders.all { order -> order.map { if (it[0] == 'Ç') 'C' else it[0] }.runs() == listOf('7', 'A', 'C') })
+        assertTrue(orders.toSet().size > 5)
+    }
+
+    @Test
+    fun yearsGoOnFromTheSongThatPlaysAndComeRoundAgain() {
+        val songs = listOf("1999", "2001-03-12", "2001", "2010", "1985").mapIndexed { id, date -> track(id).copy(releaseDate = date) }
+        fun years(current: Int) = shuffle(songs, ShuffleGrouping.RELEASE_DATE, current = current).map { it.releaseDate!!.take(4) }
+
+        assertEquals(listOf("1985", "1999", "2001", "2001", "2010"), years(-1))
+        assertEquals(listOf("2001", "2001", "2010", "1985", "1999"), years(1))
+    }
+
+    @Test
+    fun coloursAreShuffledInBands() {
+        val reds = List(10) { track(it, artworkHue = (350 + it) % 360) }
+        val greens = List(10) { track(20 + it, artworkHue = 115 + it) }
+        val orders = (1L..10L).map { seed -> shuffle(greens + reds, ShuffleGrouping.RAINBOW, seed = seed) }
+
+        assertTrue(orders.all { it.take(10).toSet() == reds.toSet() })
+        assertTrue(orders.toSet().size > 5)
+    }
+
+    @Test
+    fun aSavedSeedGivesTheSameOrderAgainFromAQueueAlreadyShuffled() {
+        val once = shuffle(queue, current = 3)
+        assertEquals(once, shuffle(once, current = 0))
+    }
+
+    @Test
+    fun builtInWaysAreOfferedUntilTheListenerHasTheSame() {
+        val own = ShuffleProfile(id = "mine", name = "MINE", rules = listOf(ShuffleGrouping.ALBUM))
+        val offered = offeredShuffles(listOf(ShuffleProfile(), own))
+        assertEquals(listOf("default", "mine", "by-artist", "by-year", "by-colour"), offered.map { it.id })
+
+        val chosen = RelaySettings().withActiveShuffleProfileId("by-year")
+        assertEquals(listOf(ShuffleGrouping.RELEASE_DATE), chosen.activeShuffleProfile().rules)
+        assertEquals(2, chosen.shuffleProfiles.size)
+        assertEquals(chosen, chosen.withActiveShuffleProfileId("by-year"))
+    }
+
+    @Test
+    fun aNewNameIsNoNewOrder() {
+        val normal = ShuffleProfile()
+        assertTrue(normal.ordersLike(normal.copy(id = "x", name = "X", missingValue = MissingShuffleValue.FIRST)))
+        assertTrue(!normal.ordersLike(normal.copy(rules = listOf(ShuffleGrouping.ARTIST))))
+        assertTrue(!normal.ordersLike(normal.copy(seed = 4)))
     }
 
     @Test
@@ -98,8 +173,7 @@ class ShuffleTest {
             -1,
             ShuffleProfile(rules = listOf(ShuffleGrouping.ARTIST, ShuffleGrouping.ALBUM), seed = 3),
         )
-        assertEquals(listOf("A", "A", "B"), shuffled.map { it.artist })
-        assertEquals(listOf("A", "Z", "A"), shuffled.map { it.album })
+        assertEquals(2, shuffled.map { it.artist }.runs().size)
     }
 
     @Test

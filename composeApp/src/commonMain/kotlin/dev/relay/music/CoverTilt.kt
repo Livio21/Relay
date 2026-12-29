@@ -252,8 +252,9 @@ private fun MaterialOnCover(material: CoverMaterial, shine: Float, wear: Float, 
     if (hides == null || lights == null) return if (material == CoverMaterial.NONE) Unit else PlainShine(shine, motion, modifier)
     val brighter by remember { derivedStateOf { RelayPresentation.coverBrightest > 1f } }
     val brights = remember { shaderBrush(COVER_MATERIAL_SHADER) }
+    val dirt = remember { shaderBrush(COVER_MATERIAL_SHADER) }
     @Composable
-    fun Pass(brush: (FloatArray) -> Brush, light: Boolean, bright: Boolean = false) {
+    fun Pass(brush: (FloatArray) -> Brush, light: Boolean, bright: Boolean = false, dirty: Boolean = false) {
         val numbers = remember { FloatArray(11) }
         Canvas(
             modifier.graphicsLayer {
@@ -265,13 +266,16 @@ private fun MaterialOnCover(material: CoverMaterial, shine: Float, wear: Float, 
         ) {
             numbers[0] = size.width
             numbers[1] = size.height
-            numbers[2] = motion.x * RADIANS
-            numbers[3] = motion.y * RADIANS
-            numbers[4] = motion.lightX
-            numbers[5] = motion.lightY
+            // Dirt looks the same from every side. Not asking for the turn here keeps its picture for good.
+            if (!dirty) {
+                numbers[2] = motion.x * RADIANS
+                numbers[3] = motion.y * RADIANS
+                numbers[4] = motion.lightX
+                numbers[5] = motion.lightY
+            }
             numbers[6] = material.number.toFloat()
             numbers[7] = shine
-            numbers[8] = if (bright) 1f + RelayPresentation.coverBrightest else if (light) 1f else 0f
+            numbers[8] = if (dirty) -1f else if (bright) 1f + RelayPresentation.coverBrightest else if (light) 1f else 0f
             numbers[9] = wear
             numbers[10] = pattern
             drawRect(brush(numbers))
@@ -281,6 +285,7 @@ private fun MaterialOnCover(material: CoverMaterial, shine: Float, wear: Float, 
     Pass(lights, light = true)
     // Added light ends at normal white on phones, so this is laid over the cover and not added to it.
     if (brighter && brights != null) Pass(brights, light = false, bright = true)
+    if (wear > 0f && material != CoverMaterial.NONE && dirt != null) Pass(dirt, light = false, dirty = true)
 }
 
 /** An album's cover is worn in the same places every time it is seen. */

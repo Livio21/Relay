@@ -97,7 +97,7 @@ internal fun PlaylistDetailScreen(
         inset = 16.dp,
         buttons = { SortButton(sort.playlistLabel, "playlist") { sorting = true } },
     ) { controls ->
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize().scrollsFor(order, list), contentPadding = PaddingValues(bottom = LocalStripRoom.current)) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().scrollsFor(order, list).underTitle(), contentPadding = pageRoom()) {
             item(key = "header") {
                 Column {
                     CollectionHeader(
@@ -200,7 +200,7 @@ internal fun PlaylistScreen(
         search = StripSearch("search playlists", query) { query = it }.takeIf { playlists.isNotEmpty() },
         inset = 16.dp,
         buttons = { SortButton(sort.label, "playlists") { sorting = true } },
-    ) { controls -> Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalStripRoom.current)) {
+    ) { controls -> Column(modifier = Modifier.pageScroll()) {
         if (playlists.isNotEmpty() && LocalLandscape.current) {
             controls()
             Rule()

@@ -173,8 +173,7 @@ internal fun ExtensionsScreen(
     when (submenu) {
         ExtensionsSubmenu.REPOSITORIES -> Column(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .pageScroll()
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         ) {
             PageTitle(submenu.title)
@@ -332,9 +331,8 @@ internal fun ExtensionCatalogScreen(
                     onDragCancel = { pullDistance = 0f },
                 )
             }
-            .verticalScroll(scrollState)
-            .padding(16.dp)
-            .padding(bottom = LocalStripRoom.current),
+            .pageScroll(scrollState)
+            .padding(16.dp),
     ) {
         controls()
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
@@ -635,8 +633,7 @@ private fun ExtensionDetailsScreen(
 
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .pageScroll()
             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
         PageTitle(entry.name)
@@ -1030,10 +1027,8 @@ private fun SourceSearchScreen(
     ) { controls ->
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = 16.dp)
-                .padding(bottom = LocalStripRoom.current),
+                .pageScroll()
+                .padding(vertical = 16.dp),
         ) {
             PageTitle("search", Modifier.padding(horizontal = 16.dp))
             controls()
@@ -1253,8 +1248,9 @@ private fun SourcesRootScreen(
     ) { controls -> Column(modifier = Modifier.fillMaxSize()) {
         controls()
         if (LocalLandscape.current) Rule()
+        Below(LocalLandscape.current) {
         val scroll = key(tab) { rememberScrollState() }
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = LocalStripRoom.current)) {
+        Column(modifier = Modifier.pageScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (tab == 0) {
                 if (componentUpdates.isNotEmpty() && search.isEmpty) {
                     Row(
@@ -1408,6 +1404,7 @@ private fun SourcesRootScreen(
                 }
             }
         }
+        }
     } }
 }
 
@@ -1502,7 +1499,7 @@ private fun RepositoryBrowseScreen(
         tabs = StripTabs(RepositoryBrowseFilter.entries.map { it.label }, filter.ordinal, { "Show $it sources" }) { filter = RepositoryBrowseFilter.entries[it] },
         search = StripSearch("search this repository", query) { query = it },
     ) { controls -> Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp + LocalStripRoom.current),
+        modifier = Modifier.pageScroll().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
         PageTitle(repository.name)
         BasicText(

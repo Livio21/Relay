@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -128,19 +130,28 @@ internal fun rememberPull(open: Boolean = false): Pull {
 
 /**
  * Blurs and darkens what has moved up behind the title in the top [height], as far as [amount]
- * says. At rest there is nothing behind the title and nothing extra is drawn.
+ * says. At rest there is nothing behind the title and nothing extra is drawn. Without an [amount] only
+ * what is really there gets darker, so a list needs not say how far it has moved.
  */
 @Composable
-internal fun Modifier.frostedTop(height: Dp, amount: () -> Float): Modifier {
+internal fun Modifier.frostedTop(height: Dp, amount: (() -> Float)? = null): Modifier {
     val sharp = rememberGraphicsLayer()
     val frost = rememberGraphicsLayer()
     return drawWithContent {
-        val shown = amount()
+        val shown = amount?.invoke() ?: 1f
         if (shown <= 0f || height <= 0.dp) return@drawWithContent drawContent()
         val top = height.toPx()
         sharp.record { this@drawWithContent.drawContent() }
         clipRect(top = top) { drawLayer(sharp) }
+        val shade = if (blurIsDrawn) FROST_SHADE else PLAIN_SHADE
         clipRect(bottom = top) {
+            if (amount == null) {
+                val radius = if (blurIsDrawn) FROST.toPx() else 0f
+                if (radius > 0f) frost.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+                frost.record(size = IntSize(size.width.toInt(), (top + radius * 2).toInt())) { drawLayer(sharp) }
+                frost.colorFilter = ColorFilter.tint(RelayColors.Ink.copy(alpha = shade), BlendMode.SrcAtop)
+                return@clipRect drawLayer(frost)
+            }
             if (blurIsDrawn) {
                 val radius = FROST.toPx()
                 frost.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
@@ -150,7 +161,7 @@ internal fun Modifier.frostedTop(height: Dp, amount: () -> Float): Modifier {
             } else {
                 drawLayer(sharp)
             }
-            drawRect(RelayColors.Ink, alpha = (if (blurIsDrawn) FROST_SHADE else PLAIN_SHADE) * (shown * 4f).coerceAtMost(1f))
+            drawRect(RelayColors.Ink, alpha = shade * (shown * 4f).coerceAtMost(1f))
         }
     }
 }

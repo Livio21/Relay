@@ -9,7 +9,7 @@ import okio.Path
 /** The songs of one folder as they were last read, kept in [file], so that a start needn't read them all again. */
 class RememberedSongs(private val files: FileSystem, private val file: Path) {
     @Serializable
-    private class Kept(val folder: String, val songs: List<Track>)
+    private class Kept(val folder: String, val songs: List<Track>, val reading: Int = 0)
 
     private var kept: Kept? = null
 
@@ -20,9 +20,12 @@ class RememberedSongs(private val files: FileSystem, private val file: Path) {
         return last?.takeIf { it.folder == folder }?.songs.orEmpty().associateBy { it.id }
     }
 
+    /** False when a newer Relay finds more in a file than the one that kept these songs did. */
+    val readInFull: Boolean get() = kept?.reading == READING
+
     fun keep(folder: String, songs: List<Track>) {
-        if (kept?.folder == folder && kept?.songs == songs) return
-        val latest = Kept(folder, songs)
+        if (readInFull && kept?.folder == folder && kept?.songs == songs) return
+        val latest = Kept(folder, songs, READING)
         kept = latest
         // A library that can't be kept is only read again.
         runCatching {
@@ -35,6 +38,8 @@ class RememberedSongs(private val files: FileSystem, private val file: Path) {
     }
 
     private companion object {
+        /** Goes up when reading a file finds more than before. 1: the year of FLAC and Ogg songs. */
+        const val READING = 1
         val json = Json { ignoreUnknownKeys = true }
     }
 }

@@ -37,11 +37,12 @@ class LocalMusicSource(
         val downloadsDirectory = RelayStorage.downloadsDirectory(context, rootUri)
         val files = listOfNotNull(musicDirectory, downloadsDirectory).flatMap { songFiles(it.uri) }.distinctBy { it.uri }
         val known = saved.songs(rootUri.toString())
+        val readInFull = saved.readInFull
         val firstTime = files.none { it.uri.toString() in known }
         val now = System.currentTimeMillis()
         val songs = files.mapNotNull { file ->
             val before = known[file.uri.toString()]
-            val song = before?.takeIf { it.sourceRevision == file.revision && it.hasItsCover() } ?: read(file) ?: return@mapNotNull null
+            val song = before?.takeIf { it.sourceRevision == file.revision && it.hasItsCover() && (it.releaseDate != null || readInFull) } ?: read(file) ?: return@mapNotNull null
             song.copy(addedAtEpochMs = addedAt(before != null, before?.addedAtEpochMs, file.modifiedMs, firstTime, now))
         }
         saved.keep(rootUri.toString(), songs)
@@ -100,7 +101,7 @@ class LocalMusicSource(
                 artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty(),
                 album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM),
                 albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
-                releaseDate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR),
+                releaseDate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR) ?: retriever.dateTag(),
                 durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull(),
                 artworkUri = artwork,
                 artworkHue = embeddedArtwork?.let(::artworkHue),
@@ -139,6 +140,13 @@ class LocalMusicSource(
             DocumentsContract.Document.COLUMN_SIZE,
         )
     }
+}
+
+/** FLAC and Ogg songs keep their year as a date. Elsewhere that field is when the file was made. */
+private fun MediaMetadataRetriever.dateTag(): String? {
+    val type = extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE).orEmpty()
+    if (listOf("flac", "ogg", "vorbis", "opus").none { it in type }) return null
+    return extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.trim()?.takeIf { it.length in 4..64 }
 }
 
 private fun String?.isAudioFileName(): Boolean = this

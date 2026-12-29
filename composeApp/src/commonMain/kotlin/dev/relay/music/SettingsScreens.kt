@@ -86,6 +86,7 @@ import dev.relay.music.wallpaper.label
 import dev.relay.music.wallpaper.withMetadataShown
 import dev.relay.music.wallpaper.withSoundReactive
 import dev.relay.music.wallpaper.withVisualizer
+import dev.relay.music.playback.offeredShuffles
 import dev.relay.music.settings.activeShuffleProfile
 import dev.relay.music.settings.withActiveShuffleProfile
 import dev.relay.music.settings.withActiveShuffleProfileId
@@ -181,7 +182,7 @@ internal fun SettingsScreen(
     features: Set<HostFeature> = HostFeature.entries.toSet(),
 ) {
     if (submenu == null) {
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
+        Column(modifier = Modifier.pageScroll().padding(vertical = 16.dp)) {
             SettingsSubmenu.entries.forEach { item ->
                 val offered = when (item) {
                     SettingsSubmenu.AUDIO -> onAudioSettingsChange != null && HostFeature.SOUND_EFFECTS in features
@@ -202,8 +203,7 @@ internal fun SettingsScreen(
     }
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .pageScroll()
             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
         PageTitle(submenu.title)
@@ -399,13 +399,14 @@ internal fun PlaybackSettings(
                 }
                 about?.let { BasicText(it, style = RelayType.Metadata, modifier = Modifier.padding(top = 8.dp)) }
             }
+            val offered = offeredShuffles(settings.shuffleProfiles)
             // Null stands for a new profile, which is made and used at once.
             PickerRow(
                 "shuffle profile",
-                settings.shuffleProfiles.map { it.id } + null,
+                offered.map { it.id } + null,
                 profile.id as String?,
                 "Choose a saved shuffle profile",
-                name = { id -> settings.shuffleProfiles.firstOrNull { it.id == id }?.name ?: "new profile" },
+                name = { id -> offered.firstOrNull { it.id == id }?.name ?: "new profile" },
             ) { id ->
                 onChange(
                     if (id == null) settings.withActiveShuffleProfile(newShuffleProfile(settings.shuffleProfiles))

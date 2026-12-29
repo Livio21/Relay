@@ -3,8 +3,10 @@ package dev.relay.music.library
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import dev.relay.music.model.Track
 import java.io.File
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -70,6 +72,20 @@ internal object RelayArtwork {
     private const val UNUSED_KEPT_MS = 7 * 24 * 60 * 60 * 1000L
 }
 
+/**
+ * The colour of each cover that isn't known yet, such as one the listener chose. Covers are named by
+ * their content or chosen anew, so an address is looked at once.
+ */
+internal fun List<Track>.withCoverHues(): List<Track> = map { track ->
+    if (track.artworkHue != null) return@map track
+    val file = RelayArtwork.fileOf(track.artworkUri) ?: return@map track
+    val hue = coverHues.getOrPut(file.path) { runCatching { artworkHue(file.readBytes()) }.getOrNull() ?: NO_HUE }
+    if (hue == NO_HUE) track else track.copy(artworkHue = hue)
+}
+
+private val coverHues = ConcurrentHashMap<String, Int>()
+private const val NO_HUE = -1
+
 /** The main colour of a cover in degrees, for rainbow shuffle. Null for grey or unreadable covers. */
 internal fun artworkHue(bytes: ByteArray): Int? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -95,7 +111,7 @@ internal fun artworkHue(bytes: ByteArray): Int? {
             x += cos(Math.toRadians(hsv[0].toDouble())) * weight
             y += sin(Math.toRadians(hsv[0].toDouble())) * weight
         }
-        if (x == 0.0 && y == 0.0) null else ((Math.toDegrees(atan2(y, x)) + 360) % 360).roundToInt()
+        if (x == 0.0 && y == 0.0) null else ((Math.toDegrees(atan2(y, x)) + 360) % 360).roundToInt() % 360
     } finally {
         bitmap.recycle()
     }

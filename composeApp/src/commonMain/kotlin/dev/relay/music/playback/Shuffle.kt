@@ -1,6 +1,7 @@
 package dev.relay.music.playback
 
 import dev.relay.music.model.Track
+import dev.relay.music.searchText
 import kotlin.random.Random
 import okio.ByteString.Companion.toByteString
 
@@ -32,9 +33,32 @@ fun newShuffleProfile(existing: List<ShuffleProfile>): ShuffleProfile {
     return ShuffleProfile(id = "profile-$number", name = "PROFILE $number")
 }
 
+/** The ways of shuffling that are always there to choose, besides what the listener made. */
+val builtInShuffles = listOf(
+    ShuffleProfile(id = "by-artist", name = "BY ARTIST", rules = listOf(ShuffleGrouping.ARTIST)),
+    ShuffleProfile(id = "by-album", name = "BY ALBUM", rules = listOf(ShuffleGrouping.ALBUM)),
+    ShuffleProfile(id = "by-year", name = "BY YEAR", rules = listOf(ShuffleGrouping.RELEASE_DATE)),
+    ShuffleProfile(id = "by-colour", name = "BY COLOUR", rules = listOf(ShuffleGrouping.RAINBOW)),
+)
+
+/** [saved] and the built-in ones that aren't among them yet. */
+fun offeredShuffles(saved: List<ShuffleProfile>): List<ShuffleProfile> =
+    (saved + builtInShuffles.filter { built -> saved.none { it.id == built.id || it.rules == built.rules } }).let {
+        if (saved.size < MAX_PROFILES) it else saved
+    }
+
+/** Whether a queue shuffled with this has another order than one shuffled with [other]. A new name has not. */
+fun ShuffleProfile.ordersLike(other: ShuffleProfile): Boolean =
+    rules == other.rules && seed == other.seed && (rules.isEmpty() || missingValue == other.missingValue)
+
 /**
- * A Fisher-Yates permutation driven by Relay's specified PRNG. The currently playing track stays
- * at the head; rules order metadata groups and shuffle only inside a matching group.
+ * A Fisher-Yates permutation driven by Relay's specified PRNG. The current track stays at the head.
+ *
+ * With rules, songs that belong together play together, in shuffled order among themselves:
+ * - by artist, album or album artist, the artists or albums follow each other in random order;
+ * - by title, year or colour, the letters, years or colours follow each other in their own order.
+ *
+ * The queue goes on from the current track's group, and an ordered one comes round again at its end.
  */
 fun shuffledQueue(
     queue: List<Track>,
@@ -43,23 +67,64 @@ fun shuffledQueue(
     seedOverride: Long? = null,
 ): List<Track> {
     if (queue.size < 2) return queue
-    val random = RelayShuffleRandom(seedOverride ?: profile.seed ?: Random.nextLong())
+    val seed = seedOverride ?: profile.seed
+    val random = RelayShuffleRandom(seed ?: Random.nextLong())
     val current = queue.getOrNull(currentIndex)
-    val remaining = if (current == null) queue.toMutableList() else {
-        queue.filterIndexed { index, _ -> index != currentIndex }.toMutableList()
-    }
-    val rules = profile.rules.distinct()
-    val shuffled = if (rules.isEmpty()) {
-        remaining.also { it.fisherYates(random) }
-    } else {
-        remaining
-            .groupBy { it.groupKey(rules, profile.missingValue) }
-            .toList()
-            .sortedBy { it.first }
-            .flatMap { (_, group) -> group.toMutableList().also { it.fisherYates(random) } }
-    }
-    return if (current == null) shuffled else listOf(current) + shuffled
+    val others = if (current == null) queue else queue.filterIndexed { index, _ -> index != currentIndex }
+    // A saved seed gives one order for the same songs, whatever order they stand in now.
+    val remaining = if (seed == null) others else others.sortedWith(compareBy({ it.sourceId }, { it.id }))
+    return listOfNotNull(current) + remaining.grouped(profile.rules.distinct(), profile.missingValue, current, random)
 }
+
+private fun List<Track>.grouped(
+    rules: List<ShuffleGrouping>,
+    missing: MissingShuffleValue,
+    current: Track?,
+    random: RelayShuffleRandom,
+): List<Track> {
+    val rule = rules.firstOrNull() ?: return toMutableList().also { it.fisherYates(random) }
+    val groups = groupBy { it.groupOf(rule) }
+    val here = current?.groupOf(rule)
+    val known = groups.keys.filterNotNull()
+    val sorted = known.sorted()
+    val order = if (rule.isOrdered) {
+        if (here == null) sorted else sorted.filter { it >= here } + sorted.filter { it < here }
+    } else {
+        val mixed = known.toMutableList().also { it.fisherYates(random) }
+        if (here != null && here in groups) listOf(here) + (mixed - here) else mixed
+    }
+    val unknownAt = when {
+        null !in groups -> null
+        current != null && here == null -> 0
+        missing == MissingShuffleValue.LAST -> order.size
+        else -> if (here != null && here in groups) 1 else 0
+    }
+    val all = if (unknownAt == null) order else order.take(unknownAt) + null + order.drop(unknownAt)
+    return all.flatMap { group ->
+        groups.getValue(group).grouped(rules.drop(1), missing, current?.takeIf { group == here }, random)
+    }
+}
+
+private val ShuffleGrouping.isOrdered
+    get() = this == ShuffleGrouping.TITLE || this == ShuffleGrouping.RELEASE_DATE || this == ShuffleGrouping.RAINBOW
+
+/** The group of this track under [rule], in a form that sorts in the group's own order. Null when it isn't known. */
+private fun Track.groupOf(rule: ShuffleGrouping): String? = when (rule) {
+    ShuffleGrouping.ARTIST -> artist.asGroup()
+    ShuffleGrouping.ALBUM_ARTIST -> albumArtist.asGroup() ?: artist.asGroup()
+    // Two artists can have an album of the same name.
+    ShuffleGrouping.ALBUM -> album.asGroup()?.let { it + "\u0001" + (albumArtist.asGroup() ?: artist.asGroup().orEmpty()) }
+    ShuffleGrouping.TITLE -> title.asGroup()?.first()?.let { if (it.isLetter()) it.toString() else "#" }
+    ShuffleGrouping.RELEASE_DATE -> releaseDate?.let { YEAR.find(it)?.value }
+    ShuffleGrouping.RAINBOW -> artworkHue?.takeIf { it in 0..359 }
+        ?.let { ((it + COLOUR_BAND / 2) % 360 / COLOUR_BAND).toString().padStart(2, '0') }
+}
+
+private fun String?.asGroup(): String? = this?.trim()?.let(::searchText)?.ifEmpty { null }
+
+private const val MAX_PROFILES = 32
+private const val COLOUR_BAND = 30
+private val YEAR = Regex("(19|20)\\d{2}")
 
 /** The start index of "play all": no track was chosen, so with shuffle on any of them may be first. */
 const val PLAY_ALL = -1
@@ -82,21 +147,6 @@ fun unshuffledQueue(queue: List<Track>, currentIndex: Int, startedOrder: List<Tr
     val added = waiting.values.flatten().sortedBy { it.index }
     val order = restored + added
     return QueueEdit(order.map { it.value }, order.indexOfFirst { it.index == currentIndex })
-}
-
-fun Track.groupKey(rules: List<ShuffleGrouping>, missingValue: MissingShuffleValue): String =
-    rules.joinToString("\u0001") { rule -> groupValue(rule, missingValue) }
-
-private fun Track.groupValue(rule: ShuffleGrouping, missingValue: MissingShuffleValue): String {
-    val value = when (rule) {
-        ShuffleGrouping.ARTIST -> artist
-        ShuffleGrouping.ALBUM -> album
-        ShuffleGrouping.TITLE -> title
-        ShuffleGrouping.ALBUM_ARTIST -> albumArtist
-        ShuffleGrouping.RELEASE_DATE -> releaseDate
-        ShuffleGrouping.RAINBOW -> artworkHue?.takeIf { it in 0..359 }?.toString()?.padStart(3, '0')
-    }?.trim()?.lowercase().orEmpty()
-    return value.ifEmpty { if (missingValue == MissingShuffleValue.FIRST) "\u0000" else "\uFFFF" }
 }
 
 /** Derives a stable seed and short fingerprint from original image bytes and an optional salt. */

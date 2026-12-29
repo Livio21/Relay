@@ -18,6 +18,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.key
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -83,10 +87,10 @@ internal fun AlbumBrowser(
         BrowseEmpty(emptyMessage, modifier)
         return
     }
-    val room = PaddingValues(bottom = LocalStripRoom.current)
+    val room = pageRoom()
     AlbumOptions(songs, modifier.fillMaxSize()) { onHold ->
         if (density == LibraryDensity.LIST) {
-            LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = room) {
+            LazyColumn(modifier = Modifier.fillMaxSize().underTitle(), contentPadding = room) {
                 items(albums, key = { it.key }) { album ->
                     AlbumListRow(album, current = album.key == currentAlbumKey, onOpen = onOpen, onHold = onHold)
                     Rule()
@@ -98,7 +102,7 @@ internal fun AlbumBrowser(
             columns = (if (density == LibraryDensity.THREE) 3 else 2).let { across ->
                 if (LocalLandscape.current) GridCells.Adaptive(UPRIGHT_WIDTH / across) else GridCells.Fixed(across)
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().underTitle(),
             contentPadding = room,
         ) {
             items(albums, key = { it.key }) { album ->
@@ -140,7 +144,7 @@ internal fun ArtistSections(
         BrowseEmpty("No artists found.", modifier)
         return
     }
-    WithSongOptions(songs, modifier.fillMaxSize()) { hold -> LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalStripRoom.current)) {
+    WithSongOptions(songs, modifier.fillMaxSize()) { hold -> LazyColumn(modifier = Modifier.fillMaxSize().underTitle(), contentPadding = pageRoom()) {
         items(artists, key = { it.key }) { artist ->
             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Row(
@@ -360,41 +364,43 @@ internal fun ArtistDetail(
         meta = "${albumCountLabel(artist.albumCount)} · ${trackCountLabel(artist.trackCount)} · ${formatDuration(artist.durationMs)}",
         playDescription = "Play all tracks by ${artist.name}",
         onPlay = { onPlayIndex(PLAY_ALL) },
-    ) {
-        if (picture != null) {
+        above = {
+            if (picture != null) {
+                BasicText(
+                    "Picture: ${picture.credit}",
+                    style = RelayType.Metadata,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClickLabel = "Open the picture's page") { onOpenPicturePage(picture.pageUrl) }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+                Rule()
+            }
+            if (artist.albums.isNotEmpty()) {
+                BasicText(
+                    "ALBUMS",
+                    style = RelayType.Track,
+                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(artist.albums, key = { it.key }) { album ->
+                        AlbumCard(album, width = 156.dp, showArtist = false, onOpen = onOpenAlbum, onHold = onHold)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Rule()
+            }
             BasicText(
-                "Picture: ${picture.credit}",
-                style = RelayType.Metadata,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button, onClickLabel = "Open the picture's page") { onOpenPicturePage(picture.pageUrl) }
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            )
-            Rule()
-        }
-        if (artist.albums.isNotEmpty()) {
-            BasicText(
-                "ALBUMS",
+                "TRACKS",
                 style = RelayType.Track,
                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
             )
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(artist.albums, key = { it.key }) { album ->
-                    AlbumCard(album, width = 156.dp, showArtist = false, onOpen = onOpenAlbum, onHold = onHold)
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Rule()
-        }
-        BasicText(
-            "TRACKS",
-            style = RelayType.Track,
-            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
-        )
+        },
+    ) {
         songList(artist.tracks, playAtIndex(artist.tracks, onPlayIndex), "", Modifier.weight(1f))
     }
 }
@@ -456,6 +462,8 @@ internal fun CollectionDetail(
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+    /** What else stands above the songs. */
+    above: @Composable ColumnScope.() -> Unit = {},
     trackContent: @Composable ColumnScope.() -> Unit,
 ) {
     HeaderAndList(
@@ -472,33 +480,35 @@ internal fun CollectionDetail(
             )
             if (!LocalLandscape.current) Rule()
         },
+        above = above,
         list = trackContent,
     )
 }
 
-/** The header above the list, or beside it when the phone is held sideways. A turn keeps the list where it was. */
+/**
+ * The header above the list, or beside it when the phone is held sideways. Upright the header scrolls away
+ * with the rows, so the [list] draws it: every list used here starts with [LocalListHeader]. A turn keeps the
+ * list where it was.
+ */
 @Composable
 internal fun HeaderAndList(
     modifier: Modifier = Modifier,
     header: @Composable ColumnScope.() -> Unit,
+    above: @Composable ColumnScope.() -> Unit = {},
     list: @Composable ColumnScope.() -> Unit,
 ) {
     val landscape = LocalLandscape.current
-    Layout(
-        modifier = modifier.fillMaxSize(),
-        content = {
-            Column(Modifier.verticalScroll(rememberScrollState(), enabled = landscape), content = header)
-            Column(content = list)
-        },
-    ) { (top, below), constraints ->
-        val across = if (landscape) minOf(SIDE_HEADER.roundToPx(), constraints.maxWidth / 2) else constraints.maxWidth
-        val head = top.measure(Constraints(minWidth = across, maxWidth = across, maxHeight = constraints.maxHeight))
-        val x = if (landscape) across else 0
-        val y = if (landscape) 0 else head.height
-        val rest = below.measure(Constraints.fixed(constraints.maxWidth - x, constraints.maxHeight - y))
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            head.place(0, 0)
-            rest.place(x, y)
+    Row(modifier.fillMaxSize()) {
+        if (landscape) Column(Modifier.widthIn(max = SIDE_HEADER).pageScroll(), content = header)
+        key("list") {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                CompositionLocalProvider(LocalListHeader provides {
+                    Column {
+                        if (!landscape) header()
+                        above()
+                    }
+                }) { list() }
+            }
         }
     }
 }

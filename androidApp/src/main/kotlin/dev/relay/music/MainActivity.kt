@@ -68,6 +68,7 @@ import dev.relay.music.library.RemoteTrackDownloadClient
 import dev.relay.music.library.SongDownloads
 import dev.relay.music.library.RemoteTrackDownloadResult
 import dev.relay.music.library.RelayArtwork
+import dev.relay.music.library.withCoverHues
 import dev.relay.music.library.RewriteResult
 import dev.relay.music.model.changesFrom
 import dev.relay.music.library.filledFrom
@@ -192,6 +193,7 @@ import dev.relay.music.model.resolveEffectiveMetadata
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
 import dev.relay.music.settings.RelaySettings
+import dev.relay.music.playback.ordersLike
 import dev.relay.music.settings.activeShuffleProfile
 import dev.relay.music.settings.BackupSchedule
 import dev.relay.music.update.AvailableComponent
@@ -664,7 +666,7 @@ class MainActivity : ComponentActivity() {
                 messenger.info("Could not read that image.", longLength = true)
                 return@launch
             }
-            settingsStore.save(
+            saveAudioSettings(
                 relaySettings.copy(
                     shuffleProfiles = relaySettings.shuffleProfiles.map { existing ->
                         if (existing.id == relaySettings.activeShuffleProfile().id) {
@@ -1129,6 +1131,11 @@ class MainActivity : ComponentActivity() {
 
     private fun saveAudioSettings(settings: RelaySettings) {
         playerEngine.setPlaybackSpeed(settings.playbackSpeed)
+        val before = relaySettings.activeShuffleProfile()
+        relaySettings = settings
+        val playback = playerEngine.state.value
+        val reorders = playback.shuffleEnabled && playback.queue.size > 1
+        if (reorders && !settings.activeShuffleProfile().ordersLike(before)) shuffleQueue()
         activityScope.launch(Dispatchers.IO) {
             settingsStore.save(settings)
         }
@@ -1215,7 +1222,8 @@ class MainActivity : ComponentActivity() {
         val originals = sourceTracks.map { it.resolveEffectiveMetadata(trustedSource = downloads.layerFor(it)).track }
         originalTracks = originals.associateBy { it.key() }
         songsToFix = downloadsToFix(sourceTracks, downloads).filterNot { it.id in unfixableSongs }
-        tracks = originals.map { it.withMetadataOverride(overrides[it.key()]?.asOverride()) }
+        val edited = originals.map { it.withMetadataOverride(overrides[it.key()]?.asOverride()) }
+        tracks = withContext(Dispatchers.IO) { edited.withCoverHues() }
         libraryState = LibraryUiState.Ready
         playerEngine.refreshMetadata(tracks)
     }

@@ -2,14 +2,14 @@ package dev.relay.music.ui
 
 /**
  * The materials that can lie on a cover, lit by one lamp and a window that stay where they are while
- * the cover turns. It is drawn twice, once for what it hides and once for the light it adds, because
+ * the cover turns. It is drawn once for what it hides and once for the light it adds, because
  * light that is brighter than its own opacity is not drawn alike on every phone.
  */
 internal const val COVER_MATERIAL_SHADER = """
 uniform float v[11];
 // 0,1 size in pixels   2,3 tilt in radians, right side and bottom sinking
 // 4,5 how far the light has followed the finger, -1 to 1   6 material, 0 for none   7 shine, 1 is normal
-// 8 is 0 for what the material hides of the cover, 1 for the light it adds, and above 2 for its
+// 8 is -1 for the dirt and rubbed spots, which stay as they are however the light falls, 0 for what the material hides of the cover, 1 for the light it adds, and above 2 for its
 // brightest parts alone, 1 more than how bright they get (1 is normal white)
 // 9 how worn it is, 0 to 1   10 which pattern of wear
 
@@ -35,11 +35,101 @@ float line(float2 u, float2 a, float2 b) {
     float2 to = u - a;
     return length(to - along * clamp(dot(to, along) / dot(along, along), 0.0, 1.0));
 }
+float uneven(float2 p) {
+    return 0.55 * cloud(p) + 0.28 * cloud(p * 2.03 + 17.0) + 0.17 * cloud(p * 4.1 + 31.0);
+}
+// Hairlines: one short bent scratch in some of the squares of a turned grid. x how much of one is here, y and z which way it runs.
+float3 hairline(float2 u, float turn, float many, float n, float often) {
+    float2x2 round = float2x2(cos(turn), sin(turn), -sin(turn), cos(turn));
+    float2 g = round * u * many + n;
+    float2 cell = floor(g);
+    float2 f = fract(g) - 0.5;
+    if (speck(cell + 5.0) > often) return float3(0.0);
+    float lean = (speck(cell + 11.0) - 0.5) * 2.4;
+    float2 way = float2(cos(lean), sin(lean));
+    float2 side = float2(-way.y, way.x);
+    float along = dot(f, way);
+    float reach = 0.10 + 0.34 * speck(cell + 23.0);
+    float bow = (speck(cell + 37.0) - 0.5) * 0.7;
+    float off = abs(dot(f, side) - (speck(cell + 41.0) - 0.5) * 0.3 - bow * along * along);
+    float thin = many * (0.00045 + 0.0008 * speck(cell + 53.0));
+    // It is pressed in hardest in the middle and runs out at both ends.
+    float press = max(0.0, 1.0 - along * along / (reach * reach));
+    float mark = (1.0 - smoothstep(thin * 0.3, thin * 1.7, off)) * press * (0.35 + 0.65 * speck(cell + 67.0));
+    return float3(mark, cos(turn) * way.x - sin(turn) * way.y, sin(turn) * way.x + cos(turn) * way.y);
+}
 float glow(float2 d, float wide) { return exp(-dot(d, d) / (wide * wide)); }
+
+bool isHard(float kind) { return (kind > 0.5 && kind < 1.5) || (kind > 3.5 && kind < 4.5) || (kind > 6.5 && kind < 8.5); }
+// Most is worn near the edges, where a hand or a shelf rubs, and in a few patches.
+float handling(float2 p, float edge) {
+    return smoothstep(0.38, 0.72, 0.65 * cloud(p * 1.7 + v[10]) + 0.35 * cloud(p * 4.3 + v[10])) + 0.7 * (1.0 - smoothstep(0.0, 0.16, edge));
+}
+// A fold across a corner: how near it is, and which way it runs. It is straight unless the spot was bent before.
+float3 fold(float2 u, float n) {
+    float2 c = float2(step(0.5, speck(float2(n, 4.4))), step(0.5, speck(float2(n, 8.8))));
+    float2 inward = 1.0 - 2.0 * c;
+    float one = 0.10 + 0.26 * speck(float2(n, 6.1));
+    float two = 0.10 + 0.26 * speck(float2(n, 2.6));
+    return float3(line(u, c + float2(inward.x * one, 0.0), c + float2(0.0, inward.y * two)), normalize(float2(inward.x * two, inward.y * one)));
+}
+float2 bentLine(float2 uv, float n) { return uv + 0.045 * (float2(cloud(uv * 5.0 + n), cloud(uv * 5.0 + n + 30.0)) - 0.5); }
+float4 over(float4 below, float3 colour, float much) { return below * (1.0 - much) + float4(colour * much, much); }
+
+float4 dirt(float2 uv, float2 p, float edge) {
+    float worn = v[9];
+    float seed = v[10];
+    float kind = v[6];
+    float2 corner = max(abs(p) - 0.90, float2(0.0));
+    float rough = 0.45 * cloud(p * 7.0 + seed) + 0.33 * cloud(p * 34.0 + seed) + 0.22 * cloud(p * 90.0 + seed);
+    float smear = smoothstep(0.42, 0.78, uneven(float2(p.x * 2.0 + p.y * 1.4, p.y * 6.0 - p.x * 3.0) + seed + 20.0));
+    float4 all = float4(0.0);
+    if (isHard(kind)) {
+        // A greasy film where a hand held it, dirt along the edges, in the corners and in the hinge, and dust on the rest.
+        float film = smoothstep(0.46, 0.74, uneven(p * 1.3 + seed + 60.0)) * (0.7 + 0.3 * cloud(p * 46.0 + seed));
+        all = over(all, float3(0.13, 0.13, 0.12), 0.20 * film * worn);
+        float settles = exp(-edge * 46.0) + 0.8 * smoothstep(0.02, 0.15, corner.x + corner.y);
+        if (kind < 1.5) settles += 0.9 * exp(-abs(uv.x - 0.086) * 210.0) + 0.35 * step(uv.x, 0.082);
+        float grit = uneven(p * 9.0 + seed + 90.0) * (0.55 + 0.45 * cloud(p * 120.0 + seed));
+        float grime = clamp((settles * (0.25 + 1.5 * grit) + 0.34 * smear * (0.5 + grit)) * worn, 0.0, 0.9);
+        all = over(all, float3(0.110, 0.090, 0.066), 0.72 * grime);
+        float2 grid = uv * 150.0 + seed;
+        float2 mote = fract(grid) - 0.2 - 0.6 * float2(speck(floor(grid) + 3.0), speck(floor(grid) + 9.0));
+        float dusty = step(1.0 - 0.10 * worn * (0.4 + handling(p, edge)), speck(floor(grid) + 71.0)) * (1.0 - smoothstep(0.06, 0.20, length(mote)));
+        all = over(all, float3(0.62, 0.60, 0.55), 0.30 * dusty);
+        float nick = (1.0 - smoothstep(0.0, 0.007 * worn, edge + 0.006 * rough)) * smoothstep(0.60, 0.72, cloud(p * 13.0 + seed + 40.0));
+        return over(all, float3(0.85), 0.40 * nick);
+    }
+    // Card has darkened unevenly, most where it was held, with a few spots of age.
+    float held = exp(-edge * 9.0) + 0.8 * smoothstep(0.0, 0.10, corner.x + corner.y);
+    float stain = smoothstep(0.34, 0.72, uneven(p * 2.1 + seed + 90.0));
+    float spots = smoothstep(0.80, 0.93, cloud(p * 15.0 + seed + 70.0)) * smoothstep(0.45, 0.7, cloud(p * 3.0 + seed + 9.0));
+    float grime = clamp((0.16 + 0.50 * held) * stain + 0.20 * smear + 0.30 * spots, 0.0, 0.75) * worn;
+    all = over(all, float3(0.18, 0.14, 0.09), 0.72 * grime);
+    // The print goes first at the edges and corners, then along a few folds and over the record.
+    float reach = 0.022 * worn;
+    float bare = 1.0 - smoothstep(0.35 * reach, reach, edge + 0.020 * (rough - 0.42));
+    bare = max(bare, smoothstep(0.10, 0.16, corner.x + corner.y + 0.10 * (rough - 0.5) + 0.07 * worn - 0.04));
+    float2 shakes = 0.008 * (float2(cloud(uv * 40.0 + seed), cloud(uv * 40.0 + seed + 30.0)) - 0.5);
+    for (int i = 0; i < 3; i++) {
+        float n = float(i) + seed;
+        float there = smoothstep(0.25 + 0.25 * float(i), 0.45 + 0.25 * float(i), worn);
+        if (there > 0.0) {
+            float off = fold(bentLine(uv, n) + shakes, n).x;
+            bare = max(bare, there * (1.0 - smoothstep(0.0004, 0.0012 + 0.0045 * rough * rough, off)) * smoothstep(0.22, 0.62, rough));
+        }
+    }
+    float away = length(p);
+    float ring = exp(-(away - 0.88) * (away - 0.88) * 1100.0) + 0.3 * exp(-(away - 0.30) * (away - 0.30) * 1800.0);
+    bare = max(bare, ring * (0.35 + 0.65 * smoothstep(0.35, 0.75, rough)) * smoothstep(0.25, 0.7, cloud(p * 38.0 + seed)) * smoothstep(0.35, 1.0, worn) * 0.42);
+    float3 card = float3(0.88, 0.84, 0.76) * (0.80 + 0.20 * uneven(p * 30.0)) * (1.0 - 0.55 * grime);
+    return over(all, card, clamp(bare, 0.0, 1.0) * 0.86);
+}
 
 half4 main(float2 at) {
     float2 uv = at / float2(v[0], v[1]);
     float2 p = uv * 2.0 - 1.0;
+    if (v[8] < -0.5) return half4(dirt(uv, p, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y))));
     float cx = cos(v[2]); float sx = sin(v[2]);
     float cy = cos(v[3]); float sy = sin(v[3]);
     float3 across = float3(cx, 0.0, -sx);
@@ -213,62 +303,37 @@ half4 main(float2 at) {
     cover = clamp(cover * min(much, 1.0), 0.0, 1.0);
     light = clamp(light * much, 0.0, 1.0);
     float worn = v[9];
-    float bare = 0.0;
-    if (worn > 0.0) {
+    if (worn > 0.0 && v[8] > 0.5) {
         float seed = v[10];
-        bool hard = (kind > 0.5 && kind < 1.5) || (kind > 3.5 && kind < 4.5) || (kind > 6.5 && kind < 8.5);
-        float2 corner = max(abs(p) - 0.90, float2(0.0));
-        float rough = 0.6 * cloud(p * 7.0 + seed) + 0.4 * cloud(p * 34.0 + seed);
-        if (hard) {
-            // Scratches show where the light passes over them, and the corners get dull.
+        if (isHard(kind)) {
+            // Fine scratches. Like real ones they light up where they run across the way to the lamp, and all but
+            // vanish elsewhere.
             float2 lit = normalize(d + float2(0.0001));
-            for (int i = 0; i < 14; i++) {
-                float n = float(i) + seed;
-                float there = step((float(i) + 0.5) / 14.0, worn);
-                float2 a = float2(speck(float2(n, 1.3)), speck(float2(n, 7.9)));
-                float turn = 6.2832 * speck(float2(n, 3.1));
-                float size = 0.06 + 0.34 * speck(float2(n, 5.7)) * speck(float2(n, 9.2));
-                float2 way = float2(cos(turn), sin(turn));
-                float2 to = a + way * size + 0.02 * float2(-way.y, way.x) * sin(uv.x * 9.0);
-                float thin = 0.0007 + 0.0011 * speck(float2(n, 2.2));
-                float mark = 1.0 - smoothstep(thin * 0.4, thin * 1.8, line(uv, a, to));
-                float catches = 0.12 + 0.88 * abs(dot(lit, float2(-way.y, way.x))) * glow(d, 0.42);
-                light += there * mark * catches * 0.55;
+            float handled = handling(p, edge);
+            float often = clamp(worn * (0.03 + 0.85 * handled * handled), 0.0, 0.95);
+            float near = 0.10 + 0.90 * glow(d, 0.40);
+            for (int i = 0; i < 5; i++) {
+                float n = float(i);
+                float3 h = hairline(uv, 0.7 + n * 1.27 + seed, 2.2 + n * n * 1.9, seed + n * 19.0, often * (0.55 + 0.11 * n));
+                float faces = abs(dot(lit, float2(-h.z, h.y)));
+                light += float3(0.97, 0.98, 1.0) * h.x * (0.14 + 0.86 * faces * faces) * near * 0.62;
             }
-            float dull = smoothstep(0.03, 0.12, corner.x + corner.y + 0.05 * rough) * worn;
-            float nick = (1.0 - smoothstep(0.0, 0.010 * worn, edge)) * smoothstep(0.62, 0.70, cloud(p * 11.0 + seed + 40.0));
-            light = mix(light, float3(0.34), 0.5 * dull) + 0.45 * nick;
-            cover = clamp(cover + 0.25 * dull + 0.3 * nick, 0.0, 1.0);
         } else {
-            // Card: the print goes first at the edges and corners, then along a few folds and over the record.
-            float reach = 0.022 * worn;
-            bare = 1.0 - smoothstep(0.35 * reach, reach, edge + 0.020 * (rough - 0.42));
-            bare = max(bare, smoothstep(0.10, 0.16, corner.x + corner.y + 0.10 * (rough - 0.5) + 0.07 * worn - 0.04));
+            // The card stands up a little on both sides of a fold.
             for (int i = 0; i < 3; i++) {
                 float n = float(i) + seed;
                 float there = smoothstep(0.25 + 0.25 * float(i), 0.45 + 0.25 * float(i), worn);
-                float2 c = float2(step(0.5, speck(float2(n, 4.4))), step(0.5, speck(float2(n, 8.8))));
-                float2 in2 = 1.0 - 2.0 * c;
-                float one = 0.10 + 0.26 * speck(float2(n, 6.1));
-                float two = 0.10 + 0.26 * speck(float2(n, 2.6));
-                float2 bent = uv + 0.006 * (float2(cloud(uv * 14.0 + seed), cloud(uv * 14.0 + seed + 30.0)) - 0.5);
-                float off = line(bent, c + float2(in2.x * one, 0.0), c + float2(0.0, in2.y * two));
-                bare = max(bare, there * (1.0 - smoothstep(0.0006, 0.0034, off)) * (0.35 + 0.65 * rough));
-                float2 across2 = normalize(float2(in2.x * two, in2.y * one));
-                light += there * 0.16 * glow(d, 0.5) * exp(-off * off * 1600.0) * (0.5 + 0.5 * dot(across2, normalize(lamp - p + float2(0.001))));
+                if (there > 0.0) {
+                    float3 f = fold(bentLine(uv, n), n);
+                    light += there * 0.16 * glow(d, 0.5) * exp(-f.x * f.x * 1600.0) * (0.5 + 0.5 * dot(f.yz, normalize(lamp - p + float2(0.001))));
+                }
             }
-            float away = length(p);
-            float ring = exp(-(away - 0.88) * (away - 0.88) * 1100.0) + 0.3 * exp(-(away - 0.30) * (away - 0.30) * 1800.0);
-            bare = max(bare, ring * (0.35 + 0.65 * smoothstep(0.35, 0.75, rough)) * smoothstep(0.25, 0.7, cloud(p * 38.0 + seed)) * smoothstep(0.35, 1.0, worn) * 0.42);
-            bare = clamp(bare, 0.0, 1.0) * 0.86;
-            light = light * (1.0 - bare) + float3(0.90, 0.87, 0.81) * bare * (0.86 + 0.14 * cloud(p * 60.0));
-            cover = max(cover, bare);
         }
     }
     if (v[8] < 0.5) return half4(0.0, 0.0, 0.0, half(cover));
     if (v[8] > 1.5) {
         // Only what mirrors the lamp: the hard and shiny materials.
-        float most = max(light.r, max(light.g, light.b)) * (1.0 - bare);
+        float most = max(light.r, max(light.g, light.b));
         // The window in the glass is faint, so it is taken for more than it is.
         float shows = smoothstep(0.16, 0.6, (kind > 7.5 && kind < 8.5) ? most * 2.4 : most);
         if (kind < 0.5 || (kind > 1.5 && kind < 2.5) || (kind > 4.5 && kind < 6.5)) shows = 0.0;
