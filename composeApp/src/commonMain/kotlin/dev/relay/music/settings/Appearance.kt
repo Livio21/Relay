@@ -72,6 +72,10 @@ data class Appearance(
     /** Albums with a material of their own: the album's key and the material's number. */
     val albumMaterials: Map<String, Int> = emptyMap(),
     val coverShinePercent: Int = 100,
+    /** Lets the brightest parts of the cover's effects go above normal white, on screens that can. */
+    val coverHdr: Boolean = false,
+    /** How bright they get, where 100 is normal white. */
+    val coverHdrPercent: Int = 160,
     /** Under a finger or the mouse. */
     val coverTouch: CoverTurn = CoverTurn(),
     /** Only counts where there is a phone to move. */
@@ -87,6 +91,7 @@ data class Appearance(
 
 val TEXT_SIZE_PERCENT = 85..125
 val COVER_SHINE_PERCENT = 0..150
+val COVER_HDR_PERCENT = 120..400
 val COVER_DEGREES = 1..20
 val COVER_SPEED = 0..100
 
@@ -108,6 +113,7 @@ private fun Appearance.checked() = copy(
         .filter { (album, material) -> album.length <= MAX_ALBUM_KEY_CHARS && CoverMaterial.entries.any { it.number == material } }
         .takeLast(MAX_ALBUM_MATERIALS).associate { it.key to it.value },
     coverShinePercent = coverShinePercent.coerceIn(COVER_SHINE_PERCENT),
+    coverHdrPercent = coverHdrPercent.coerceIn(COVER_HDR_PERCENT),
     coverTouch = coverTouch.checked(),
     coverPhone = coverPhone.checked(),
 )

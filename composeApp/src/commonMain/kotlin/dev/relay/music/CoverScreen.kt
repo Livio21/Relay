@@ -23,12 +23,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.COVER_DEGREES
+import dev.relay.music.settings.COVER_HDR_PERCENT
 import dev.relay.music.settings.COVER_SHINE_PERCENT
 import dev.relay.music.settings.COVER_SPEED
 import dev.relay.music.settings.CoverMaterial
 import dev.relay.music.settings.CoverTurn
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.phoneCanMove
+import dev.relay.music.ui.screenHasHdr
 
 /** The cover's own settings, under a cover that can be tried with a finger and moves by itself after a change. */
 @Composable
@@ -38,6 +40,7 @@ internal fun CoverScreen(
     cover: String?,
     albums: List<AlbumGroup>,
     onChange: (Appearance) -> Unit,
+    hasHdr: Boolean = screenHasHdr(),
 ) {
     var trial by remember { mutableStateOf<CoverTrial?>(null) }
     /** The album in the list that is being changed, which is then the one on show. */
@@ -71,6 +74,16 @@ internal fun CoverScreen(
             }
             val shine = appearance.coverShinePercent
             StepSlider("shine", "$shine%", shine, COVER_SHINE_PERCENT, 5) { change(appearance.copy(coverShinePercent = it)) }
+            if (hasHdr) {
+                SwitchRow("HDR", appearance.coverHdr) { change(appearance.copy(coverHdr = it)) }
+                BasicText(
+                    "Makes the shine and the flow visualizer brighter than white on now playing. The rest of the screen may look darker.",
+                    style = RelayType.Metadata,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                val hdr = appearance.coverHdrPercent
+                StepSlider("HDR brightness", "$hdr% of white", hdr, COVER_HDR_PERCENT, 20, appearance.coverHdr) { change(appearance.copy(coverHdrPercent = it)) }
+            }
             Turn("when you touch it", appearance.coverTouch) { change(appearance.copy(coverTouch = it), asTouch = true) }
             if (phoneCanMove) Turn("when you move the phone", appearance.coverPhone) { change(appearance.copy(coverPhone = it), asTouch = false) }
             Setting("albums with their own material") {
@@ -104,6 +117,8 @@ internal fun CoverScreen(
                         coverMaterial = first.coverMaterial,
                         albumMaterials = first.albumMaterials,
                         coverShinePercent = first.coverShinePercent,
+                        coverHdr = first.coverHdr,
+                        coverHdrPercent = first.coverHdrPercent,
                         coverTouch = first.coverTouch,
                         coverPhone = first.coverPhone,
                     ),

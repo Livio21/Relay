@@ -35,7 +35,7 @@ class AppearanceTest {
     @Test
     fun choicesSavedBeforeCoversHadMaterialsGetTheCdCase() {
         assertEquals(CoverMaterial.CD_CASE, decodeAppearance("{}")?.coverMaterial)
-        val chosen = Appearance(coverMaterial = CoverMaterial.FOIL, coverShinePercent = 60, coverTouch = CoverTurn(false, 14, 80), coverPhone = CoverTurn(speed = 10))
+        val chosen = Appearance(coverMaterial = CoverMaterial.FOIL, coverShinePercent = 60, coverHdr = true, coverHdrPercent = 240, coverTouch = CoverTurn(false, 14, 80), coverPhone = CoverTurn(speed = 10))
         assertEquals(chosen, decodeAppearance(encodeAppearance(chosen)))
         // What the first cover preview saved: the material stays, the rest starts again.
         assertEquals(
@@ -61,11 +61,13 @@ class AppearanceTest {
 
     @Test
     fun outOfRangeSizesAndPicturePathsAreNotKept() {
-        val read = decodeAppearance("""{"textSizePercent":900,"picture":"../../etc/passwd","coverShinePercent":-5,"coverTouch":{"degrees":90,"speed":400}}""")
+        val read = decodeAppearance("""{"textSizePercent":900,"picture":"../../etc/passwd","coverShinePercent":-5,"coverHdrPercent":9000,"coverTouch":{"degrees":90,"speed":400}}""")
 
         assertEquals(125, read?.textSizePercent)
         assertNull(read?.picture)
         assertEquals(0, read?.coverShinePercent)
+        assertEquals(400, read?.coverHdrPercent)
+        assertEquals(false, read?.coverHdr)
         assertEquals(CoverTurn(degrees = 20, speed = 100), read?.coverTouch)
     }
 }
