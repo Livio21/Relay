@@ -62,11 +62,15 @@ jobs:
       - name: Open the app, play the song and leave the app
         run: |
           (
-            while true; do
+            # Asked for only until it is known: each question slows the simulator down.
+            until [ -f "$saved" ]; do
+              sleep 5
               folder=$(xcrun simctl get_app_container "$PHONE" dev.relay.music data 2>/dev/null) || true
               saved="$folder/Library/Application Support/Relay/relay.json"
-              if [ -f "$saved" ]; then echo "$(date +%T) $(jq -c '.queue.positionMs' "$saved")"; fi
-              sleep 1
+            done
+            while true; do
+              echo "$(date +%T) $(jq -c '.queue.positionMs' "$saved")"
+              sleep 3
             done
           ) > check/positions.log 2>/dev/null &
           watch=$!
@@ -84,6 +88,7 @@ jobs:
           [ "$(jq '.queue.positionMs' check/relay.json)" -gt 30000 ]
 
       - name: Build for a real iPhone, without a signature
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           # The simulator's memory is needed here.
