@@ -67,6 +67,12 @@ fun resolveHaptic(
 /** Platform haptic output. Shared UI calls this; hosts decide how (or whether) to vibrate. */
 fun interface Haptics {
     fun perform(action: HapticAction)
+
+    /** True where a tap can be made soft enough to go along with the music. */
+    val canTapBeats: Boolean get() = false
+
+    /** One soft tap for a low note, with a [strength] from 0 to 1. */
+    fun tapBeat(strength: Float) = Unit
 }
 
 object DisabledHaptics : Haptics {

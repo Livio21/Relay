@@ -54,8 +54,10 @@ import androidx.compose.ui.unit.dp
 import dev.relay.music.model.Track
 import dev.relay.music.player.PressPoint
 import dev.relay.music.playback.PlaybackState
+import dev.relay.music.haptics.LocalRelayHaptics
 import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.Appearance
+import dev.relay.music.settings.BEAT_STRENGTH_PERCENT
 import dev.relay.music.settings.BackgroundChoice
 import dev.relay.music.settings.LandscapeChoice
 import dev.relay.music.settings.LibraryDensity
@@ -74,6 +76,7 @@ import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.TintPlace
 import dev.relay.music.ui.readableOn
 import dev.relay.music.ui.relayBorder
+import dev.relay.music.ui.screenHasHdr
 import kotlin.math.roundToInt
 
 /** The part of Relay that the preview shows: always the one the last touched setting changes. */
@@ -193,6 +196,21 @@ private fun AppearanceChoices(
         }
     }
     SwitchRow("visualiser behind page titles", appearance.titleVisualizer) { change(PreviewOf.TITLE, appearance.copy(titleVisualizer = it)) }
+    val canTap = LocalRelayHaptics.current.canTapBeats
+    val hasHdr = screenHasHdr()
+    if (canTap) SwitchRow("tap along with low notes", appearance.beatTaps) { change(PreviewOf.PLAYER, appearance.copy(beatTaps = it)) }
+    if (hasHdr) SwitchRow("HDR shine follows low notes", appearance.beatLight, enabled = appearance.coverHdr) { change(PreviewOf.PLAYER, appearance.copy(beatLight = it)) }
+    if (canTap || hasHdr) {
+        BasicText(
+            "Only while now playing is open, and not while the phone lies flat." +
+                if (hasHdr && !appearance.coverHdr) " For the shine, switch on HDR in the cover settings first." else "",
+            style = RelayType.Metadata,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        val strength = appearance.beatStrengthPercent
+        val used = canTap && appearance.beatTaps || hasHdr && appearance.beatLight && appearance.coverHdr
+        StepSlider("strength on low notes", "$strength%", strength, BEAT_STRENGTH_PERCENT, 10, used) { change(PreviewOf.PLAYER, appearance.copy(beatStrengthPercent = it)) }
+    }
     SwitchRow("less movement between pages", appearance.reducedMotion) { change(PreviewOf.MOTION, appearance.copy(reducedMotion = it)) }
     Setting("library view") {
         LibraryDensity.entries.forEach {

@@ -38,7 +38,7 @@ internal fun CoverBrightness(shown: Boolean) {
     var asked by remember { mutableStateOf(1f) }
     if (chosen != null) asked = chosen
     BrightWindow(asked.takeIf { chosen != null || lit }) { allowed = it }
-    LaunchedEffect(Unit) { snapshotFlow { screenValue(minOf(level.value, allowed)) }.collect { RelayPresentation.coverBrightest = it } }
+    LaunchedEffect(Unit) { snapshotFlow { screenValue(1f + (minOf(level.value, allowed) - 1f) * RelayPresentation.beatLight) }.collect { RelayPresentation.coverBrightest = it } }
     DisposableEffect(Unit) { onDispose { RelayPresentation.coverBrightest = 1f } }
 }
 

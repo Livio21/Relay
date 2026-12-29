@@ -80,6 +80,11 @@ data class Appearance(
     val coverTouch: CoverTurn = CoverTurn(),
     /** Only counts where there is a phone to move. */
     val coverPhone: CoverTurn = CoverTurn(),
+    /** Low notes tap the phone while now playing is open. */
+    val beatTaps: Boolean = false,
+    /** Low notes lift the HDR shine while now playing is open. */
+    val beatLight: Boolean = false,
+    val beatStrengthPercent: Int = 50,
 ) {
     /** The material this album has instead of the one for every album. */
     fun materialOf(albumKey: String?): CoverMaterial? = albumMaterials[albumKey]?.let { number -> CoverMaterial.entries.firstOrNull { it.number == number } }
@@ -94,6 +99,7 @@ val COVER_SHINE_PERCENT = 0..150
 val COVER_HDR_PERCENT = 120..400
 val COVER_DEGREES = 1..20
 val COVER_SPEED = 0..100
+val BEAT_STRENGTH_PERCENT = 10..100
 
 /** Where the listener's own background picture lives in the store that keeps theme pictures. */
 const val OWN_PICTURE_PACK = "relay.own-picture"
@@ -116,6 +122,7 @@ private fun Appearance.checked() = copy(
     coverHdrPercent = coverHdrPercent.coerceIn(COVER_HDR_PERCENT),
     coverTouch = coverTouch.checked(),
     coverPhone = coverPhone.checked(),
+    beatStrengthPercent = beatStrengthPercent.coerceIn(BEAT_STRENGTH_PERCENT),
 )
 
 private fun CoverTurn.checked() = copy(degrees = degrees.coerceIn(COVER_DEGREES), speed = speed.coerceIn(COVER_SPEED))

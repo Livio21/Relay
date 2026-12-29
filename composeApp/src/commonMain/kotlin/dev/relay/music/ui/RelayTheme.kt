@@ -133,6 +133,8 @@ object RelayPresentation {
     internal var coverHdr by mutableStateOf<Float?>(null)
     /** How bright that light is right now, in the screen's own scale: 1 is normal white. [CoverBrightness] sets it. */
     internal var coverBrightest by mutableStateOf(1f)
+    /** How much of the light above white the music leaves right now, from 0 to 1. */
+    internal var beatLight by mutableStateOf(1f)
     internal var coverTouch by mutableStateOf(CoverTurn())
     internal var coverPhone by mutableStateOf(CoverTurn())
     /** Size of the current lyric line, in sp. */

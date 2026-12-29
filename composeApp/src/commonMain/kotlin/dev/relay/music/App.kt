@@ -343,7 +343,9 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
         CompositionLocalProvider(
             LocalOpenLayers provides layers,
             LocalSound provides Sound(state.playback.isPlaying, actions.soundFrame),
-        ) { BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        ) {
+            BeatEffects(state.settings.appearance, shown = destination.showsPlayer && !destination.wallpaperEditorOpen)
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         if (destination.wallpaperEditorOpen) {
             WallpaperEditorScreen(
                 initial = state.settings.wallpaperPreset,

@@ -78,6 +78,38 @@ class AndroidHaptics(
         primitive(constantFor(resolved.pattern))
     }
 
+    override val canTapBeats: Boolean by lazy { vibrator()?.let { beatPrimitive(it) != null || it.hasAmplitudeControl() } == true }
+
+    override fun tapBeat(strength: Float) {
+        val vibrator = vibrator() ?: return
+        val scale = strength.coerceIn(0.05f, 1f)
+        val primitive = beatPrimitive(vibrator)
+        val effect = if (primitive != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            VibrationEffect.startComposition().addPrimitive(primitive, scale).compose()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            onePulse(12, (scale * 160).toInt().coerceIn(1, 255))
+        } else {
+            return
+        }
+        val attributes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibrationAttributes.createForUsage(VibrationAttributes.USAGE_PHYSICAL_EMULATION)
+        } else {
+            null
+        }
+        runCatching { vibrate(vibrator, effect, attributes) }.onFailure { Log.w(TAG, "beat vibration failed", it) }
+    }
+
+    /** The softest tap the phone's motor knows. */
+    private fun beatPrimitive(vibrator: Vibrator): Int? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val known = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, VibrationEffect.Composition.PRIMITIVE_TICK)
+        } else {
+            listOf(VibrationEffect.Composition.PRIMITIVE_TICK)
+        }
+        return known.firstOrNull { vibrator.areAllPrimitivesSupported(it) }
+    }
+
     private fun primitive(constant: Int) {
         view.performHapticFeedback(constant)
     }

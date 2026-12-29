@@ -417,11 +417,7 @@ class MainActivity : ComponentActivity() {
     }
     // Theme packs remap patterns per action in a later schema; the override hook is ready now.
     private val haptics by lazy {
-        val inner = AndroidHaptics(window.decorView) { action -> resolveHaptic(action, null, relaySettings.hapticIntensity) }
-        dev.relay.music.haptics.Haptics { action ->
-            android.util.Log.d("RelayHaptics", "provider invoked: $action")
-            inner.perform(action)
-        }
+        AndroidHaptics(window.decorView) { action -> resolveHaptic(action, null, relaySettings.hapticIntensity) }
     }
     private val lyricsController by lazy {
         LyricsController(activityScope, userLibraryDao, lyricsApi, messenger) { it.key() }
