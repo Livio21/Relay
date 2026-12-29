@@ -19,7 +19,7 @@ import platform.Foundation.NSURL
 interface SoundOutput {
     fun load(path: String): Boolean
     /** False when the iPhone doesn't let Relay sound now, as during a call. */
-    fun play(): Boolean
+    fun playSound(): Boolean
     fun pause()
     fun seek(ms: Long)
     fun position(): Long
@@ -44,7 +44,7 @@ internal class PhoneAudio(private val output: SoundOutput, private val onRefused
         // Playback is the kind of sound that goes on with the screen locked and the silent switch on.
         val session = AVAudioSession.sharedInstance()
         val allowed = session.setCategory(AVAudioSessionCategoryPlayback, error = null) && session.setActive(true, error = null)
-        if (!allowed || !ifOpen(false) { play() }) onRefused()
+        if (!allowed || !ifOpen(false) { playSound() }) onRefused()
     }
 
     override fun pause() = ifOpen(Unit) { pause() }

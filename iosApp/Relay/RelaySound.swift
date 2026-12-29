@@ -6,7 +6,7 @@ final class RelaySound: NSObject, SoundOutput {
     private var audio = relay_audio_create()
 
     func load(path: String) -> Bool { audio != nil && relay_audio_load(audio, path) }
-    func play() -> Bool { audio != nil && relay_audio_play(audio) }
+    func playSound() -> Bool { audio != nil && relay_audio_play(audio) }
     func pause() { if audio != nil { relay_audio_pause(audio) } }
     func seek(ms: Int64) { if audio != nil { relay_audio_seek(audio, ms) } }
     func position() -> Int64 { audio == nil ? 0 : relay_audio_position(audio) }
