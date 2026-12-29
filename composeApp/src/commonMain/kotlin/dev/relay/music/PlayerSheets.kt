@@ -1,27 +1,41 @@
 package dev.relay.music
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import dev.relay.music.model.Playlist
 import dev.relay.music.model.SleepTimer
+import dev.relay.music.model.SongFact
+import dev.relay.music.model.SongInfo
 import dev.relay.music.model.Track
+import dev.relay.music.model.knownFacts
 import dev.relay.music.playback.RepeatMode
 import dev.relay.music.playback.ShuffleProfile
 import dev.relay.music.player.PressPoint
 import dev.relay.music.settings.CoverMaterial
 import dev.relay.music.settings.VisualizerChoice
+import dev.relay.music.settings.offeredMaterials
+import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayType
 
 /** What the submenus behind a held control can change, besides the player's own functions. */
@@ -43,6 +57,9 @@ internal class HeldOptions(
     val albumMaterial: CoverMaterial? = null,
     /** Null where the song has no album. */
     val onAlbumMaterial: ((CoverMaterial?) -> Unit)? = null,
+    /** Whether what stands in front on this cover moves more. */
+    val albumDepth: Boolean = false,
+    val onAlbumDepth: ((Boolean) -> Unit)? = null,
     val speed: Float = 1f,
     val onSpeed: ((Float) -> Unit)? = null,
     val equalizer: String = "off",
@@ -51,14 +68,18 @@ internal class HeldOptions(
     val onOpenAlbum: (() -> Unit)? = null,
     val onOpenArtist: (() -> Unit)? = null,
     val onEditDetails: (() -> Unit)? = null,
+    /** What is known about the song; null until it was asked for. */
+    val songInfo: SongInfo? = null,
+    val onFindSongInfo: () -> Unit = {},
     /** What can be done with a song in the queue. */
     val songs: SongActions? = null,
     val onRemoveFromQueue: (Int) -> Unit = {},
 )
 
 @Composable
-private fun SheetRows(rows: @Composable ColumnScope.() -> Unit) =
+private fun SheetRows(rows: @Composable ColumnScope.() -> Unit) = CompositionLocalProvider(LocalInSheet provides true) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp), content = rows)
+}
 
 internal fun materialName(own: CoverMaterial?): String = own?.label ?: "Same as the others"
 
@@ -69,8 +90,9 @@ internal fun HeldSheet(player: PlayerFunctions, sheet: PlayerSheet) {
     when (sheet) {
         PlayerSheet.QUEUE, PlayerSheet.OPTIONS -> Unit
         PlayerSheet.COVER -> CoverRows(player)
+        PlayerSheet.SONG -> SongRows(player)
         PlayerSheet.COVER_MATERIAL -> SheetRows {
-            (listOf(null) + CoverMaterial.entries).forEach { material ->
+            (listOf(null) + offeredMaterials(held.albumMaterial)).forEach { material ->
                 val name = materialName(material).lowercase()
                 TickRow(name, material == held.albumMaterial, "Material for ${player.album}: $name") {
                     held.onAlbumMaterial?.invoke(material)
@@ -151,11 +173,13 @@ private fun CoverRows(player: PlayerFunctions) = SheetRows {
         { player.onSheet(PlayerSheet.COVER_MATERIAL) },
         value = materialName(held.albumMaterial).lowercase(),
     )
+    held.onAlbumDepth?.let { SwitchRow("depth for this album", held.albumDepth, "What stands in front on the cover of ${player.album} moves more", onChange = it) }
     held.onSpeed?.let { change ->
         PickerRow("speed", PLAYBACK_SPEEDS, PLAYBACK_SPEEDS.minBy { kotlin.math.abs(it - held.speed) }, "Change the playback speed", name = { "$it×" }, onSelect = change)
     }
     held.onNextEqualizer?.let { OptionRow("equaliser", "Change the equaliser preset", it, value = held.equalizer) }
     held.onOpenSound?.let { OptionRow("sound settings", "Open the sound settings", it) }
+    if (player.track != null) OptionRow("about this song", "Show the credits of ${player.title}", { player.onSheet(PlayerSheet.SONG) })
     held.onOpenAlbum?.let { OptionRow("go to album", "Open ${player.album}", it) }
     held.onOpenArtist?.let { OptionRow("go to artist", "Open ${player.artist}", it) }
     held.onEditDetails?.let { OptionRow("edit details and cover", "Edit the details of ${player.title}", it) }
@@ -166,6 +190,50 @@ private fun CoverRows(player: PlayerFunctions) = SheetRows {
         value = player.options.sleepValue,
     )
 }
+
+/** Everything that is known about the song, and nothing about what isn't. */
+@Composable
+private fun SongRows(player: PlayerFunctions) = SheetRows {
+    val track = player.track ?: return@SheetRows
+    val held = player.held
+    LaunchedEffect(track.id, track.musicBrainzId) { held.onFindSongInfo() }
+    Fact(SongFact("song", player.title))
+    val artist = SongFact("artist", player.artist)
+    held.onOpenArtist?.let { FactRow(artist, "Open ${player.artist}", it) } ?: Fact(artist)
+    if (!track.album.isNullOrBlank()) SongFact("album", player.album).let { album ->
+        held.onOpenAlbum?.let { FactRow(album, "Open ${player.album}", it) } ?: Fact(album)
+    }
+    track.knownFacts().forEach { Fact(it) }
+    val info = held.songInfo
+    if (info != null) {
+        info.credits.forEach { Fact(it) }
+        info.about.forEach { Fact(it) }
+        val note = when {
+            info.looking -> "Looking up the credits…"
+            info.lookedUp -> "Some of these credits come from MusicBrainz."
+            info.credits.isEmpty() -> "No credits are known for this song."
+            else -> null
+        }
+        if (note != null) BasicText(note, style = RelayType.Metadata, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+    }
+    held.onEditDetails?.let { OptionRow("edit details and cover", "Edit the details of ${player.title}", it) }
+}
+
+@Composable
+private fun Fact(fact: SongFact, modifier: Modifier = Modifier, valueStyle: TextStyle = RelayType.Track) = Row(
+    modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 8.dp).semantics(mergeDescendants = true) { },
+) {
+    BasicText(fact.label, style = RelayType.Metadata, modifier = Modifier.width(112.dp).alignByBaseline())
+    BasicText(fact.value, style = valueStyle, modifier = Modifier.weight(1f).alignByBaseline())
+}
+
+/** A fact that leads to a page. */
+@Composable
+private fun FactRow(fact: SongFact, label: String, onClick: () -> Unit) = Fact(
+    fact,
+    Modifier.clickable(onClickLabel = label, role = Role.Button, onClick = onClick),
+    RelayType.Track.copy(color = RelayColors.Signal),
+)
 
 @Composable
 private fun QueueRows(player: PlayerFunctions, close: () -> Unit) {

@@ -113,6 +113,11 @@ import dev.relay.music.platform.UserMessenger
 import androidx.lifecycle.Lifecycle
 import dev.relay.music.playback.insertInQueue
 import dev.relay.music.metadata.MusicBrainzApi
+import dev.relay.music.metadata.credits
+import dev.relay.music.host.songFileInfo
+import dev.relay.music.model.SongInfo
+import okio.buffer
+import okio.source
 import dev.relay.music.model.ArtistPicture
 import dev.relay.music.metadata.AppleSearchApi
 import dev.relay.music.library.AndroidImportedHistory
@@ -283,6 +288,7 @@ class MainActivity : ComponentActivity() {
         )
     }
     private val deviceVolume by lazy { DeviceVolume.of(this) }
+    private var songInfo by mutableStateOf(emptyMap<String, SongInfo>())
     private var artistPictures by mutableStateOf(emptyMap<String, ArtistPicture>())
     private val userLibraryDao by lazy { UserLibraryStore.database(this).userLibraryDao() }
     private val settingsStore by lazy { RoomSettingsStore(userLibraryDao) }
@@ -882,6 +888,7 @@ class MainActivity : ComponentActivity() {
                     lyricsTrackKey = lyricsController.trackKey,
                     lyricsMessage = lyricsController.message,
                     artistPictures = artistPictures,
+                    songInfo = songInfo,
                     volume = volume,
                     sleepTimer = sleep.timer,
                     sleepLeftMs = { sleepLeft.value },
@@ -978,6 +985,7 @@ class MainActivity : ComponentActivity() {
                     onMetadataReviewIgnored = ::ignoreMetadataReview,
                     onLoadLyrics = lyricsController::load,
                     onFindArtistPicture = ::findArtistPicture,
+                    onFindSongInfo = ::findSongInfo,
                     onVolumeStep = deviceVolume::step,
                     onSaveLyrics = lyricsController::save,
                     onFetchLyrics = lyricsController::fetch,
@@ -2891,6 +2899,31 @@ class MainActivity : ComponentActivity() {
         if (key in artistPictures) return
         activityScope.launch {
             withContext(Dispatchers.IO) { artistPictureFinder.find(key) }?.let { artistPictures = artistPictures + (key to it) }
+        }
+    }
+
+    /** What the song's own file says comes first; MusicBrainz is asked for the rest once it is known which song it is. */
+    private fun findSongInfo(track: Track) {
+        val known = songInfo[track.id]
+        val recording = track.musicBrainzId
+        if (known != null && (known.looking || known.lookedUp || recording == null)) return
+        activityScope.launch {
+            val inFile = known ?: withContext(Dispatchers.IO) {
+                val uri = Uri.parse(track.playbackUri)
+                if (uri.scheme != "content" && uri.scheme != "file") return@withContext SongInfo()
+                runCatching { contentResolver.openInputStream(uri)?.source()?.buffer()?.use(::songFileInfo) }.getOrNull() ?: SongInfo()
+            }
+            songInfo = songInfo + (track.id to inFile.copy(looking = recording != null))
+            if (recording == null) return@launch
+            val found = try {
+                withContext(Dispatchers.IO) { musicBrainzApi.credits(recording) }.orEmpty()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Offline or refused: the next time the page is opened asks again.
+                emptyList()
+            }
+            songInfo = songInfo + (track.id to inFile.with(found))
         }
     }
 

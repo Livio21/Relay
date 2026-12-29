@@ -23,14 +23,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.COVER_DEGREES
-import dev.relay.music.settings.COVER_HDR_PERCENT
 import dev.relay.music.settings.COVER_SHINE_PERCENT
 import dev.relay.music.settings.COVER_SPEED
+import dev.relay.music.settings.COVER_WEAR_PERCENT
 import dev.relay.music.settings.CoverMaterial
 import dev.relay.music.settings.CoverTurn
+import dev.relay.music.settings.offeredMaterials
 import dev.relay.music.ui.RelayType
+import dev.relay.music.ui.depthIsDrawn
 import dev.relay.music.ui.phoneCanMove
-import dev.relay.music.ui.screenHasHdr
 
 /** The cover's own settings, under a cover that can be tried with a finger and moves by itself after a change. */
 @Composable
@@ -40,7 +41,6 @@ internal fun CoverScreen(
     cover: String?,
     albums: List<AlbumGroup>,
     onChange: (Appearance) -> Unit,
-    hasHdr: Boolean = screenHasHdr(),
 ) {
     var trial by remember { mutableStateOf<CoverTrial?>(null) }
     /** The album in the list that is being changed, which is then the one on show. */
@@ -61,6 +61,8 @@ internal fun CoverScreen(
                 modifier.dragAlong { },
                 whole = true,
                 material = appearance.materialOf(openAlbum) ?: appearance.coverMaterial,
+                wear = appearance.coverWearPercent / 100f,
+                depth = appearance.depthOf(openAlbum),
                 trial = trial,
             ) { onShown ->
                 RelayCover(picture, Modifier.fillMaxSize(), description = "Cover to try the options on", whole = true, travels = false, emptyLabel = "NO ARTWORK", onShown = onShown)
@@ -70,19 +72,18 @@ internal fun CoverScreen(
     val choices: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             Setting("material for every album") {
-                CoverMaterial.entries.forEach { Choice(it.label, appearance.coverMaterial == it) { change(appearance.copy(coverMaterial = it)) } }
+                offeredMaterials(appearance.coverMaterial).forEach { Choice(it.label, appearance.coverMaterial == it) { change(appearance.copy(coverMaterial = it)) } }
             }
             val shine = appearance.coverShinePercent
             StepSlider("shine", "$shine%", shine, COVER_SHINE_PERCENT, 5) { change(appearance.copy(coverShinePercent = it)) }
-            if (hasHdr) {
-                SwitchRow("HDR", appearance.coverHdr) { change(appearance.copy(coverHdr = it)) }
+            val wear = appearance.coverWearPercent
+            StepSlider("wear", if (wear == 0) "none" else "$wear%", wear, COVER_WEAR_PERCENT, 10) { change(appearance.copy(coverWearPercent = it)) }
+            if (depthIsDrawn) {
+                SwitchRow("depth", appearance.coverDepth) { change(appearance.copy(coverDepth = it, albumDepths = emptyMap())) }
                 BasicText(
-                    "Makes the shine and the flow visualizer brighter than white on now playing. The rest of the screen may look darker.",
+                    "What stands in front moves more when the cover turns. Relay guesses it from the picture, so it suits some covers better than others. Hold a cover on now playing to change it for one album.",
                     style = RelayType.Metadata,
-                    modifier = Modifier.padding(top = 8.dp),
                 )
-                val hdr = appearance.coverHdrPercent
-                StepSlider("HDR brightness", "$hdr% of white", hdr, COVER_HDR_PERCENT, 20, appearance.coverHdr) { change(appearance.copy(coverHdrPercent = it)) }
             }
             Turn("when you touch it", appearance.coverTouch) { change(appearance.copy(coverTouch = it), asTouch = true) }
             if (phoneCanMove) Turn("when you move the phone", appearance.coverPhone) { change(appearance.copy(coverPhone = it), asTouch = false) }
@@ -93,7 +94,7 @@ internal fun CoverScreen(
                         val name = albums.firstOrNull { it.key == key }?.title ?: albumNameIn(key)
                         Choice("$name: ${own.label}", openAlbum == key) { openAlbum = key.takeIf { openAlbum != key } }
                         if (openAlbum == key) Setting("material for $name") {
-                            (listOf(null) + CoverMaterial.entries).forEach { material ->
+                            (listOf(null) + offeredMaterials(own)).forEach { material ->
                                 Choice(materialName(material), own == material) {
                                     if (material == null) openAlbum = null
                                     change(appearance.withMaterial(key, material))
@@ -117,8 +118,9 @@ internal fun CoverScreen(
                         coverMaterial = first.coverMaterial,
                         albumMaterials = first.albumMaterials,
                         coverShinePercent = first.coverShinePercent,
-                        coverHdr = first.coverHdr,
-                        coverHdrPercent = first.coverHdrPercent,
+                        coverWearPercent = first.coverWearPercent,
+                        coverDepth = first.coverDepth,
+                        albumDepths = first.albumDepths,
                         coverTouch = first.coverTouch,
                         coverPhone = first.coverPhone,
                     ),

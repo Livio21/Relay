@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +74,7 @@ import dev.relay.music.ui.RelayFonts
 import dev.relay.music.ui.RelayIcon
 import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayPresentation
+import dev.relay.music.ui.depthIsDrawn
 import dev.relay.music.ui.RelayTheme
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.TintPlace
@@ -133,7 +135,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
         )
     }
     val destination = navigation.destination
-    CoverBrightness(shown = destination.showsPlayer || destination.settingsSubmenu == SettingsSubmenu.COVER)
+    CoverBrightness(shown = destination.showsPlayer || destination.settingsSubmenu == SettingsSubmenu.COVER || destination.settingsSubmenu == SettingsSubmenu.LIGHT)
     val pages = navigation.pages
     val landscape = LocalLandscape.current
     // Sideways the lyrics are part of the player page below them, not a page of their own.
@@ -475,6 +477,8 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     visualizerFills = settings.appearance.visualizerFills,
                     onVisualizerFills = { actions.onAppearanceChange(settings.appearance.copy(visualizerFills = it)) },
                     albumMaterial = settings.appearance.materialOf(albumOfSong),
+                    albumDepth = settings.appearance.depthOf(albumOfSong),
+                    onAlbumDepth = albumOfSong?.takeIf { depthIsDrawn }?.let { key -> { actions.onAppearanceChange(settings.appearance.withDepth(key, it)) } },
                     onAlbumMaterial = albumOfSong?.let { key -> { actions.onAppearanceChange(settings.appearance.withMaterial(key, it)) } },
                     speed = settings.playbackSpeed,
                     onSpeed = actions.onAudioSettingsChange?.let { change -> { change(settings.copy(playbackSpeed = it)) } },
@@ -483,6 +487,8 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     onOpenSound = { navigateTo(RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.AUDIO)) }.takeIf { hasEffects },
                     onOpenAlbum = playingAlbumKey?.let { { navigateTo(RelayDestination(LIBRARY_VIEW, albumKey = it)) } },
                     onOpenArtist = playingArtistKey?.let { { navigateTo(RelayDestination(LIBRARY_VIEW, artistKey = it)) } },
+                    songInfo = track?.let { state.songInfo[it.id] },
+                    onFindSongInfo = { track?.let(actions.onFindSongInfo) },
                     onEditDetails = track?.takeIf { editsDetails }?.let { { openDetails(RelayDestination(LIBRARY_VIEW), listOf(it), !findsDetails) } },
                 ),
                 presses = mapOf<PressPoint, () -> Unit>(
@@ -627,36 +633,23 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                             songList = songListOn(page),
                             songs = songActionsOn(page),
                         )
-                        else -> Column(modifier = Modifier.fillMaxSize()) {
-                            val browseModes: @Composable (Modifier) -> Unit = { modifier ->
-                                RelayTabs(
-                                    labels = LibraryBrowseMode.entries.map { it.label.lowercase() },
-                                    selected = libraryBrowse.ordinal,
-                                    onSelect = { libraryBrowse = LibraryBrowseMode.entries[it] },
-                                    modifier = modifier,
-                                )
-                            }
-                            val toolbar: @Composable (Modifier) -> Unit = { modifier ->
-                                LibraryToolbar(
-                                    query = libraryQuery,
+                        else -> WithSongOptions(songActionsOn(page), Modifier.fillMaxSize()) { StripPage(
+                            tabs = StripTabs(LibraryBrowseMode.entries.map { it.label.lowercase() }, libraryBrowse.ordinal) {
+                                libraryBrowse = LibraryBrowseMode.entries[it]
+                            },
+                            search = StripSearch("search library", libraryQuery) { libraryQuery = it },
+                            inset = 16.dp,
+                            buttons = {
+                                LibraryButton(
+                                    mode = libraryBrowse,
                                     sort = librarySort,
                                     density = state.settings.appearance.libraryView,
-                                    onQueryChange = { libraryQuery = it },
                                     onSortChange = { librarySort = it },
                                     onDensityChange = { actions.onAppearanceChange(state.settings.appearance.copy(libraryView = it)) },
-                                    showSort = libraryBrowse == LibraryBrowseMode.TRACKS,
-                                    showDensity = libraryBrowse == LibraryBrowseMode.ALBUMS,
-                                    modifier = modifier,
                                 )
-                            }
-                            if (landscape) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    browseModes(Modifier.weight(1f))
-                                    toolbar(Modifier.weight(1f))
-                                }
-                            } else {
-                                toolbar(Modifier)
-                            }
+                            },
+                        ) { controls -> Column(modifier = Modifier.fillMaxSize()) {
+                            controls()
                             Rule()
                             when (libraryBrowse) {
                                 LibraryBrowseMode.TRACKS -> songListOn(page)(
@@ -691,12 +684,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                                     modifier = Modifier.weight(1f),
                                 )
                             }
-                            // Within the thumb's reach, right above the small player. Typing needs the room itself.
-                            if (!landscape && WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
-                                Rule()
-                                browseModes(Modifier)
-                            }
-                        }
+                        } } }
                     }
                 }
                 }
@@ -884,19 +872,20 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     },
                     onOpenSupportUrl = actions.onOpenExternalUrl,
                 )
-                SETTINGS_VIEW -> if (page.settingsSubmenu == SettingsSubmenu.APPEARANCE) AppearanceScreen(
+                SETTINGS_VIEW -> if (page.settingsSubmenu == SettingsSubmenu.COVER) CoverScreen(
+                    appearance = state.settings.appearance,
+                    cover = state.playback.currentTrack?.artworkUri,
+                    albums = allAlbums,
+                    onChange = actions.onAppearanceChange,
+                ) else if (page.settingsSubmenu == SettingsSubmenu.APPEARANCE || page.settingsSubmenu in APPEARANCE_PAGES) AppearanceScreen(
+                    page = page.settingsSubmenu ?: SettingsSubmenu.APPEARANCE,
                     appearance = state.settings.appearance,
                     player = playerFor(RelayDestination(NOW_PLAYING_VIEW)),
                     albums = allAlbums,
                     onChange = actions.onAppearanceChange,
                     onPickPicture = actions.onPickOwnPicture,
-                    onOpenCover = { navigateTo(page.copy(settingsSubmenu = SettingsSubmenu.COVER)) },
+                    onOpen = { navigateTo(page.copy(settingsSubmenu = it)) },
                     hasWidget = HostFeature.WIDGET in state.features,
-                ) else if (page.settingsSubmenu == SettingsSubmenu.COVER) CoverScreen(
-                    appearance = state.settings.appearance,
-                    cover = state.playback.currentTrack?.artworkUri,
-                    albums = allAlbums,
-                    onChange = actions.onAppearanceChange,
                 ) else SettingsScreen(
                     state.settings,
                     actions.onResumeQueueChange,
@@ -1227,7 +1216,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                         // The player goes on behind its title, to be blurred there.
                         behind = page.showsPlayer && !page.lyricsOpen && !page.queueOpen && !page.lyricsEditorOpen,
                         smallPlayer = page.hasSmallPlayer,
-                    ) { CompositionLocalProvider(LocalPlayerParallax provides { 0f }) { Box(if (page.showsPlayer || page.queueOpen || page.view == LIBRARY_VIEW) Modifier else Modifier.listWidth()) { openPage(page) } } }
+                    ) { CompositionLocalProvider(LocalPlayerParallax provides { 0f }, LocalPageInFront provides (page == destination)) { Box(if (page.showsPlayer || page.queueOpen || page.view == LIBRARY_VIEW) Modifier else Modifier.listWidth()) { openPage(page) } } }
                 } else Box(Modifier.fillMaxSize()) {
                     // Still until the strip rests, so a swipe back can never turn the section as well.
                     val turnable = !flow.moving && navigation.backStack.isEmpty() && destination.playerSheet == null && !showsCovers(destination)
@@ -1247,7 +1236,9 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                             if (view == NOW_PLAYING_VIEW) Box(Modifier.fillMaxSize().clipToBounds()) { section(shownPage) }
                             else Column(Modifier.fillMaxSize().padding(top = rootHeading, bottom = smallPlayerHeight())) {
                                 Rule()
-                                Box(if (view == LIBRARY_VIEW) Modifier else Modifier.listWidth()) { section(shownPage) }
+                                Box(if (view == LIBRARY_VIEW) Modifier else Modifier.listWidth()) {
+                                    CompositionLocalProvider(LocalPageInFront provides (shownPage == destination)) { section(shownPage) }
+                                }
                             }
                         }
                     }
@@ -1270,7 +1261,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                 flow = flow,
                 shown = { flow.blend { index -> if (index == 0) rootBar() else if (flow.shown.getOrNull(index)?.hasSmallPlayer == true) 1f else 0f } },
                 modifier = Modifier.align(Alignment.BottomCenter),
-            ) { SmallPlayer(playerFor(destination), onOpen = { openPlayer() }) }
+            ) { if (!keyboardOpen()) SmallPlayer(playerFor(destination), onOpen = { openPlayer() }) }
             messageLine(Modifier.align(Alignment.BottomCenter).padding(bottom = if (destination.hasSmallPlayer) smallPlayerHeight() else 0.dp))
             PageFlowOverlay(flow, croppedTitles = !landscape, topInset = topInset)
         }
@@ -1303,8 +1294,16 @@ private fun Apart(content: @Composable () -> Unit) = content()
 private val RelayDestination.hasSmallPlayer: Boolean
     get() = !showsPlayer && !lyricsOpen && !lyricsEditorOpen
 
+/** While something is being typed the keyboard needs the room, so the small player steps aside. */
 @Composable
-private fun smallPlayerHeight() = if (LocalLandscape.current) 62.dp else 78.dp
+private fun smallPlayerHeight() = if (keyboardOpen()) 0.dp else if (LocalLandscape.current) 62.dp else 78.dp
+
+@Composable
+private fun keyboardOpen(): Boolean {
+    val keyboard = WindowInsets.ime
+    val density = LocalDensity.current
+    return remember(keyboard, density) { derivedStateOf { keyboard.getBottom(density) > 0 } }.value
+}
 
 /** True while the window is wide enough for the sideways arrangement. */
 internal val LocalLandscape = staticCompositionLocalOf { false }

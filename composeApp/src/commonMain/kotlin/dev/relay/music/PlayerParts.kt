@@ -169,9 +169,7 @@ private fun Part(
         }
         PlayerPart.ARTIST -> PartText(player.artist, RelayType.HeroArtist, textSize, moves)
         PlayerPart.ALBUM -> PartText(player.album, RelayType.Kicker, textSize, moves)
-        PlayerPart.PICTURE -> player.artistPicture?.let {
-            RoundPicture(it, moves.fillMaxSize(), description = "Picture of ${player.artist}")
-        }
+        PlayerPart.PICTURE -> ArtistPictureButton(player, moves.fillMaxSize())
         PlayerPart.LYRICS -> Box(Modifier.fillMaxSize()) {
             if (alone) LyricsCoverSpot(player)
             Lyrics(player)
@@ -235,6 +233,7 @@ internal fun CoverAndPicture(player: PlayerFunctions, modifier: Modifier, whole:
     modifier,
     whole,
     player.held.albumMaterial ?: RelayPresentation.coverMaterial,
+    depth = player.held.albumDepth,
 ) { onShown ->
     val choice = player.held.visualizer
     val fade = rememberPictureFade(choice != VisualizerChoice.OFF)

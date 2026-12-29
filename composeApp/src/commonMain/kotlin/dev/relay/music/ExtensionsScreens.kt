@@ -314,7 +314,10 @@ internal fun ExtensionCatalogScreen(
     )
     val updatesByIdentity = componentUpdates.associateBy { it.candidate.identity }
 
-    Column(
+    StripPage(
+        tabs = StripTabs(ExtensionsTab.entries.map { it.name.lowercase() }, selectedTab.ordinal, { "Show $it extensions" }) { onTabChange(ExtensionsTab.entries[it]) },
+        search = StripSearch("search extensions", extensionQuery) { extensionQuery = it }.takeIf { selectedTab == ExtensionsTab.AVAILABLE },
+    ) { controls -> Column(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(refreshing, refreshThreshold) {
@@ -330,16 +333,10 @@ internal fun ExtensionCatalogScreen(
                 )
             }
             .verticalScroll(scrollState)
-            .padding(16.dp),
+            .padding(16.dp)
+            .padding(bottom = LocalStripRoom.current),
     ) {
-        RelayTabs(
-            ExtensionsTab.entries.map { it.name.lowercase() },
-            selectedTab.ordinal,
-            { onTabChange(ExtensionsTab.entries[it]) },
-            Modifier.padding(top = 8.dp),
-            inset = 0.dp,
-            description = { "Show $it extensions" },
-        )
+        controls()
         Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
             SourceAction(
                 label = "repositories",
@@ -424,7 +421,6 @@ internal fun ExtensionCatalogScreen(
                 }
             }
             ExtensionsTab.AVAILABLE -> {
-                RelayField("SEARCH EXTENSIONS", extensionQuery, { extensionQuery = it }, hint = "search extensions", kind = FieldKind.SEARCH, named = false)
                 if (settings.trustedRepositories.isEmpty()) {
                     BasicText(
                         "Add a trusted HTTPS repository to browse its signed catalog.",
@@ -467,7 +463,7 @@ internal fun ExtensionCatalogScreen(
                 }
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -1027,25 +1023,20 @@ private fun SourceSearchScreen(
         // One source alone is what they came for, so it is open from the start.
         if (query.isNotBlank() || results.size == 1) expandedSourceIds = results.mapTo(linkedSetOf()) { it.extensionId }
     }
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) { StripPage(
+        tabs = StripTabs(SourceSearchField.entries.map { it.name.lowercase() }, field.ordinal, { "Search in $it" }) { field = SourceSearchField.entries[it] },
+        search = StripSearch("search music", query, always = true) { query = it; listing = null },
+        inset = 16.dp,
+    ) { controls ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(vertical = 16.dp),
+                .padding(vertical = 16.dp)
+                .padding(bottom = LocalStripRoom.current),
         ) {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                PageTitle("search")
-                RelayField("SEARCH MUSIC", query, { query = it; listing = null }, hint = "search music", kind = FieldKind.SEARCH, named = false)
-            }
-            RelayTabs(
-                SourceSearchField.entries.map { it.name.lowercase() },
-                field.ordinal,
-                { field = SourceSearchField.entries[it] },
-                Modifier.padding(top = 4.dp),
-                small = true,
-                description = { "Search in $it" },
-            )
+            PageTitle("search", Modifier.padding(horizontal = 16.dp))
+            controls()
             message?.let {
                 BasicText(it, style = RelayType.Metadata, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             }
@@ -1121,6 +1112,7 @@ private fun SourceSearchScreen(
                     )
                 }
             }
+        }
         }
         menuTrack?.let { track ->
             SongOptionsPanel(heldSong(track), songs) { menuTrack = null }
@@ -1254,14 +1246,16 @@ private fun SourcesRootScreen(
         matches(it.catalogSnapshot?.name ?: it.extensionId)
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        RelayTabs(labels = listOf("sources", "repositories"), selected = tab, onSelect = { tab = it })
-        Rule()
+    StripPage(
+        tabs = StripTabs(listOf("sources", "repositories"), tab) { tab = it },
+        search = StripSearch("search sources", query) { query = it }.takeIf { tab == 0 },
+        inset = 16.dp,
+    ) { controls -> Column(modifier = Modifier.fillMaxSize()) {
+        controls()
+        if (LocalLandscape.current) Rule()
         val scroll = key(tab) { rememberScrollState() }
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp).padding(bottom = LocalStripRoom.current)) {
             if (tab == 0) {
-                RelayField("SEARCH SOURCES", query, { query = it }, hint = "search sources", kind = FieldKind.SEARCH, named = false)
-
                 if (componentUpdates.isNotEmpty() && search.isEmpty) {
                     Row(
                         modifier = Modifier
@@ -1414,7 +1408,7 @@ private fun SourcesRootScreen(
                 }
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -1504,22 +1498,19 @@ private fun RepositoryBrowseScreen(
             }
     }
 
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+    StripPage(
+        tabs = StripTabs(RepositoryBrowseFilter.entries.map { it.label }, filter.ordinal, { "Show $it sources" }) { filter = RepositoryBrowseFilter.entries[it] },
+        search = StripSearch("search this repository", query) { query = it },
+    ) { controls -> Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp + LocalStripRoom.current),
+    ) {
         PageTitle(repository.name)
         BasicText(
             "${repository.indexUrl.substringAfter("://").substringBefore("/")} · ${countLabel(entries.count { it.kind == ExtensionKind.SOURCE }, "source")} · ${repositoryMessages[repository.id] ?: "not checked"}",
             style = RelayType.Kicker,
             modifier = Modifier.padding(top = 4.dp),
         )
-        RelayField("SEARCH THIS REPOSITORY", query, { query = it }, hint = "search this repository", kind = FieldKind.SEARCH, named = false)
-        RelayTabs(
-            RepositoryBrowseFilter.entries.map { it.label },
-            filter.ordinal,
-            { filter = RepositoryBrowseFilter.entries[it] },
-            small = true,
-            inset = 0.dp,
-            description = { "Show $it sources" },
-        )
+        controls()
         visible.forEach { entry ->
             val installedEntry = installed.firstOrNull {
                 it.repositoryId == repository.id && it.extensionId == entry.id
@@ -1567,5 +1558,5 @@ private fun RepositoryBrowseScreen(
                 Modifier.weight(1f),
             )
         }
-    }
+    } }
 }

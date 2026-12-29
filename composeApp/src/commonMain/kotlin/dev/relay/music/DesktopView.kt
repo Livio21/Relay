@@ -531,7 +531,7 @@ private fun UnderCover(player: PlayerFunctions, withVolume: Boolean, modifier: M
             RelayMarqueeText(player.title, RelayType.HeroTitle.copy(fontSize = 40.sp, lineHeight = 46.sp, fontWeight = FontWeight.Light))
             RelayMarqueeText(player.byLine, RelayType.Metadata.copy(fontSize = 17.sp), Modifier.padding(top = 4.dp))
         }
-        player.artistPicture?.let { RoundPicture(it, Modifier.padding(start = 12.dp).size(88.dp), description = "Picture of ${player.artist}") }
+        ArtistPictureButton(player, Modifier.padding(start = 12.dp).size(88.dp))
     }
     PlayerProgress(player, Modifier.fillMaxWidth().height(38.dp))
     Row(Modifier.fillMaxWidth().height(68.dp), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {

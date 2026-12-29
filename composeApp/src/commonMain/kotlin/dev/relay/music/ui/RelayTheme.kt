@@ -135,6 +135,7 @@ object RelayPresentation {
     var reducedMotion by mutableStateOf(false); internal set
     internal var coverMaterial by mutableStateOf(CoverMaterial.CD_CASE)
     internal var coverShine by mutableStateOf(1f)
+    internal var coverWear by mutableStateOf(0f)
     /** How many times normal white the brightest light on a cover may be, or null without HDR. */
     internal var coverHdr by mutableStateOf<Float?>(null)
     /** How bright that light is right now, in the screen's own scale: 1 is normal white. [CoverBrightness] sets it. */
@@ -401,6 +402,7 @@ fun applyAppearance(appearance: Appearance) {
     RelayPresentation.reducedMotion = appearance.reducedMotion
     RelayPresentation.coverMaterial = appearance.coverMaterial
     RelayPresentation.coverShine = appearance.coverShinePercent / 100f
+    RelayPresentation.coverWear = appearance.coverWearPercent / 100f
     RelayPresentation.coverHdr = if (appearance.coverHdr) appearance.coverHdrPercent / 100f else null
     RelayPresentation.coverTouch = appearance.coverTouch
     RelayPresentation.coverPhone = appearance.coverPhone

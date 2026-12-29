@@ -59,6 +59,7 @@ import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BEAT_STRENGTH_PERCENT
 import dev.relay.music.settings.BackgroundChoice
+import dev.relay.music.settings.COVER_HDR_PERCENT
 import dev.relay.music.settings.LandscapeChoice
 import dev.relay.music.settings.LibraryDensity
 import dev.relay.music.settings.LyricsSize
@@ -75,6 +76,8 @@ import dev.relay.music.wallpaper.SampleAudioFrame
 import dev.relay.music.ui.RelayBackdrop
 import dev.relay.music.ui.RelayChrome
 import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayIcon
+import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.TintPlace
@@ -84,31 +87,40 @@ import dev.relay.music.ui.screenHasHdr
 import kotlin.math.roundToInt
 
 /** The part of Relay that the preview shows: always the one the last touched setting changes. */
-private enum class PreviewOf { PLAYER, SIDEWAYS, LIBRARY, LYRICS, MOTION, TITLE }
+internal enum class PreviewOf { PLAYER, SIDEWAYS, LIBRARY, LYRICS, MOTION, TITLE }
 
 /** The listener's own choices for how Relay looks, under a preview that stays in view. */
 @Composable
 internal fun AppearanceScreen(
+    /** The appearance page itself, or one of [APPEARANCE_PAGES] except the cover, which has its own. */
+    page: SettingsSubmenu,
     appearance: Appearance,
     player: PlayerFunctions,
     albums: List<AlbumGroup>,
     onChange: (Appearance) -> Unit,
     onPickPicture: (() -> Unit)?,
-    onOpenCover: () -> Unit,
+    onOpen: (SettingsSubmenu) -> Unit,
     hasWidget: Boolean = false,
+    hasHdr: Boolean = screenHasHdr(),
 ) {
-    var preview by remember { mutableStateOf(PreviewOf.PLAYER) }
+    var preview by remember { mutableStateOf(if (page == SettingsSubmenu.PAGES) PreviewOf.LIBRARY else PreviewOf.PLAYER) }
     var turned by remember { mutableIntStateOf(0) }
     fun change(shows: PreviewOf, to: Appearance) {
         preview = shows
         if (shows == PreviewOf.MOTION) turned++
         onChange(to)
     }
-    val title: @Composable () -> Unit = { PageTitle(SettingsSubmenu.APPEARANCE.title, Modifier.padding(horizontal = 16.dp)) }
+    val title: @Composable () -> Unit = { PageTitle(page.title, Modifier.padding(horizontal = 16.dp)) }
     val picture: @Composable (Modifier) -> Unit = { AppearancePreview(preview, turned, appearance, player, albums, it) }
     val choices: @Composable (Modifier) -> Unit = {
         Column(it.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-            AppearanceChoices(appearance, ::change, onPickPicture, onOpenCover, hasWidget)
+            when (page) {
+                SettingsSubmenu.COLOURS -> ColourChoices(appearance, ::change, onPickPicture, hasWidget)
+                SettingsSubmenu.PLAYER -> PlayerChoices(appearance, ::change)
+                SettingsSubmenu.LIGHT -> LightChoices(appearance, ::change, hasHdr)
+                SettingsSubmenu.PAGES -> PageChoices(appearance, ::change)
+                else -> AppearanceGroups(appearance, ::change, onOpen)
+            }
         }
     }
     if (LocalLandscape.current) {
@@ -128,14 +140,42 @@ internal fun AppearanceScreen(
     }
 }
 
+/** The five pages with the settings, each with what it is about. */
 @Composable
-private fun AppearanceChoices(
-    appearance: Appearance,
-    change: (PreviewOf, Appearance) -> Unit,
-    onPickPicture: (() -> Unit)?,
-    onOpenCover: () -> Unit,
-    hasWidget: Boolean,
-) {
+private fun AppearanceGroups(appearance: Appearance, change: (PreviewOf, Appearance) -> Unit, onOpen: (SettingsSubmenu) -> Unit) {
+    APPEARANCE_PAGES.forEach { page ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .semantics { contentDescription = "Open ${page.title} settings" }
+                .clickable(role = Role.Button) { onOpen(page) }
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                BasicText(page.title, style = RelayType.HeroArtist.copy(color = RelayColors.Paper))
+                BasicText(page.holds, style = RelayType.Metadata)
+            }
+            RelayIcon(icon = RelayIcons.ChevronRight, description = null, tint = RelayColors.Muted, size = 20.dp)
+        }
+        Rule()
+    }
+    // The picture stays stored, so choosing it again needs no new pick. What was picked for single albums stays too.
+    Choice("Reset to theme", null) { change(PreviewOf.PLAYER, Appearance(picture = appearance.picture, albumMaterials = appearance.albumMaterials, albumDepths = appearance.albumDepths)) }
+}
+
+private val SettingsSubmenu.holds
+    get() = when (this) {
+        SettingsSubmenu.COLOURS -> "background, album colour, accent"
+        SettingsSubmenu.PLAYER -> "layout, seek bar, artist picture"
+        SettingsSubmenu.COVER -> "material, wear, depth, tilt"
+        SettingsSubmenu.LIGHT -> "HDR, visualiser, low notes"
+        else -> "library view, text size, movement"
+    }
+
+@Composable
+private fun ColourChoices(appearance: Appearance, change: (PreviewOf, Appearance) -> Unit, onPickPicture: (() -> Unit)?, hasWidget: Boolean) {
     Setting("background") {
         BackgroundChoice.entries.forEach { choice ->
             if (choice == BackgroundChoice.PICTURE && onPickPicture == null) return@forEach
@@ -150,10 +190,9 @@ private fun AppearanceChoices(
         }
     }
     // A picture that is gone leaves the theme's own background, where the strength still counts.
-    val tinted = appearance.background != BackgroundChoice.STILL && RelayPresentation.ownPicture == null
-    Setting("album colour strength", enabled = tinted) {
+    if (appearance.background != BackgroundChoice.STILL && RelayPresentation.ownPicture == null) Setting("album colour strength") {
         TintStrength.entries.forEach {
-            Choice(it.label, appearance.tintStrength == it, tinted) { change(PreviewOf.PLAYER, appearance.copy(tintStrength = it)) }
+            Choice(it.label, appearance.tintStrength == it) { change(PreviewOf.PLAYER, appearance.copy(tintStrength = it)) }
         }
     }
     Setting("accent colour") {
@@ -164,6 +203,29 @@ private fun AppearanceChoices(
             else Swatch(it.label, Color(color).readableOn(listOf(RelayColors.Ink, RelayColors.Panel)), appearance.accent == it, pick)
         }
     }
+    if (hasWidget) Setting("home screen widget") {
+        WidgetColour.entries.forEach { Choice(it.label, appearance.widgetColour == it) { change(PreviewOf.PLAYER, appearance.copy(widgetColour = it)) } }
+    }
+}
+
+@Composable
+private fun PlayerChoices(appearance: Appearance, change: (PreviewOf, Appearance) -> Unit) {
+    Setting("layout") {
+        PlayerLayoutChoice.entries.forEach {
+            Choice(it.label, appearance.playerLayout == it) { change(PreviewOf.PLAYER, appearance.copy(playerLayout = it)) }
+        }
+    }
+    if (RelayPresentation.layout.hasWheel) Setting("wheel steps") {
+        WheelStep.entries.forEach {
+            Choice("${it.size}%", appearance.wheelStep == it) { change(PreviewOf.PLAYER, appearance.copy(wheelStep = it)) }
+        }
+    }
+    Setting("landscape opens on") {
+        LandscapeChoice.entries.forEach {
+            Choice(it.label, appearance.landscape == it) { change(PreviewOf.SIDEWAYS, appearance.copy(landscape = it)) }
+        }
+    }
+    SwitchRow("artist picture", appearance.artistPicture) { change(PreviewOf.PLAYER, appearance.copy(artistPicture = it)) }
     Setting("seek bar") {
         SeekStyle.entries.forEach { Choice(it.label, appearance.seekStyle == it) { change(PreviewOf.PLAYER, appearance.copy(seekStyle = it)) } }
     }
@@ -174,23 +236,48 @@ private fun AppearanceChoices(
     Setting("seek bar colour") {
         SeekColour.entries.forEach { Choice(it.label, appearance.seekColour == it) { change(PreviewOf.PLAYER, appearance.copy(seekColour = it)) } }
     }
-    if (hasWidget) Setting("widget colour") {
-        WidgetColour.entries.forEach { Choice(it.label, appearance.widgetColour == it) { change(PreviewOf.PLAYER, appearance.copy(widgetColour = it)) } }
+}
+
+/** All that shines or moves with the music. What needs HDR switches it on. */
+@Composable
+internal fun LightChoices(appearance: Appearance, change: (PreviewOf, Appearance) -> Unit, hasHdr: Boolean) {
+    if (hasHdr) {
+        SwitchRow("HDR", appearance.coverHdr) { change(PreviewOf.PLAYER, appearance.copy(coverHdr = it)) }
+        Note("Makes the shine on the cover and the flow visualiser brighter than white on now playing. The rest of the screen may look darker.")
+        if (appearance.coverHdr) {
+            val hdr = appearance.coverHdrPercent
+            StepSlider("HDR brightness", "$hdr% of white", hdr, COVER_HDR_PERCENT, 20) { change(PreviewOf.PLAYER, appearance.copy(coverHdrPercent = it)) }
+        }
+        SwitchRow("HDR follows low notes", appearance.beatLight && appearance.coverHdr) {
+            change(PreviewOf.PLAYER, appearance.copy(beatLight = it, coverHdr = it || appearance.coverHdr))
+        }
+        if (!appearance.coverHdr) Note("Switches on HDR as well.")
     }
-    Setting("player layout") {
-        PlayerLayoutChoice.entries.forEach {
-            Choice(it.label, appearance.playerLayout == it) { change(PreviewOf.PLAYER, appearance.copy(playerLayout = it)) }
+    val canTap = LocalRelayHaptics.current.canTapBeats
+    if (canTap) SwitchRow("vibration follows low notes", appearance.beatTaps) { change(PreviewOf.PLAYER, appearance.copy(beatTaps = it)) }
+    if (canTap && appearance.beatTaps || hasHdr && appearance.beatLight && appearance.coverHdr) {
+        val strength = appearance.beatStrengthPercent
+        StepSlider("strength on low notes", "$strength%", strength, BEAT_STRENGTH_PERCENT, 10) { change(PreviewOf.PLAYER, appearance.copy(beatStrengthPercent = it)) }
+        Note("Only while now playing is open, and not while the phone lies flat.")
+    }
+    Setting("visualiser on now playing") {
+        VisualizerChoice.entries.forEach {
+            Choice(it.label.replaceFirstChar(Char::uppercase), appearance.visualizer == it) { change(PreviewOf.PLAYER, appearance.copy(visualizer = it)) }
         }
     }
-    val wheel = RelayPresentation.layout.hasWheel
-    Setting("wheel steps", enabled = wheel) {
-        WheelStep.entries.forEach {
-            Choice("${it.size}%", appearance.wheelStep == it, wheel) { change(PreviewOf.PLAYER, appearance.copy(wheelStep = it)) }
+    if (appearance.visualizer != VisualizerChoice.OFF) Setting("where it shows") {
+        listOf("On the cover" to false, "Whole screen" to true).forEach { (label, fills) ->
+            Choice(label, appearance.visualizerFills == fills) { change(PreviewOf.PLAYER, appearance.copy(visualizerFills = fills)) }
         }
     }
-    Setting("landscape opens on") {
-        LandscapeChoice.entries.forEach {
-            Choice(it.label, appearance.landscape == it) { change(PreviewOf.SIDEWAYS, appearance.copy(landscape = it)) }
+    SwitchRow("visualiser behind page titles", appearance.titleVisualizer) { change(PreviewOf.TITLE, appearance.copy(titleVisualizer = it)) }
+}
+
+@Composable
+private fun PageChoices(appearance: Appearance, change: (PreviewOf, Appearance) -> Unit) {
+    Setting("library view") {
+        LibraryDensity.entries.forEach {
+            Choice(it.choiceLabel, appearance.libraryView == it) { change(PreviewOf.LIBRARY, appearance.copy(libraryView = it)) }
         }
     }
     val textSize = (RelayChrome.typeScale * 100).roundToInt()
@@ -200,46 +287,12 @@ private fun AppearanceChoices(
             Choice(it.label, appearance.lyricsSize == it) { change(PreviewOf.LYRICS, appearance.copy(lyricsSize = it)) }
         }
     }
-    SwitchRow("artist picture", appearance.artistPicture) { change(PreviewOf.PLAYER, appearance.copy(artistPicture = it)) }
-    Setting("cover") { Choice("Material, shine and tilt", null, onClick = onOpenCover) }
-    Setting("visualiser on the playing screen") {
-        VisualizerChoice.entries.forEach {
-            Choice(it.label.replaceFirstChar(Char::uppercase), appearance.visualizer == it) { change(PreviewOf.PLAYER, appearance.copy(visualizer = it)) }
-        }
-    }
-    Setting("where it shows", enabled = appearance.visualizer != VisualizerChoice.OFF) {
-        listOf("On the cover" to false, "Whole screen" to true).forEach { (label, fills) ->
-            Choice(label, appearance.visualizerFills == fills, appearance.visualizer != VisualizerChoice.OFF) {
-                change(PreviewOf.PLAYER, appearance.copy(visualizerFills = fills))
-            }
-        }
-    }
-    SwitchRow("visualiser behind page titles", appearance.titleVisualizer) { change(PreviewOf.TITLE, appearance.copy(titleVisualizer = it)) }
-    val canTap = LocalRelayHaptics.current.canTapBeats
-    val hasHdr = screenHasHdr()
-    if (canTap) SwitchRow("tap along with low notes", appearance.beatTaps) { change(PreviewOf.PLAYER, appearance.copy(beatTaps = it)) }
-    if (hasHdr) SwitchRow("HDR shine follows low notes", appearance.beatLight, enabled = appearance.coverHdr) { change(PreviewOf.PLAYER, appearance.copy(beatLight = it)) }
-    if (canTap || hasHdr) {
-        BasicText(
-            "Only while now playing is open, and not while the phone lies flat." +
-                if (hasHdr && !appearance.coverHdr) " For the shine, switch on HDR in the cover settings first." else "",
-            style = RelayType.Metadata,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        val strength = appearance.beatStrengthPercent
-        val used = canTap && appearance.beatTaps || hasHdr && appearance.beatLight && appearance.coverHdr
-        StepSlider("strength on low notes", "$strength%", strength, BEAT_STRENGTH_PERCENT, 10, used) { change(PreviewOf.PLAYER, appearance.copy(beatStrengthPercent = it)) }
-    }
     SwitchRow("less movement between pages", appearance.reducedMotion) { change(PreviewOf.MOTION, appearance.copy(reducedMotion = it)) }
-    Setting("library view") {
-        LibraryDensity.entries.forEach {
-            Choice(it.choiceLabel, appearance.libraryView == it) { change(PreviewOf.LIBRARY, appearance.copy(libraryView = it)) }
-        }
-    }
-    Box(Modifier.padding(top = 14.dp)) { Rule() }
-    // The picture stays stored, so choosing it again needs no new pick. Materials picked for single albums stay too.
-    Choice("Reset to theme", null) { change(PreviewOf.PLAYER, Appearance(picture = appearance.picture, albumMaterials = appearance.albumMaterials)) }
 }
+
+/** A line that says more about the setting above it. */
+@Composable
+internal fun Note(text: String) = BasicText(text, style = RelayType.Metadata, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
 
 @Composable
 internal fun Setting(name: String, enabled: Boolean = true, choices: @Composable () -> Unit) {

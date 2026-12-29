@@ -10,7 +10,10 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.size.Precision
+import androidx.compose.ui.graphics.ImageBitmap
 import dev.relay.music.wallpaper.CoverSample
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Asks for pixels that code can read; Android otherwise keeps decoded images on the GPU. */
 internal expect fun ImageRequest.Builder.readablePixels(): ImageRequest.Builder
@@ -33,6 +36,41 @@ internal suspend fun loadCoverSample(context: PlatformContext, uri: String): Cov
     val request = ImageRequest.Builder(context).data(uri).size(COVER_SAMPLE_SIZE).precision(Precision.EXACT).readablePixels().build()
     val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: return null
     return image.argbPixels()?.let { CoverSample(image.width, image.height, it) }
+}
+
+/** What stands in front on the cover as a grey picture, or null when it can't be told, drawn or isn't [wanted]. */
+@Composable
+internal fun rememberCoverDepth(uri: String?, wanted: Boolean): ImageBitmap? {
+    val context = LocalPlatformContext.current
+    val depth by produceState<ImageBitmap?>(null, uri, wanted) {
+        value = null
+        if (uri == null || !wanted || !depthIsDrawn) return@produceState
+        // Stretched to a square when it isn't one, like the numbers that the shader looks up.
+        val request = ImageRequest.Builder(context).data(uri).size(DEPTH_SIDE * 2).precision(Precision.INEXACT).readablePixels().build()
+        val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: return@produceState
+        value = withContext(Dispatchers.Default) {
+            image.argbPixels()?.let { coverDepth(squared(it, image.width, image.height)) }
+                ?.let { depths -> greyPicture(IntArray(depths.size) { at -> (depths[at] * 255f).toInt().coerceIn(0, 255) * 0x010101 or (0xFF shl 24) }, DEPTH_SIDE) }
+        }
+    }
+    return depth
+}
+
+/** The picture as [DEPTH_SIDE] by [DEPTH_SIDE] spots, each the average of what it covers. */
+internal fun squared(argb: IntArray, width: Int, height: Int): IntArray = IntArray(DEPTH_SIDE * DEPTH_SIDE) { at ->
+    val column = at % DEPTH_SIDE
+    val row = at / DEPTH_SIDE
+    val left = column * width / DEPTH_SIDE
+    val top = row * height / DEPTH_SIDE
+    val right = maxOf(left + 1, (column + 1) * width / DEPTH_SIDE)
+    val bottom = maxOf(top + 1, (row + 1) * height / DEPTH_SIDE)
+    var r = 0; var g = 0; var b = 0
+    for (y in top until bottom) for (x in left until right) {
+        val pixel = argb[y * width + x]
+        r += pixel shr 16 and 255; g += pixel shr 8 and 255; b += pixel and 255
+    }
+    val count = (right - left) * (bottom - top)
+    (0xFF shl 24) or (r / count shl 16) or (g / count shl 8) or b / count
 }
 
 private const val COVER_SAMPLE_SIZE = 32

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -104,7 +105,10 @@ internal fun TrackList(
             onOptions = { if (selection.on) selection.toggle(track) else toggleOptions(track, SongStep.CHOICES) },
         )
     }
-    Column(modifier = modifier.fillMaxSize()) {
+    // While songs are selected the bar for them stands on the strip, and the list ends above it.
+    val strip = LocalStripRoom.current
+    val room = PaddingValues(bottom = if (selection.on) 0.dp else strip)
+    Column(modifier = modifier.fillMaxSize().padding(bottom = if (selection.on) strip else 0.dp)) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (tracks.isEmpty()) {
                 BasicText(
@@ -114,7 +118,7 @@ internal fun TrackList(
                 )
             }
             when (RelayPresentation.libraryLayout) {
-                ThemeLibraryLayout.LIST -> androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.fillMaxSize()) {
+                ThemeLibraryLayout.LIST -> androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = room) {
                     items(count = tracks.size, key = { trackKey(tracks[it]) }) { index ->
                         val track = tracks[index]
                         Column {
@@ -129,7 +133,7 @@ internal fun TrackList(
                     // The options take the full width under the line of covers that holds the song.
                     val openAt = tracks.indexOfFirst { trackKey(it) == openKey }
                     val split = if (openAt < 0) tracks.size else ((openAt / columns + 1) * columns).coerceAtMost(tracks.size)
-                    LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize()) {
+                    LazyVerticalGrid(columns = GridCells.Fixed(columns), modifier = Modifier.fillMaxSize(), contentPadding = room) {
                         items(tracks.subList(0, split), key = ::trackKey) { TrackGridCard(it, rowFor(it)) }
                         if (openAt >= 0) item(key = "options", span = { GridItemSpan(maxLineSpan) }) { options(tracks[openAt]) }
                         items(tracks.subList(split, tracks.size), key = ::trackKey) { TrackGridCard(it, rowFor(it)) }
@@ -330,25 +334,6 @@ internal fun LibraryMessage(
     }
 }
 
-/** A search field with room for buttons beside it. The library and the playlists share it. */
-@Composable
-internal fun SearchRow(hint: String, query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, buttons: @Composable () -> Unit = {}) = Row(
-    modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    RelayField(
-        hint.uppercase(),
-        query,
-        onQuery,
-        Modifier.weight(1f),
-        hint = hint,
-        kind = FieldKind.SEARCH,
-        named = false,
-        description = hint.replaceFirstChar(Char::uppercase),
-    )
-    buttons()
-}
-
 /** Opens the choice of an order. [now] is the one in use. */
 @Composable
 internal fun SortButton(now: String, what: String, onClick: () -> Unit) = RelayIconButton(
@@ -359,37 +344,32 @@ internal fun SortButton(now: String, what: String, onClick: () -> Unit) = RelayI
     hapticAction = HapticAction.TAB_CHANGE,
 )
 
-/** One toolbar row for the library: search, sort and the album view chooser. */
+/** What the library's strip has beside the search: the order of the songs, or how the albums are laid out. */
 @Composable
-internal fun LibraryToolbar(
-    query: String,
+internal fun LibraryButton(
+    mode: LibraryBrowseMode,
     sort: LibrarySort,
     density: LibraryDensity,
-    onQueryChange: (String) -> Unit,
     onSortChange: (LibrarySort) -> Unit,
     onDensityChange: (LibraryDensity) -> Unit,
-    showSort: Boolean,
-    showDensity: Boolean,
-    modifier: Modifier = Modifier,
 ) {
     var sorting by remember { mutableStateOf(false) }
     var arranging by remember { mutableStateOf(false) }
     if (sorting) PickerSheet("sort by", LibrarySort.entries, sort, { it.name.replace('_', ' ') }, { sorting = false }, onSortChange)
     if (arranging) PickerSheet("album layout", LibraryDensity.entries, density, { it.choiceLabel }, { arranging = false }, onDensityChange)
-    SearchRow("search library", query, onQueryChange, modifier) {
-        if (showSort) SortButton(sort.name.lowercase(), "library") { sorting = true }
-        if (showDensity) {
-            RelayIconButton(
-                icon = when (density) {
-                    LibraryDensity.THREE -> RelayIcons.Grid
-                    LibraryDensity.TWO -> RelayIcons.Agenda
-                    LibraryDensity.LIST -> RelayIcons.List
-                },
-                description = "Album layout: ${density.label.lowercase()}. Change layout",
-                onClick = { arranging = true },
-                tint = RelayColors.Signal,
-                hapticAction = HapticAction.TAB_CHANGE,
-            )
-        }
+    when (mode) {
+        LibraryBrowseMode.TRACKS -> SortButton(sort.name.lowercase(), "library") { sorting = true }
+        LibraryBrowseMode.ALBUMS -> RelayIconButton(
+            icon = when (density) {
+                LibraryDensity.THREE -> RelayIcons.Grid
+                LibraryDensity.TWO -> RelayIcons.Agenda
+                LibraryDensity.LIST -> RelayIcons.List
+            },
+            description = "Album layout: ${density.label.lowercase()}. Change layout",
+            onClick = { arranging = true },
+            tint = RelayColors.Signal,
+            hapticAction = HapticAction.TAB_CHANGE,
+        )
+        LibraryBrowseMode.ARTISTS -> Unit
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -65,22 +66,31 @@ import kotlin.math.roundToInt
 internal const val OFF_ALPHA = 0.35f
 private val KNOB = 16.dp
 
+/** In a sheet a settings row looks like the options around it. */
+internal val LocalInSheet = staticCompositionLocalOf { false }
+
 /** The look every settings row shares. What stands at its end says what a tap does. */
 @Composable
 private fun RowLook(label: String, enabled: Boolean, press: Modifier, end: @Composable () -> Unit) {
+    val inSheet = LocalInSheet.current
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).then(press).alpha(if (enabled) 1f else OFF_ALPHA).padding(vertical = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (inSheet) 48.dp else 64.dp)
+            .then(press)
+            .alpha(if (enabled) 1f else OFF_ALPHA)
+            .then(if (inSheet) Modifier.padding(horizontal = 16.dp) else Modifier.padding(vertical = 8.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicText(
             label.lowercase(),
-            style = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp),
+            style = if (inSheet) RelayType.Track else RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp),
             maxLines = 2,
             modifier = Modifier.weight(1f).padding(end = 12.dp),
         )
         end()
     }
-    Rule()
+    if (!inSheet) Rule()
 }
 
 /** A row that opens something, which is what its arrow says. */

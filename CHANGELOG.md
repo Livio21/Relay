@@ -13,18 +13,23 @@ versioning follows [SemVer](https://semver.org/).
 - **ListenBrainz,** beside Last.fm or without it. Paste your user token under Settings → tracking.
 - **Online lyrics, Last.fm and ListenBrainz on the Mac and the iPhone.**
 - **Tap along with low notes,** and **HDR shine follows low notes,** two switches with one strength under Settings → appearance. Both are off by default, work only while now playing is open and wait while the phone lies flat.
-
 - **Recently added** and **recently played,** two lists above your own playlists.
 - **Search and sort for playlists,** for the list of playlists and for the songs inside one. Your own song order stays as it is, and songs can be dragged only in that order.
 - **Cover collage** in insights: 3 by 3 or any size, for any time range, to share as a picture. Saved album charts are kept as collages.
 - **Your year** in insights: a summary to share as a picture.
 - **Seek bar settings** under Settings → appearance: rounded with a handle, rounded or flat, three thicknesses, and the accent, the cover's colour or white. The small player's line follows them.
+- **About this song:** press the artist picture on now playing. It lists the credits, genre, release and file details that Relay knows, from the song file and MusicBrainz.
+- **Wear** for every cover material, with a slider. Each album always wears in the same places.
+- **Four cover materials:** linen, shrink wrap, glass and pearl.
+- **Covers with depth,** off by default and switchable for one album: what stands in front moves more than what is behind. Relay guesses it on the phone, and leaves covers flat where the guess is poor.
 
 ### Changed
 
 - **New widget** in three sizes, in the cover's colour or black, with shuffle and like on the large one. A tap on it opens now playing.
 - **New insights page:** your most played album, covers, plays over time and songs.
-- On an upright phone, tracks, albums and artists sit directly above the small player.
+- On an upright phone, tabs and search sit in one strip directly above the small player, on every page that has them. The page goes on behind the chosen tab.
+- **Appearance has five pages:** colours, player, cover, light and beat, pages and text. HDR has one place, in light and beat, and choosing something that needs it switches it on.
+- Pressing the artist picture opens "about this song", which also leads to the artist.
 - On now playing, the song jumps once, when you let go of the seek bar. The small player's line only shows the progress.
 - Relay remembers the library, so the songs are there at once when it starts. Only new and changed files are read again.
 - The live wallpaper follows the music without the microphone permission, which Relay no longer asks for.

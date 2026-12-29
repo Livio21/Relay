@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -207,13 +208,21 @@ internal fun heldSong(track: Track, remove: RemoveFrom? = null): HeldSongs =
 /** On a computer the options are a menu under the mouse, which this opens. Null where they are a sheet. */
 internal val LocalSongMenu = staticCompositionLocalOf<((HeldSongs) -> Unit)?> { null }
 
-/** Shows [content], and over it the options for the songs it asks for. */
+/** The options of a [WithSongOptions] further out, which cover more of the page than one inside it could. */
+private val LocalSongSheet = staticCompositionLocalOf<((HeldSongs) -> Unit)?> { null }
+
+/**
+ * Shows [content], and over it the options for the songs it asks for. Inside another one it uses that one's
+ * sheet: a list behind the tab strip has its page put the sheet over both.
+ */
 @Composable
 internal fun WithSongOptions(actions: SongActions?, modifier: Modifier = Modifier, content: @Composable (((HeldSongs) -> Unit)?) -> Unit) {
     var held by remember { mutableStateOf<HeldSongs?>(null) }
-    val menu = LocalSongMenu.current
+    val elsewhere = LocalSongMenu.current ?: LocalSongSheet.current
+    val hold = remember { { songs: HeldSongs -> held = songs } }
     Box(modifier) {
-        content(if (actions == null) null else menu ?: { songs -> held = songs })
+        if (actions == null) content(null)
+        else CompositionLocalProvider(LocalSongSheet provides (elsewhere ?: hold)) { content(elsewhere ?: hold) }
         held?.let { songs -> if (actions != null) SongOptionsPanel(songs, actions) { held = null } }
     }
 }

@@ -84,8 +84,10 @@ internal fun InsightsScreen(
     val today = localDay(played.nowEpochMs)
     val music = played.music
     val insights = remember(played.events, music, range, today) { played.insights(range, SHOWN + 1) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        RangeTabs(range, onRange)
+    StripPage(tabs = rangeTabs(range, onRange)) { controls -> Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = LocalStripRoom.current),
+    ) {
+        controls()
         if (insights.plays == 0) {
             BasicText(
                 "No plays recorded in this period. Relay counts a play when a track starts.",
@@ -137,7 +139,7 @@ internal fun InsightsScreen(
             }
         }
         LinkRow("profile and last.fm", "Open profile, Last.fm history and listening calendar") { links.onPage(InsightsPage.PROFILE) }
-    }
+    } }
 }
 
 /** How many albums, songs and artists the page shows. */
@@ -149,14 +151,8 @@ internal fun PlayedLibrary.insights(range: InsightsRange, limit: Int): Insights 
 /** The first [limit] that have a name. One more has to be asked for, since the nameless ones count together as one. */
 internal fun List<InsightEntry>.known(limit: Int): List<InsightEntry> = filter { it.label != UNKNOWN_INSIGHT_LABEL }.take(limit)
 
-@Composable
-internal fun RangeTabs(range: InsightsRange, onRange: (InsightsRange) -> Unit) = RelayTabs(
-    InsightsRange.entries.map { it.name.lowercase() },
-    range.ordinal,
-    { onRange(InsightsRange.entries[it]) },
-    inset = 0.dp,
-    description = { "Show $it insights" },
-)
+internal fun rangeTabs(range: InsightsRange, onRange: (InsightsRange) -> Unit) =
+    StripTabs(InsightsRange.entries.map { it.name.lowercase() }, range.ordinal, { "Show $it insights" }) { onRange(InsightsRange.entries[it]) }
 
 /** Two halves of a page: below each other, or side by side when the screen lies sideways. */
 @Composable

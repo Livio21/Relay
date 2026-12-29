@@ -25,6 +25,7 @@ import dev.relay.music.model.LocalProfile
 import dev.relay.music.model.OfflineDownload
 import dev.relay.music.model.Playlist
 import dev.relay.music.model.SleepTimer
+import dev.relay.music.model.SongInfo
 import dev.relay.music.model.Track
 import dev.relay.music.model.TrackFlags
 import dev.relay.music.playback.PlaybackState
@@ -115,6 +116,8 @@ data class RelayAppState(
     val syncConflicts: List<SyncConflictNotice> = emptyList(),
     /** Pictures found so far, by artistPictureKey. */
     val artistPictures: Map<String, ArtistPicture> = emptyMap(),
+    /** What was found about songs that were asked about, by [Track.id]. */
+    val songInfo: Map<String, SongInfo> = emptyMap(),
     /** The media volume in percent; null where Relay can't change it. */
     val volume: Int? = null,
     /** The window Relay has to itself on a computer. With it, a wide window gets the columns. */
@@ -320,6 +323,8 @@ data class RelayAppActions(
     val onOpenExternalUrl: (String) -> Unit = {},
     /** Looks up an artist's picture by its artistPictureKey, once per artist. */
     val onFindArtistPicture: (String) -> Unit = {},
+    /** Reads a song's credits from its file, and looks them up where that is possible. */
+    val onFindSongInfo: (Track) -> Unit = {},
     /** Makes the device louder by this many of its own levels, or quieter below zero. */
     val onVolumeStep: (Int) -> Unit = {},
     /** Saves the listener's own choices for how Relay looks. */

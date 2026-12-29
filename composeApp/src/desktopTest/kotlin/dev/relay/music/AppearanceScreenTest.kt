@@ -52,49 +52,64 @@ class AppearanceScreenTest : AppScreens() {
         open(Appearance(accent = AccentChoice.COVER), "sideways", 1600, 720)
     }
 
-    /** Presses one choice of every setting on a screen tall enough to show them all. */
-    @Test
-    fun everyPressIsKeptAndShown() = open(Appearance(), "all", height = TALL) {
-        fun press(x: Float, y: Float, expected: Appearance.() -> Appearance) {
-            val before = appearance
-            tap(x, y)
-            write(settle(), "appearance-press-${++presses}.png")
-            assertEquals(before.expected(), appearance)
+    /** Presses choices on one of the appearance pages, on a screen tall enough to show all of it. */
+    private fun pressing(submenu: SettingsSubmenu, act: ((Float, Float, Appearance.() -> Appearance) -> Unit) -> Unit) =
+        open(Appearance(), "all-${submenu.name.lowercase()}", height = TALL, at = page.copy(settingsSubmenu = submenu)) {
+            act { x, y, expected ->
+                val before = appearance
+                tap(x, y)
+                write(settle(), "appearance-press-${submenu.name.lowercase()}-${++presses}.png")
+                assertEquals(before.expected(), appearance)
+            }
         }
-        press(375f, 1141f) { copy(tintStrength = TintStrength.STRONG) }
-        press(70f, 1652f) { copy(seekStyle = SeekStyle.FLAT) }
-        press(430f, 1868f) { copy(seekThickness = SeekThickness.THICK) }
-        press(622f, 2028f) { copy(seekColour = SeekColour.WHITE) }
-        press(434f, 2188f) { copy(widgetColour = WidgetColour.BLACK) }
-        // Only a layout with a wheel has steps to set.
-        press(200f, 2603f) { this }
-        press(504f, 2347f) { copy(playerLayout = PlayerLayoutChoice.WHEEL) }
-        press(200f, 2603f) { copy(wheelStep = WheelStep.TWO) }
-        press(120f, 2443f) { copy(playerLayout = PlayerLayoutChoice.CASSETTE) }
-        press(147f, 1396f) { copy(accent = AccentChoice.COVER) }
-        press(315f, 2763f) { copy(landscape = LandscapeChoice.COVER_FLOW) }
-        press(447f, 3083f) { copy(lyricsSize = LyricsSize.LARGE) }
-        press(199f, 3243f) { copy(artistPicture = false) }
-        // Without a visualiser there is nothing to place.
-        press(480f, 3693f) { this }
-        press(230f, 3532f) { copy(visualizer = VisualizerChoice.FLOW) }
-        press(480f, 3693f) { copy(visualizerFills = true) }
-        press(62f, 3804f) { copy(titleVisualizer = true) }
-        press(258f, 3934f) { copy(reducedMotion = true) }
-        press(496f, 4113f) { copy(libraryView = LibraryDensity.LIST) }
-        press(423f, 981f) { copy(background = BackgroundChoice.STILL) }
-        // The strength does nothing over a still background, so it can't be pressed.
-        press(50f, 1141f) { this }
-        press(740f, 2921f) { copy(textSizePercent = 125) }
+
+    @Test
+    fun everyColourIsKeptAndShown() = pressing(SettingsSubmenu.COLOURS) { press ->
+        press(376f, 1140f) { copy(tintStrength = TintStrength.STRONG) }
+        press(146f, 1396f) { copy(accent = AccentChoice.COVER) }
+        press(434f, 1556f) { copy(widgetColour = WidgetColour.BLACK) }
         // Nothing in the preview can be pressed.
         press(400f, 620f) { this }
+        press(422f, 980f) { copy(background = BackgroundChoice.STILL) }
+        // The strength does nothing over a still background, so the accent colours move up into its place.
+        press(130f * 2, 1140f) { copy(accent = AccentChoice.BLUE) }
+    }
+
+    @Test
+    fun everyPlayerChoiceIsKeptAndShown() = pressing(SettingsSubmenu.PLAYER) { press ->
+        // Only a layout with a wheel has steps to set.
+        press(504f, 980f) { copy(playerLayout = PlayerLayoutChoice.WHEEL) }
+        press(200f, 1236f) { copy(wheelStep = WheelStep.TWO) }
+        press(314f, 1396f) { copy(landscape = LandscapeChoice.COVER_FLOW) }
+        press(704f, 1508f) { copy(artistPicture = false) }
+        press(70f, 1782f) { copy(seekStyle = SeekStyle.FLAT) }
+        press(430f, 1998f) { copy(seekThickness = SeekThickness.THICK) }
+        press(622f, 2158f) { copy(seekColour = SeekColour.WHITE) }
+        press(120f, 1076f) { copy(playerLayout = PlayerLayoutChoice.CASSETTE) }
+        press(120f, 1236f) { copy(landscape = LandscapeChoice.PLAYER) }
+    }
+
+    @Test
+    fun everyLightChoiceIsKeptAndShown() = pressing(SettingsSubmenu.LIGHT) { press ->
+        // Where it shows can only be set once there is a visualiser.
+        press(216f, 980f) { copy(visualizer = VisualizerChoice.FLOW) }
+        press(475f, 1140f) { copy(visualizerFills = true) }
+        press(694f, 1252f) { copy(titleVisualizer = true) }
+    }
+
+    @Test
+    fun everyPageChoiceIsKeptAndShown() = pressing(SettingsSubmenu.PAGES) { press ->
+        press(496f, 980f) { copy(libraryView = LibraryDensity.LIST) }
+        press(446f, 1300f) { copy(lyricsSize = LyricsSize.LARGE) }
+        press(704f, 1410f) { copy(reducedMotion = true) }
+        press(740f, 1138f) { copy(textSizePercent = 125) }
     }
 
     @Test
     fun theCoverPageKeepsEveryPressAndTheCoverShowsIt() {
         val cover = page.copy(settingsSubmenu = SettingsSubmenu.COVER)
         val album = checkNotNull(coveredTracks().first().albumKey())
-        open(Appearance(albumMaterials = mapOf(album to CoverMaterial.METAL.number)), "cover", height = 2_600, at = cover) {
+        open(Appearance(albumMaterials = mapOf(album to CoverMaterial.METAL.number)), "cover", height = 3_400, at = cover) {
             settle().close()
             fun press(x: Float, y: Float, moves: Boolean = true, expected: Appearance.() -> Appearance) {
                 val before = appearance
@@ -106,16 +121,18 @@ class AppearanceScreenTest : AppScreens() {
                 assertEquals(before.expected(), appearance)
                 assertEquals(moves, difference(theCover(moving), theCover(still)) > 1f, "The cover moves by itself after a change")
             }
-            press(65f, 1110f) { copy(coverMaterial = CoverMaterial.FOIL) }
-            press(745f, 1365f) { copy(coverShinePercent = 150) }
-            press(745f, 1685f) { copy(coverTouch = CoverTurn(degrees = 20)) }
-            press(36f, 1845f) { copy(coverTouch = CoverTurn(degrees = 20, speed = 0)) }
-            press(200f, 1527f, moves = false) { copy(coverTouch = coverTouch.copy(on = false)) }
+            press(66f, 1110f) { copy(coverMaterial = CoverMaterial.FOIL) }
+            press(745f, 1364f) { copy(coverShinePercent = 150) }
+            press(745f, 1524f) { copy(coverWearPercent = 100) }
+            press(704f, 1638f) { copy(coverDepth = true) }
+            press(745f, 2060f) { copy(coverTouch = CoverTurn(degrees = 20)) }
+            press(36f, 2220f) { copy(coverTouch = CoverTurn(degrees = 20, speed = 0)) }
+            press(200f, 1884f, moves = false) { copy(coverTouch = coverTouch.copy(on = false)) }
             // Nothing to set while it is off.
-            press(200f, 1685f, moves = false) { this }
+            press(200f, 2060f, moves = false) { this }
             // Opening the album shows it with its own material.
-            press(170f, 2007f, moves = false) { this }
-            press(80f, 2262f, moves = false) { copy(albumMaterials = mapOf(album to CoverMaterial.CD_CASE.number)) }
+            press(170f, 2382f, moves = false) { this }
+            press(80f, 2637f, moves = false) { copy(albumMaterials = mapOf(album to CoverMaterial.CD_CASE.number)) }
         }
         open(Appearance(coverTouch = CoverTurn(on = false)), "cover-sideways", 1600, 720, at = cover)
     }
@@ -143,9 +160,9 @@ class AppearanceScreenTest : AppScreens() {
     @Test
     fun resetGoesBackToTheThemeAndKeepsThePicture() {
         val name = "0123456789abcdef01234567.jpg"
-        val changed = Appearance(BackgroundChoice.STILL, name, TintStrength.LIGHT, AccentChoice.PINK, artistPicture = false, reducedMotion = true, albumMaterials = mapOf("album" to 3))
-        open(changed, "reset", height = TALL) { tap(184f, 4239f) }
-        assertEquals(Appearance(picture = name, albumMaterials = mapOf("album" to 3)), appearance)
+        val changed = Appearance(BackgroundChoice.STILL, name, TintStrength.LIGHT, AccentChoice.PINK, artistPicture = false, reducedMotion = true, albumMaterials = mapOf("album" to 3), albumDepths = mapOf("album" to true))
+        open(changed, "reset", height = TALL) { tap(160f, 1566f) }
+        assertEquals(Appearance(picture = name, albumMaterials = mapOf("album" to 3), albumDepths = mapOf("album" to true)), appearance)
     }
 
     @Test
@@ -154,7 +171,7 @@ class AppearanceScreenTest : AppScreens() {
         var picks = 0
         val theme = RelayPresentation.assetResolver
         try {
-            open(Appearance(), "picture-first", onPickPicture = { picks++ }) { tap(560f, 981f) }
+            open(Appearance(), "picture-first", onPickPicture = { picks++ }, at = page.copy(settingsSubmenu = SettingsSubmenu.COLOURS)) { tap(630f, 981f) }
             assertEquals(1, picks)
             // Nothing changes until a picture has been picked.
             assertEquals(Appearance(), appearance)
@@ -162,7 +179,7 @@ class AppearanceScreenTest : AppScreens() {
             RelayPresentation.assetResolver = { pack, picture ->
                 "file://${sampleCover("Field Notes").absolutePath}".takeIf { pack == OWN_PICTURE_PACK && picture == name }
             }
-            open(Appearance(picture = name), "picture", onPickPicture = { picks++ }) { tap(560f, 981f) }
+            open(Appearance(picture = name), "picture", onPickPicture = { picks++ }, at = page.copy(settingsSubmenu = SettingsSubmenu.COLOURS)) { tap(630f, 981f) }
             assertEquals(1, picks)
             assertEquals(Appearance(BackgroundChoice.PICTURE, name), appearance)
         } finally {
@@ -173,6 +190,6 @@ class AppearanceScreenTest : AppScreens() {
     private var presses = 0
 
     private companion object {
-        const val TALL = 4_552
+        const val TALL = 3_000
     }
 }

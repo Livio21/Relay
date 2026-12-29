@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -286,9 +287,13 @@ internal class OpenLayers {
 
 internal val LocalOpenLayers = staticCompositionLocalOf { OpenLayers() }
 
+/** False on a page that is kept while another one is shown, where nothing should answer to back. */
+internal val LocalPageInFront = compositionLocalOf { true }
+
 /** Lets back close what is open. Call it only while the thing is on screen. */
 @Composable
 internal fun CloseOnBack(onClose: () -> Unit) {
+    if (!LocalPageInFront.current) return
     val layers = LocalOpenLayers.current
     val close by rememberUpdatedState(onClose)
     DisposableEffect(layers) {

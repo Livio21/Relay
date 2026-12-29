@@ -2,6 +2,10 @@ package dev.relay.music
 
 import dev.relay.music.settings.CoverMaterial
 import dev.relay.music.settings.Appearance
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import dev.relay.music.ui.COVER_MATERIAL_SHADER
 import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.applyAppearance
@@ -53,16 +57,17 @@ class CoverHdrTest : AppScreens() {
     }
 
     private fun material(kind: CoverMaterial, brightest: Float) =
-        floatArrayOf(side.toFloat(), side.toFloat(), 0.05f, 0.05f, 0f, 0f, kind.number.toFloat(), 1f, 1f + brightest)
+        floatArrayOf(side.toFloat(), side.toFloat(), 0.05f, 0.05f, 0f, 0f, kind.number.toFloat(), 1f, 1f + brightest, 0f, 0f)
 
     @Test
     fun theShineOfHardMaterialsGoesAboveWhiteAndTheRestDoesNot() {
         val brightest = screenValue(2f)
+        val dull = setOf(CoverMaterial.PAPER, CoverMaterial.WORN, CoverMaterial.LINEN)
         for (kind in CoverMaterial.entries.drop(1)) {
             val pixels = draw(COVER_MATERIAL_SHADER, material(kind, brightest), name = "hdr-${kind.name.lowercase()}.png")
             val above = pixels.count { it > 1.01f } / pixels.size.toFloat()
             println("HDR $kind max ${pixels.max()} above white $above")
-            if (kind == CoverMaterial.PAPER || kind == CoverMaterial.WORN) assertEquals(0f, above, "$kind")
+            if (kind in dull) assertEquals(0f, above, "$kind")
             else assertTrue(pixels.max() in 1.1f..brightest + 0.01f && above in 0.002f..0.35f, "$kind: ${pixels.max()}, $above")
         }
     }
@@ -113,14 +118,19 @@ class CoverHdrTest : AppScreens() {
         }
     }
 
+    /** The switch for HDR has its brightness and the low notes right under it, and what needs it switches it on. */
     @Test
-    fun theCoverPageOffersItWhereTheScreenCan() {
+    fun lightAndBeatHoldsAllOfHdr() {
         var appearance by mutableStateOf(Appearance())
         screenshot("hdr-settings.png", height = 2_600, interact = {
             settle().close()
-            tap(62f, 1258f)
+            tap(700f, LOW_NOTES_Y)
             write(settle(), "hdr-settings-on.png")
-            assertEquals(Appearance(coverHdr = true), appearance)
-        }) { CoverScreen(appearance, coveredTracks().first().artworkUri, emptyList(), { appearance = it }, hasHdr = true) }
+            assertEquals(Appearance(coverHdr = true, beatLight = true), appearance)
+        }) { Column(Modifier.padding(16.dp)) { LightChoices(appearance, { _, to -> appearance = to }, hasHdr = true) } }
+    }
+
+    private companion object {
+        const val LOW_NOTES_Y = 330f
     }
 }

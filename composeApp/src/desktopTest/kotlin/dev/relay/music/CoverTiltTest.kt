@@ -35,11 +35,11 @@ class CoverTiltTest {
     fun theme() = applyAppearance(Appearance())
 
     /** A cover of 400 pixels, 100 from every edge of a blue picture. */
-    private fun cover(appearance: Appearance, interact: ImageComposeScene.() -> Unit) {
+    private fun cover(appearance: Appearance, depth: Boolean = false, interact: ImageComposeScene.() -> Unit) {
         applyAppearance(appearance)
         val scene = ImageComposeScene(600, 600, Density(2f), coroutineContext = SceneThread) {
             Box(Modifier.fillMaxSize().background(Color.Blue).padding(50.dp)) {
-                TiltingCover("cover", Modifier.fillMaxSize(), whole = true) { onShown ->
+                TiltingCover(sampleCover("Low Tide").toURI().toString(), Modifier.fillMaxSize(), whole = true, depth = depth) { onShown ->
                     RelayCover(sampleCover("Low Tide").toURI().toString(), Modifier.fillMaxSize(), whole = true, onShown = onShown)
                 }
             }
@@ -49,6 +49,34 @@ class CoverTiltTest {
             scene.interact()
         } finally {
             scene.close()
+        }
+    }
+
+    /** With depth the cover looks the same at rest and different when it is turned, inside the same edges. */
+    @Test
+    fun depthMovesTheFrontOnlyWhenTheCoverTurns() {
+        fun pictures(depth: Boolean): Pair<Image, Image> {
+            lateinit var both: Pair<Image, Image>
+            cover(Appearance(coverMaterial = CoverMaterial.NONE), depth) {
+                val rest = settle()
+                touch(PointerEventType.Press, 498f, 300f)
+                both = rest to settle().also { write(it, "cover-turned-depth-$depth.png") }
+            }
+            return both
+        }
+        val (flat, turned) = pictures(false)
+        val (deepFlat, deepTurned) = pictures(true)
+        assertEquals(0, differences(flat, deepFlat))
+        assertTrue(differences(turned, deepTurned) > 500, "${differences(turned, deepTurned)}")
+        assertEquals(turned.edges(300), deepTurned.edges(300))
+    }
+
+    private fun differences(one: Image, other: Image): Int {
+        fun pixels(image: Image) = Bitmap().also { it.allocN32Pixels(image.width, image.height); image.readPixels(it) }
+        val (a, b) = pixels(one) to pixels(other)
+        return (0 until one.width * one.height).count { at ->
+            val (first, second) = a.getColor(at % one.width, at / one.width) to b.getColor(at % one.width, at / one.width)
+            (0..16 step 8).any { kotlin.math.abs((first shr it and 255) - (second shr it and 255)) > 12 }
         }
     }
 

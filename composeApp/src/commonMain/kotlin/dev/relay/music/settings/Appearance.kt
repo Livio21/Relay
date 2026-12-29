@@ -47,8 +47,16 @@ enum class CoverMaterial(val number: Int, val label: String) {
     PAPER(2, "Paper sleeve"),
     FOIL(3, "Foil"),
     METAL(4, "Brushed metal"),
+    /** From before every material could be worn. Only those who have it still see it. */
     WORN(5, "Worn sleeve"),
+    LINEN(6, "Linen"),
+    WRAP(7, "Shrink wrap"),
+    GLASS(8, "Glass"),
+    PEARL(9, "Pearl"),
 }
+
+/** The materials to choose from, with the [chosen] one among them in any case. */
+fun offeredMaterials(chosen: CoverMaterial?): List<CoverMaterial> = CoverMaterial.entries.filter { it != CoverMaterial.WORN || it == chosen }
 
 /** How the cover follows a finger or the phone: [degrees] at most, and quicker with a higher [speed]. */
 @Serializable
@@ -86,6 +94,12 @@ data class Appearance(
     /** Albums with a material of their own: the album's key and the material's number. */
     val albumMaterials: Map<String, Int> = emptyMap(),
     val coverShinePercent: Int = 100,
+    /** How used every cover looks, whatever lies on it. */
+    val coverWearPercent: Int = 0,
+    /** What stands in front on the cover moves more than what is behind it when the cover turns. */
+    val coverDepth: Boolean = false,
+    /** Albums that differ from [coverDepth]: the album's key, and whether it has depth. */
+    val albumDepths: Map<String, Boolean> = emptyMap(),
     /** Lets the brightest parts of the cover's effects go above normal white, on screens that can. */
     val coverHdr: Boolean = false,
     /** How bright they get, where 100 is normal white. */
@@ -103,6 +117,13 @@ data class Appearance(
     /** The material this album has instead of the one for every album. */
     fun materialOf(albumKey: String?): CoverMaterial? = albumMaterials[albumKey]?.let { number -> CoverMaterial.entries.firstOrNull { it.number == number } }
 
+    /** Whether this album's cover has depth. */
+    fun depthOf(albumKey: String?): Boolean = albumDepths[albumKey] ?: coverDepth
+
+    /** An album that is like the others again is no longer kept on its own. */
+    fun withDepth(albumKey: String, depth: Boolean): Appearance =
+        copy(albumDepths = if (depth == coverDepth) albumDepths - albumKey else albumDepths + (albumKey to depth))
+
     /** Null gives the album the same material as the others. */
     fun withMaterial(albumKey: String, material: CoverMaterial?): Appearance =
         copy(albumMaterials = if (material == null) albumMaterials - albumKey else albumMaterials + (albumKey to material.number))
@@ -110,6 +131,7 @@ data class Appearance(
 
 val TEXT_SIZE_PERCENT = 85..125
 val COVER_SHINE_PERCENT = 0..150
+val COVER_WEAR_PERCENT = 0..100
 val COVER_HDR_PERCENT = 120..400
 val COVER_DEGREES = 1..20
 val COVER_SPEED = 0..100
@@ -132,7 +154,9 @@ private fun Appearance.checked() = copy(
     albumMaterials = albumMaterials.entries
         .filter { (album, material) -> album.length <= MAX_ALBUM_KEY_CHARS && CoverMaterial.entries.any { it.number == material } }
         .takeLast(MAX_ALBUM_MATERIALS).associate { it.key to it.value },
+    albumDepths = albumDepths.entries.filter { it.key.length <= MAX_ALBUM_KEY_CHARS }.takeLast(MAX_ALBUM_MATERIALS).associate { it.key to it.value },
     coverShinePercent = coverShinePercent.coerceIn(COVER_SHINE_PERCENT),
+    coverWearPercent = coverWearPercent.coerceIn(COVER_WEAR_PERCENT),
     coverHdrPercent = coverHdrPercent.coerceIn(COVER_HDR_PERCENT),
     coverTouch = coverTouch.checked(),
     coverPhone = coverPhone.checked(),

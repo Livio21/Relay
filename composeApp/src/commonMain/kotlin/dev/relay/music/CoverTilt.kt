@@ -42,6 +42,8 @@ import dev.relay.music.ui.PhoneLevel
 import dev.relay.music.ui.PhoneMovement
 import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.phoneCanMove
+import dev.relay.music.ui.depthEffect
+import dev.relay.music.ui.rememberCoverDepth
 import dev.relay.music.ui.rememberRelayReduceMotion
 import dev.relay.music.ui.shaderBrush
 import kotlin.math.PI
@@ -167,6 +169,8 @@ internal fun TiltingCover(
     modifier: Modifier,
     whole: Boolean,
     material: CoverMaterial = RelayPresentation.coverMaterial,
+    wear: Float = RelayPresentation.coverWear,
+    depth: Boolean = false,
     trial: CoverTrial? = null,
     content: @Composable BoxScope.((Painter) -> Unit) -> Unit,
 ) {
@@ -205,6 +209,9 @@ internal fun TiltingCover(
         }
     }
     val look = rememberGraphicsLayer()
+    val front = rememberCoverDepth(cover, depth && turns)
+    val bend = remember(front) { front?.let(::depthEffect) }
+    val numbers = remember { FloatArray(4) }
     Box(modifier.then(watch).movingCover(cover, picture, main = true, whole = whole, look = look).keepLook(look)) {
         Box(
             Modifier.fillMaxSize().graphicsLayer {
@@ -214,26 +221,40 @@ internal fun TiltingCover(
                 cameraDistance = CAMERA_WIDTHS * size.width / CAMERA_UNIT
             },
         ) {
-            content { picture = it }
             val shape = picture?.intrinsicSize
-            if (cover != null && shape != null && material != CoverMaterial.NONE) {
+            // Only when the picture fills its place, or the depths would lie beside what they belong to.
+            val fills = shape != null && shape.isSpecified && shape.minDimension > 0f && abs(shape.width / shape.height - 1f) < 0.03f
+            Box(
+                if (bend == null || !fills) Modifier.fillMaxSize() else Modifier.fillMaxSize().graphicsLayer {
+                    val aside = motion.x / DEPTH_DEGREES
+                    val down = -motion.y / DEPTH_DEGREES
+                    if (abs(aside) + abs(down) < 0.004f) return@graphicsLayer
+                    numbers[0] = aside.coerceIn(-1f, 1f) * DEPTH_REACH
+                    numbers[1] = down.coerceIn(-1f, 1f) * DEPTH_REACH
+                    numbers[2] = size.width
+                    numbers[3] = size.height
+                    renderEffect = bend(numbers)
+                    clip = true
+                },
+            ) { content { picture = it } }
+            if (cover != null && shape != null && (material != CoverMaterial.NONE || wear > 0f)) {
                 val place = if (whole && shape.isSpecified && shape.minDimension > 0f) Modifier.align(Alignment.Center).aspectRatio(shape.width / shape.height) else Modifier.fillMaxSize()
-                MaterialOnCover(material, RelayPresentation.coverShine, motion, place)
+                MaterialOnCover(material, RelayPresentation.coverShine, wear, wearPattern(cover), motion, place)
             }
         }
     }
 }
 
 @Composable
-private fun MaterialOnCover(material: CoverMaterial, shine: Float, motion: CoverMotion, modifier: Modifier) {
+private fun MaterialOnCover(material: CoverMaterial, shine: Float, wear: Float, pattern: Float, motion: CoverMotion, modifier: Modifier) {
     val hides = remember { shaderBrush(COVER_MATERIAL_SHADER) }
     val lights = remember { shaderBrush(COVER_MATERIAL_SHADER) }
-    if (hides == null || lights == null) return PlainShine(shine, motion, modifier)
+    if (hides == null || lights == null) return if (material == CoverMaterial.NONE) Unit else PlainShine(shine, motion, modifier)
     val brighter by remember { derivedStateOf { RelayPresentation.coverBrightest > 1f } }
     val brights = remember { shaderBrush(COVER_MATERIAL_SHADER) }
     @Composable
     fun Pass(brush: (FloatArray) -> Brush, light: Boolean, bright: Boolean = false) {
-        val numbers = remember { FloatArray(9) }
+        val numbers = remember { FloatArray(11) }
         Canvas(
             modifier.graphicsLayer {
                 if (light) blendMode = BlendMode.Plus
@@ -251,6 +272,8 @@ private fun MaterialOnCover(material: CoverMaterial, shine: Float, motion: Cover
             numbers[6] = material.number.toFloat()
             numbers[7] = shine
             numbers[8] = if (bright) 1f + RelayPresentation.coverBrightest else if (light) 1f else 0f
+            numbers[9] = wear
+            numbers[10] = pattern
             drawRect(brush(numbers))
         }
     }
@@ -259,6 +282,9 @@ private fun MaterialOnCover(material: CoverMaterial, shine: Float, motion: Cover
     // Added light ends at normal white on phones, so this is laid over the cover and not added to it.
     if (brighter && brights != null) Pass(brights, light = false, bright = true)
 }
+
+/** An album's cover is worn in the same places every time it is seen. */
+internal fun wearPattern(cover: String): Float = (cover.hashCode() and 0x3FF) / 8f
 
 /** One soft band of light, for phones that can't run the materials. */
 @Composable
@@ -273,4 +299,7 @@ private fun PlainShine(shine: Float, motion: CoverMotion, modifier: Modifier) = 
 private const val CAMERA_WIDTHS = 1.9f
 /** Compose counts the distance of its camera in steps of 72 pixels. */
 private const val CAMERA_UNIT = 72f
+/** The front of a cover with depth moves this many cover widths, and does so when turned by [DEPTH_DEGREES]. */
+private const val DEPTH_REACH = 0.03f
+private const val DEPTH_DEGREES = 9f
 private const val RADIANS = PI.toFloat() / 180f

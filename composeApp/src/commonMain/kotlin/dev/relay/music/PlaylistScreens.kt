@@ -6,6 +6,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -88,8 +89,15 @@ internal fun PlaylistDetailScreen(
     val list = rememberLazyListState()
     val order = rememberRowOrder(loadedTracks)
     val changes = editing && loadedTracks.isNotEmpty()
-    WithSongOptions(songs, Modifier.fillMaxSize()) { hold ->
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize().scrollsFor(order, list)) {
+    WithSongOptions(songs, Modifier.fillMaxSize()) { hold -> StripPage(
+        search = StripSearch("search playlist", query) {
+            query = it
+            if (it.isNotBlank()) editing = false
+        }.takeIf { loadedTracks.isNotEmpty() },
+        inset = 16.dp,
+        buttons = { SortButton(sort.playlistLabel, "playlist") { sorting = true } },
+    ) { controls ->
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().scrollsFor(order, list), contentPadding = PaddingValues(bottom = LocalStripRoom.current)) {
             item(key = "header") {
                 Column {
                     CollectionHeader(
@@ -124,10 +132,7 @@ internal fun PlaylistDetailScreen(
                         )
                         TransportAction("OPTIONS", "Options for ${playlist.name}", true, { options = true }, Modifier.weight(1f))
                     }
-                    if (loadedTracks.isNotEmpty()) SearchRow("search playlist", query, {
-                        query = it
-                        if (it.isNotBlank()) editing = false
-                    }) { SortButton(sort.playlistLabel, "playlist") { sorting = true } }
+                    if (loadedTracks.isNotEmpty()) controls()
                     if (tracks != null && visibleEntries.isEmpty()) BasicText(
                         if (tracks.isEmpty()) "No tracks in this playlist yet. Add some from your library." else "No tracks match this search.",
                         style = RelayType.Metadata,
@@ -166,7 +171,7 @@ internal fun PlaylistDetailScreen(
                 )
             }
         }
-    }
+    } }
     if (options) PlaylistOptionsMenu(playlist, actions, onOpen = null) { options = false }
     if (sorting) PickerSheet("sort by", listOf(null) + LibrarySort.entries, sort, { it.playlistLabel }, { sorting = false }) {
         sort = it
@@ -191,9 +196,13 @@ internal fun PlaylistScreen(
     val search = Search(query)
     val shownAuto = autoLists.filterKeys { search.matches(it.title) }
     val shown = remember(playlists, query, sort) { playlistsView(playlists, query, sort) }
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        if (playlists.isNotEmpty()) {
-            SearchRow("search playlists", query, { query = it }) { SortButton(sort.label, "playlists") { sorting = true } }
+    StripPage(
+        search = StripSearch("search playlists", query) { query = it }.takeIf { playlists.isNotEmpty() },
+        inset = 16.dp,
+        buttons = { SortButton(sort.label, "playlists") { sorting = true } },
+    ) { controls -> Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalStripRoom.current)) {
+        if (playlists.isNotEmpty() && LocalLandscape.current) {
+            controls()
             Rule()
         }
         if (shownAuto.isEmpty() && shown.isEmpty()) {
@@ -231,7 +240,7 @@ internal fun PlaylistScreen(
             RelayIcon(RelayIcons.Add, null, tint = RelayColors.Signal, size = 22.dp)
             BasicText("new playlist", style = PlaylistName.copy(color = RelayColors.Signal), modifier = Modifier.padding(start = 12.dp))
         }
-    }
+    } }
     if (sorting) PickerSheet("sort by", PlaylistSort.entries, sort, { it.label }, { sorting = false }) { sort = it }
     if (creating) PlaylistNameSheet("New playlist", "CREATE PLAYLIST", "", onCreatePlaylist) { creating = false }
     menuPlaylist?.let { playlist ->

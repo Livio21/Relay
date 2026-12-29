@@ -102,9 +102,11 @@ internal fun CollagePage(
     // Every album is asked for, so that the page can say how many there are.
     val albums = remember(played.events, music, range, today) { played.insights(range, Int.MAX_VALUE).topAlbums.known(COLLAGE_SIDES.last * COLLAGE_SIDES.last) }
     val picture = rememberGraphicsLayer()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    StripPage(tabs = rangeTabs(range, onRange)) { controls -> Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = LocalStripRoom.current),
+    ) {
         PageTitle(InsightsPage.COLLAGE.title)
-        RangeTabs(range, onRange)
+        controls()
         Sides(
             left = {
                 if (albums.isEmpty()) {
@@ -161,7 +163,7 @@ internal fun CollagePage(
                 }
             },
         )
-    }
+    } }
 }
 
 private val SQUARES = listOf(CollageSize(3, 3), CollageSize(4, 4), CollageSize(5, 5))

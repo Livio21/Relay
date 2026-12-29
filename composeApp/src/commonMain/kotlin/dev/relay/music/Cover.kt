@@ -26,7 +26,9 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import dev.relay.music.ui.ReactionShape
 import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayReaction
 import dev.relay.music.ui.RelayType
 
 /** A round picture whose edge melts into whatever is behind it. */
@@ -47,6 +49,19 @@ internal fun RoundPicture(uri: String, modifier: Modifier = Modifier, descriptio
             )
         },
 )
+
+/** The artist beside the song's name. A press shows more about the song. */
+@Composable
+internal fun ArtistPictureButton(player: PlayerFunctions, modifier: Modifier = Modifier) = player.artistPicture?.let {
+    RoundPicture(
+        it,
+        modifier.tapAndHold(
+            "Picture of ${player.artist}. Show more about this song",
+            onTap = { player.onSheet(PlayerSheet.SONG.takeIf { player.sheet != it }) },
+            reaction = RelayReaction(shape = ReactionShape.ROUND),
+        ),
+    )
+}
 
 /**
  * One album cover, wherever it is shown. Covers with the same address travel between pages;

@@ -71,6 +71,17 @@ class AppearanceTest {
     }
 
     @Test
+    fun anAlbumCanDifferFromTheOthersInDepth() {
+        val key = checkNotNull(Track("local", "1", "", "Song", "Artist", album = "Album").albumKey())
+        val with = Appearance().withDepth(key, true)
+        val read = checkNotNull(decodeAppearance(encodeAppearance(with)))
+        assertEquals(true, read.depthOf(key))
+        assertEquals(false, read.depthOf("another"))
+        assertEquals(Appearance(), with.withDepth(key, false))
+        assertEquals(false, Appearance(coverDepth = true).withDepth(key, false).depthOf(key))
+    }
+
+    @Test
     fun outOfRangeSizesAndPicturePathsAreNotKept() {
         val read = decodeAppearance("""{"textSizePercent":900,"picture":"../../etc/passwd","coverShinePercent":-5,"coverHdrPercent":9000,"coverTouch":{"degrees":90,"speed":400}}""")
 

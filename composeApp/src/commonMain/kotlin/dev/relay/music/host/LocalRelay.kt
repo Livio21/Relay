@@ -15,6 +15,7 @@ import dev.relay.music.lyrics.LyricsStore
 import dev.relay.music.model.MetadataOverride
 import dev.relay.music.model.Playlist
 import dev.relay.music.model.SleepTimer
+import dev.relay.music.model.SongInfo
 import dev.relay.music.model.Track
 import dev.relay.music.model.withMetadataOverride
 import dev.relay.music.playback.QueueEdit
@@ -39,6 +40,8 @@ import kotlinx.coroutines.withContext
 import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toPath
+import okio.buffer
+import okio.use
 
 /** What Relay asks of the computer or iPhone it runs on when it plays the songs in a folder there. */
 interface LocalDevice {
@@ -99,6 +102,9 @@ class LocalRelay(
     var library by mutableStateOf<LibraryUiState>(LibraryUiState.Ready)
         private set
     var positionMs by mutableLongStateOf(0L)
+        private set
+    /** What was found about songs that were asked about, by their ID. */
+    var songInfo by mutableStateOf(emptyMap<String, SongInfo>())
         private set
     var sleepTimer by mutableStateOf(SleepTimer.OFF)
         private set
@@ -291,6 +297,16 @@ class LocalRelay(
     }
 
     /** What a text file such as lyrics holds, or null when it is missing or far too long for that. */
+    fun findSongInfo(track: Track) {
+        if (track.id in songInfo) return
+        scope.launch {
+            val found = withContext(device.io) {
+                runCatching { device.files.source(device.path(track.playbackUri)).buffer().use(::songFileInfo) }.getOrNull()
+            }
+            songInfo = songInfo + (track.id to (found ?: SongInfo()))
+        }
+    }
+
     fun readText(file: Path): String? = runCatching {
         val size = device.files.metadata(file).size ?: 0
         if (size < MAX_LYRICS_BYTES) device.files.read(file) { readUtf8() } else null

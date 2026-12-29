@@ -83,9 +83,10 @@ internal fun AlbumBrowser(
         BrowseEmpty(emptyMessage, modifier)
         return
     }
+    val room = PaddingValues(bottom = LocalStripRoom.current)
     AlbumOptions(songs, modifier.fillMaxSize()) { onHold ->
         if (density == LibraryDensity.LIST) {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = room) {
                 items(albums, key = { it.key }) { album ->
                     AlbumListRow(album, current = album.key == currentAlbumKey, onOpen = onOpen, onHold = onHold)
                     Rule()
@@ -98,6 +99,7 @@ internal fun AlbumBrowser(
                 if (LocalLandscape.current) GridCells.Adaptive(UPRIGHT_WIDTH / across) else GridCells.Fixed(across)
             },
             modifier = Modifier.fillMaxSize(),
+            contentPadding = room,
         ) {
             items(albums, key = { it.key }) { album ->
                 AlbumTile(album, density, current = album.key == currentAlbumKey, onOpen = onOpen, onHold = onHold)
@@ -138,7 +140,7 @@ internal fun ArtistSections(
         BrowseEmpty("No artists found.", modifier)
         return
     }
-    WithSongOptions(songs, modifier.fillMaxSize()) { hold -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+    WithSongOptions(songs, modifier.fillMaxSize()) { hold -> LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalStripRoom.current)) {
         items(artists, key = { it.key }) { artist ->
             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Row(

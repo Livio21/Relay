@@ -14,7 +14,14 @@ The owner asked for the rest of the map in one build, then a release once it has
   failed, so it is asked for once more. `SavedQueue` is used by the app and by the service, which resumes without the app.
 - **Widget:** Glance keeps a widget composed for a while, so its data is read inside `provideContent`. `WidgetAction` presses go
   to the service, and Android allows about ten seconds for one.
-- **Bottom tabs:** the upright phone's library page only. The title bar stays at the top.
+- **`TabStrip.kt`:** `StripPage` is the one strip with tabs, search and buttons for every upright page. Sideways and on a computer the
+  same controls stand in the page. A page adds `LocalStripRoom` below its last row, and wraps the strip in `WithSongOptions` so that
+  the options sheet covers it. Sheets, forms and the collage's size keep their own controls. The title bar stays at the top.
+- **About this song:** `model/SongInfo`, filled by `host/SongFileInfo` from the file and, on Android, by `metadata/SongCredits`.
+- **Appearance:** five pages in `AppearanceScreen.kt` and `CoverScreen.kt`. Put a new setting on the page where it is used, and don't
+  make one depend on a switch on another page.
+- **Cover:** wear and materials are numbers in `CoverMaterialShader`; saved numbers must not change. `ui/CoverDepth` splits a cover
+  into front and back without a model. The owner wants to try two models for it after the release, on Android.
 
 **Not checked on a phone:** all of it. Listen for the crossfade, and try the widget after Android has closed Relay.
 

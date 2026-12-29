@@ -192,7 +192,7 @@ internal fun SettingsScreen(
                     SettingsSubmenu.SYNC -> onSyncExport != null && onSyncImport != null
                     SettingsSubmenu.WALLPAPER -> onOpenAlbumWallpaperPicker != null
                     // Opens from appearance.
-                    SettingsSubmenu.COVER -> false
+                    in APPEARANCE_PAGES -> false
                     else -> true
                 }
                 if (offered) SettingsMenuItem(item.title) { onOpenSubmenu(item) }
@@ -251,7 +251,7 @@ internal fun SettingsScreen(
                 WallpaperSettings(settings, wallpaperMoment, onWallpaperSettingsChange, onOpenAlbumWallpaperPicker, onEditComposition)
             }
             // Has a screen of its own, with a preview that stays in view.
-            SettingsSubmenu.APPEARANCE, SettingsSubmenu.COVER -> Unit
+            SettingsSubmenu.APPEARANCE, SettingsSubmenu.COLOURS, SettingsSubmenu.PLAYER, SettingsSubmenu.COVER, SettingsSubmenu.LIGHT, SettingsSubmenu.PAGES -> Unit
             SettingsSubmenu.ADVANCED -> {
                 onExportDiagnostics?.let { export ->
                     TransportAction(
@@ -277,11 +277,18 @@ internal enum class SettingsSubmenu(val title: String) {
     BACKUP("backup and restore"),
     SYNC("device sync"),
     APPEARANCE("appearance"),
+    COLOURS("colours"),
+    PLAYER("player"),
     COVER("cover"),
+    LIGHT("light and beat"),
+    PAGES("pages and text"),
     THEME_PACKS("theme packs"),
     WALLPAPER("wallpaper"),
     ADVANCED("advanced"),
 }
+
+/** The pages that open from the appearance page, in its order. */
+internal val APPEARANCE_PAGES = listOf(SettingsSubmenu.COLOURS, SettingsSubmenu.PLAYER, SettingsSubmenu.COVER, SettingsSubmenu.LIGHT, SettingsSubmenu.PAGES)
 
 /** Scan-network toggle plus the tappable list of discovered Relay sessions for one mode. */
 @Composable
