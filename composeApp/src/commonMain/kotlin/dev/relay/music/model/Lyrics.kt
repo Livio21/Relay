@@ -16,7 +16,7 @@ fun formatLrcTimestamp(positionMs: Long): String {
 }
 
 /**
- * Lyrics that follow playback. Only local `.lrc` content and manually saved timestamps produce
+ * Lyrics that follow playback. Only `.lrc` content, found online or saved by hand, produces
  * these; plain lyrics stay plain rather than being guessed at.
  */
 data class TimedLyrics(

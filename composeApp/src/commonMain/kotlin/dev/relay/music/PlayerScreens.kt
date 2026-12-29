@@ -362,7 +362,7 @@ internal fun PlayerOptionsMenu(player: PlayerFunctions, shown: Set<PressPoint>) 
     }
 }
 
-private const val FETCH_LYRICS_LABEL = "Fetch lyrics using confirmed metadata"
+private const val FETCH_LYRICS_LABEL = "Look up lyrics online by the song's title and artist"
 
 /** Null while there is nothing to look the song up by. */
 private val PlayerFunctions.fetchLyrics: (() -> Unit)?
@@ -372,10 +372,10 @@ private val PlayerFunctions.fetchLyrics: (() -> Unit)?
     }
 
 @Composable
-internal fun FetchLyricsAction(player: PlayerFunctions, modifier: Modifier = Modifier) {
+internal fun FetchLyricsAction(player: PlayerFunctions, modifier: Modifier = Modifier, label: String = "FETCH LYRICS") {
     if (player.options.onFetchLyrics == null) return
     val fetch = player.fetchLyrics
-    TransportAction("FETCH LYRICS", FETCH_LYRICS_LABEL, fetch != null, { fetch?.invoke() }, modifier)
+    TransportAction(label, FETCH_LYRICS_LABEL, fetch != null, { fetch?.invoke() }, modifier)
 }
 
 @Composable

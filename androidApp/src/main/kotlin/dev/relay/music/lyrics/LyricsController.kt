@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.relay.music.model.Track
+import dev.relay.music.model.parseLrc
 import dev.relay.music.platform.UserMessenger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,14 +65,25 @@ class LyricsController(
         trackKey = key
         message = "Fetching lyrics…"
         scope.launch {
-            lyricsApi.fetch(track.artist, track.title).fold(
-                onSuccess = { content ->
+            lyricsApi.fetch(track).fold(
+                onSuccess = { found ->
                     if (trackKey != key) return@fold
-                    save(track, content)
-                    message = "Lyrics from Lyrics.ovh."
+                    val kept = withContext(Dispatchers.IO) { dao.lyrics(track.sourceId, track.id)?.content }
+                    if (trackKey != key) return@fold
+                    // Words that are saved already only make way for ones that scroll with the song.
+                    if (kept.isNullOrBlank() || (found.timed && parseLrc(kept) == null)) {
+                        save(track, found.text)
+                        message = if (found.timed) "Synced lyrics from ${found.from}." else "Lyrics from ${found.from}, without times."
+                    } else {
+                        message = if (parseLrc(kept) != null) "This song already has synced lyrics." else "No synced lyrics found. Yours are kept."
+                    }
+                    messenger.info(message.orEmpty())
                 },
                 onFailure = { error ->
-                    if (trackKey == key) message = error.message ?: "Could not fetch lyrics."
+                    if (trackKey == key) {
+                        message = error.message ?: "Could not fetch lyrics."
+                        messenger.info(message.orEmpty())
+                    }
                     messenger.quietError("Lyrics fetch failed", error)
                 },
             )

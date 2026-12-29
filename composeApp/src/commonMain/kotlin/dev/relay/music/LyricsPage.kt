@@ -95,11 +95,11 @@ internal fun Lyrics(player: PlayerFunctions, modifier: Modifier = Modifier) {
     )
     when {
         timed != null -> TimedWords(timed, player, modifier)
-        !text.isNullOrBlank() -> BasicText(
-            text,
-            style = style.copy(fontSize = style.fontSize * OTHER_LINE_SIZE, lineHeight = style.lineHeight * OTHER_LINE_SIZE),
-            modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        )
+        !text.isNullOrBlank() -> Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            BasicText(text, style = style.copy(fontSize = style.fontSize * OTHER_LINE_SIZE, lineHeight = style.lineHeight * OTHER_LINE_SIZE))
+            // These words have no times. Looking online may find some that do.
+            FetchLyricsAction(player, Modifier.fillMaxWidth().padding(top = 24.dp), "FIND SYNCED LYRICS")
+        }
         else -> Column(modifier.fillMaxWidth().padding(16.dp)) {
             BasicText(player.lyricsMessage ?: "No saved lyrics for this track.", style = RelayType.Track)
             FetchLyricsAction(player, Modifier.fillMaxWidth().padding(top = 16.dp))
