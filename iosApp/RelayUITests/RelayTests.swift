@@ -13,6 +13,8 @@ final class RelayTests: XCTestCase {
         tap("Open the library", in: app)
         sleep(2)
         picture("2 library")
+        tap("Show tracks", in: app)
+        sleep(2)
         tap("Play Hello from an iPhone", in: app)
         sleep(4)
         picture("3 playing")
