@@ -1,7 +1,6 @@
 package dev.relay.music
 
 import dev.relay.music.playback.DeviceVolume
-import android.Manifest
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.BroadcastReceiver
@@ -100,7 +99,6 @@ import dev.relay.music.sync.PlayTogetherCoordinator
 import dev.relay.music.sync.PlayTogetherApplyResult
 import dev.relay.music.wallpaper.WallpaperAudioFrame
 import dev.relay.music.wallpaper.AlbumWallpaperService
-import dev.relay.music.wallpaper.WallpaperAudio
 import dev.relay.music.wallpaper.withSoundReactive
 import dev.relay.music.lastfm.LastFmApi
 import dev.relay.music.lastfm.LastFmConnectionState
@@ -691,18 +689,6 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context, intent: Intent) = handleExtensionInstallStatus(intent)
     }
 
-    private val wallpaperAudioPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            // The choice is already saved; playback only has to try the capture again.
-            WallpaperAudio.onAppShown()
-        } else {
-            saveWallpaperSettings(relaySettings.copy(wallpaperPreset = relaySettings.wallpaperPreset.withSoundReactive(false)))
-            messenger.info("The visualizer needs microphone permission. You can allow it in Android's settings for Relay.", longLength = true)
-        }
-    }
-
     private val storageRootLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -918,7 +904,6 @@ class MainActivity : ComponentActivity() {
                     listeningEvents = listeningEvents,
                     nowEpochMs = nowEpochMs,
                     utcOffsetMs = java.util.TimeZone.getDefault().getOffset(nowEpochMs).toLong(),
-                    wallpaperProblem = WallpaperAudio.problem.collectAsState().value,
                     albumChartSpecs = albumChartSpecs,
                 ),
                 actions = RelayAppActions(
@@ -1073,8 +1058,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Android lets the visualizer start only while Relay is on screen.
-        WallpaperAudio.onAppShown()
         deviceVolume.onAppShown(true)
         refreshLibrary()
     }
@@ -1127,11 +1110,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveWallpaperSettings(settings: RelaySettings) {
-        if (settings.wallpaperPreset.soundReactive &&
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
-        ) {
-            wallpaperAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
         activityScope.launch(Dispatchers.IO) {
             settingsStore.save(settings)
             sendBroadcast(Intent(AlbumWallpaperService.ACTION_PRESET_CHANGED).setPackage(packageName))

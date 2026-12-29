@@ -125,8 +125,6 @@ data class RelayAppState(
     val nowEpochMs: Long = 0L,
     /** Added to [nowEpochMs] where a local wall clock is shown. */
     val utcOffsetMs: Long = 0L,
-    /** Why the live wallpaper cannot react to sound right now; null when nothing is wrong. */
-    val wallpaperProblem: String? = null,
     /** Saved chart requests; images are generated locally and are not canonical records. */
     val albumChartSpecs: List<AlbumChartSpec> = emptyList(),
     /** Active sleep timer choice; hosts fulfil the actual pause. */

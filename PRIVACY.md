@@ -39,11 +39,6 @@ file can't be brought back by Relay.
 ## Permissions
 
 - **Audio/media access** — indexing and playing music from folders you pick.
-- **RECORD_AUDIO** — requested only if you enable the sound-reactive live
-  wallpaper. Relay reads low-resolution frequency bands and the wave shape of *its own
-  audio session* via the platform Visualizer, on-device only. Audio is never
-  recorded, stored, transmitted, or exported. Denying the permission only
-  disables that visualizer mode.
 - **Notifications** — showing playback controls while backgrounded.
 - **Nearby-network access** — only during an explicit LAN device-sync
   session you start; pairing is pinned-key + user-compared code, and no

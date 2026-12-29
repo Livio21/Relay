@@ -25,6 +25,7 @@ import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
 import android.view.Choreographer
 import android.view.SurfaceHolder
+import dev.relay.music.playback.LivePlayback
 import dev.relay.music.library.LocalArtworkCache
 import dev.relay.music.library.RelayArtwork
 import dev.relay.music.library.RoomNowPlayingSnapshotStore
@@ -68,6 +69,9 @@ class AlbumWallpaperService : WallpaperService() {
         private var audioJob: Job? = null
         private var animating = false
         private var lastFrameAtMs = 0L
+        private var sound = WallpaperAudioFrame.Silent
+        private var lastSoundAtMs = 0L
+        private var rested = false
         private var pageOffset = 0.5f
         private var receiverRegistered = false
         private val timedRedraw = object : Runnable {
@@ -90,16 +94,27 @@ class AlbumWallpaperService : WallpaperService() {
             val elapsedMs = nowMs - lastFrameAtMs
             if (elapsedMs >= MIN_FRAME_MS) {
                 lastFrameAtMs = nowMs
-                val sound = if (reactsToSound()) WallpaperAudio.frame.value else WallpaperAudioFrame.Silent
+                val follows = followsSound()
+                if (!follows) {
+                    sound = WallpaperAudioFrame.Silent
+                } else if (nowMs - lastSoundAtMs >= SOUND_MS) {
+                    lastSoundAtMs = nowMs
+                    sound = LivePlayback.tap?.frameNow() ?: WallpaperAudioFrame.Silent
+                }
                 val moving = motion.step(sound, elapsedMs)
-                drawFrame()
-                if (!moving) {
+                // A silent part of a song needs no new picture, but the sound after it does.
+                if (moving || !rested) drawFrame()
+                rested = !moving
+                if (!moving && !follows) {
                     animating = false
                     return@FrameCallback
                 }
             }
             postAnimationFrame()
         }
+
+        /** Relay reads the sound it plays itself, so this needs no microphone. */
+        private fun followsSound() = LivePlayback.sounding.value && reactsToSound()
 
         private fun reactsToSound() = preset.soundReactive && !preset.batterySaver
 
@@ -108,6 +123,7 @@ class AlbumWallpaperService : WallpaperService() {
         private fun startAnimation() {
             if (animating || !visible || !surfaceReady) return
             animating = true
+            rested = false
             lastFrameAtMs = SystemClock.uptimeMillis()
             postAnimationFrame()
         }
@@ -119,15 +135,12 @@ class AlbumWallpaperService : WallpaperService() {
         }
 
         override fun onVisibilityChanged(isVisible: Boolean) {
-            if (visible != isVisible) {
-                WallpaperAudio.engineVisible(isVisible)
-            }
             visible = isVisible
             if (isVisible) {
                 registerSnapshotReceiver()
                 refresh()
                 audioJob = audioJob ?: scope.launch(Dispatchers.Main.immediate) {
-                    WallpaperAudio.frame.collect { if (it !== WallpaperAudioFrame.Silent && reactsToSound()) startAnimation() }
+                    LivePlayback.sounding.collect { if (followsSound()) startAnimation() }
                 }
             } else {
                 audioJob?.cancel()
@@ -166,10 +179,7 @@ class AlbumWallpaperService : WallpaperService() {
         }
 
         override fun onDestroy() {
-            if (visible) {
-                visible = false
-                WallpaperAudio.engineVisible(false)
-            }
+            visible = false
             stopAnimation()
             unregisterSnapshotReceiver()
             handler.removeCallbacks(timedRedraw)
@@ -233,6 +243,7 @@ class AlbumWallpaperService : WallpaperService() {
                     handler.removeCallbacks(timedRedraw)
                     drawFrame()
                     scheduleTimedRedraw()
+                    if (followsSound()) startAnimation()
                 }
             }
         }
@@ -327,6 +338,8 @@ class AlbumWallpaperService : WallpaperService() {
 
         /** Fast displays draw twice as often as the eye needs here, so frames stop at about 60. */
         private const val MIN_FRAME_MS = 14L
+        /** How often the sound is asked for; the movement is eased in between. */
+        private const val SOUND_MS = 33L
     }
 }
 

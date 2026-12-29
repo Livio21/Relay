@@ -24,6 +24,9 @@ object LivePlayback {
     /** The sound at the speaker right now, for the visualisers. Null while no service runs. */
     @Volatile internal var tap: SoundTap? = null
 
+    /** True while a song sounds. The wallpaper starts to move with it and rests again without it. */
+    internal val sounding = MutableStateFlow(false)
+
     /** Why the music stopped at a song that can't be played, until something plays again. */
     @Volatile var stoppedBecause: String? = null
 

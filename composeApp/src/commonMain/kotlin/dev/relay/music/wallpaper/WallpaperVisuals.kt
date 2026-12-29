@@ -132,7 +132,7 @@ val SampleAudioFrame = WallpaperAudioFrame(
     wave = FloatArray(VISUALIZER_WAVE_POINTS) { 0.55f * sin(it * 0.30f) + 0.25f * sin(it * 0.83f + 0.4f) },
 )
 
-/** The style that will really be drawn, or OFF. Microphone access and battery saver both gate it. */
+/** The style that will really be drawn, or OFF. The sound switch and battery saver both gate it. */
 val WallpaperPreset.activeVisualizer: WallpaperVisualizer
     get() = if (soundReactive && !batterySaver) visualizer else WallpaperVisualizer.OFF
 

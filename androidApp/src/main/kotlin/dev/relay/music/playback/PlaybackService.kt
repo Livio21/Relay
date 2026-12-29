@@ -52,7 +52,6 @@ import dev.relay.music.widget.NowPlayingWidget
 import dev.relay.music.metadata.ArtworkCache
 import dev.relay.music.model.SleepTimer
 import dev.relay.music.wallpaper.AlbumWallpaperService
-import dev.relay.music.wallpaper.WallpaperAudio
 import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +62,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.pow
@@ -74,7 +72,6 @@ class PlaybackService : MediaSessionService() {
     private var crossfadePreloader: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
     private var audioEffects: NativeAudioEffects? = null
-    private var wallpaperAudioVisualizer: WallpaperAudioVisualizer? = null
     private var audioSettings = RelaySettings()
     private var lastFmTracker: LastFmTracker? = null
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -153,10 +150,6 @@ class PlaybackService : MediaSessionService() {
         mainScope.launch { LivePlayback.wind.collect { winder?.wind(it) } }
         mainScope.launch { deviceVolume.trim.collect { applyVolume() } }
         mainScope.launch { LivePlayback.sleep.collectLatest(::runSleepTimer) }
-        // A new wallpaper on screen starts capture; Relay coming to the front retries a refused one.
-        mainScope.launch {
-            combine(WallpaperAudio.visibleEngines, WallpaperAudio.appShown) { _, _ -> }.collect { updateWallpaperVisualizer() }
-        }
         observePlaybackSettings()
         lastFmTracker = LastFmTracker(
             api = LastFmApi(BuildConfig.LASTFM_API_KEY, BuildConfig.LASTFM_SHARED_SECRET),
@@ -219,7 +212,7 @@ class PlaybackService : MediaSessionService() {
                         countPlay()
                     }
                     sessionPlaying = isPlaying
-                    updateWallpaperVisualizer()
+                    LivePlayback.sounding.value = isPlaying
                     mainHandler.removeCallbacks(snapshotTick)
                     if (isPlaying) mainHandler.postDelayed(snapshotTick, SNAPSHOT_WRITE_INTERVAL_MS)
                     if (isPlaying) {
@@ -233,12 +226,10 @@ class PlaybackService : MediaSessionService() {
 
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
                     attachAudioEffects(audioSessionId)
-                    attachWallpaperAudioVisualizer(audioSessionId)
                 }
             },
         )
         attachAudioEffects(requireNotNull(player).audioSessionId)
-        attachWallpaperAudioVisualizer(requireNotNull(player).audioSessionId)
         mediaSession = MediaSession.Builder(this, requireNotNull(player)).build()
     }
 
@@ -271,7 +262,7 @@ class PlaybackService : MediaSessionService() {
         snapshotWrites.close()
         snapshotScope.cancel()
         audioEffects?.release()
-        wallpaperAudioVisualizer?.release()
+        LivePlayback.sounding.value = false
         mainScope.cancel()
         player?.release()
         mediaSession = null
@@ -319,7 +310,6 @@ class PlaybackService : MediaSessionService() {
                     if (winder?.winding != true) player?.setPlaybackSpeed(settings.playbackSpeed)
                     crossfadePreloader?.setPlaybackSpeed(settings.playbackSpeed)
                     audioEffects?.apply(settings)
-                    updateWallpaperVisualizer()
                     if (!canCrossfade()) cancelCrossfade()
                     applyVolume()
                 }
@@ -350,22 +340,6 @@ class PlaybackService : MediaSessionService() {
         if (audioSessionId == C.AUDIO_SESSION_ID_UNSET) return
         audioEffects?.release()
         audioEffects = NativeAudioEffects(audioSessionId).also { it.apply(audioSettings) }
-    }
-
-    private fun attachWallpaperAudioVisualizer(audioSessionId: Int) {
-        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET) return
-        wallpaperAudioVisualizer?.release()
-        wallpaperAudioVisualizer = WallpaperAudioVisualizer(this, audioSessionId)
-        updateWallpaperVisualizer()
-    }
-
-    private fun updateWallpaperVisualizer() {
-        val preset = audioSettings.wallpaperPreset
-        val wanted = preset.soundReactive && !preset.batterySaver
-        wallpaperAudioVisualizer?.update(
-            wanted = wanted,
-            capturing = wanted && player?.isPlaying == true && WallpaperAudio.visibleEngines.value > 0,
-        )
     }
 
     private fun startTrackFadeIn() {

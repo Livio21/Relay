@@ -927,7 +927,6 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                         clock = formatClock(state.nowEpochMs + state.utcOffsetMs),
                         progress = { if (state.playback.durationMs > 0) playbackProgress(state.songPositionMs, state.playback.durationMs) else 0.4f },
                     ),
-                    wallpaperProblem = state.wallpaperProblem,
                     onEditComposition = {
                         navigateTo(
                             page.copy(

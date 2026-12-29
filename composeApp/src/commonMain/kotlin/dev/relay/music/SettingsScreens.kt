@@ -163,7 +163,6 @@ internal fun SettingsScreen(
     onExportDiagnostics: (() -> Unit)? = null,
     onEditComposition: (() -> Unit)? = null,
     wallpaperMoment: WallpaperMoment = WallpaperMoment(null, "", { 0f }),
-    wallpaperProblem: String? = null,
     qrImage: ImageBitmap? = null,
     discoveredHosts: List<DiscoveredLanHost> = emptyList(),
     discoveringMode: LanPairingLink.Mode? = null,
@@ -241,7 +240,7 @@ internal fun SettingsScreen(
                 ThemePackSettings(settings, onImportThemePack, onApplyThemePack, onRemoveThemePack, onImportThemeBackground)
             }
             SettingsSubmenu.WALLPAPER -> if (onOpenAlbumWallpaperPicker != null) {
-                WallpaperSettings(settings, wallpaperMoment, wallpaperProblem, onWallpaperSettingsChange, onOpenAlbumWallpaperPicker, onEditComposition)
+                WallpaperSettings(settings, wallpaperMoment, onWallpaperSettingsChange, onOpenAlbumWallpaperPicker, onEditComposition)
             }
             // Has a screen of its own, with a preview that stays in view.
             SettingsSubmenu.APPEARANCE, SettingsSubmenu.COVER -> Unit
@@ -671,7 +670,6 @@ private fun ShuffleProfileEditorDialog(
 private fun WallpaperSettings(
     settings: RelaySettings,
     moment: WallpaperMoment,
-    problem: String?,
     onSettingsChange: ((RelaySettings) -> Unit)?,
     onOpenPicker: () -> Unit,
     onEditComposition: (() -> Unit)? = null,
@@ -696,7 +694,6 @@ private fun WallpaperSettings(
         )
         val notice = when {
             preset.batterySaver && preset.soundReactive && preset.visualizer != WallpaperVisualizer.OFF -> "Battery saver is on, so the visualizer is paused."
-            preset.activeVisualizer != WallpaperVisualizer.OFF -> problem
             else -> null
         }
         notice?.let { BasicText(it, style = RelayType.Metadata.copy(color = RelayColors.Signal), modifier = Modifier.padding(top = 8.dp)) }
@@ -799,7 +796,7 @@ private fun WallpaperSettings(
             PickerRow("visualizer", WallpaperVisualizer.entries, preset.visualizer, "Choose the wallpaper visualizer", name = { it.name }) {
                 save(preset.withVisualizer(it))
             }
-            SwitchRow("sound reactive", preset.soundReactive, "Allow the wallpaper to react to Relay playback; Android will request microphone permission") {
+            SwitchRow("sound reactive", preset.soundReactive, "Let the wallpaper move with the music that Relay plays") {
                 save(preset.withSoundReactive(it))
             }
             TransportAction("RESET WALLPAPER", "Reset wallpaper composition and filters", true, { resetting = true }, Modifier.fillMaxWidth().padding(top = 12.dp), kind = ActionKind.DELETE)

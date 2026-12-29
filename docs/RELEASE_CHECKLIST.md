@@ -77,7 +77,7 @@ note failures as release blockers, fix, and re-run from the top of this list.
 
 - [ ] Glance widget: all three size buckets render; transport controls work; refresh on track change; process-death restoration shows last snapshot paused.
 - [ ] Live wallpaper: preview + activation via system picker; artwork/filters/title elements render; no-art fallback; track switch redraws; hidden wallpaper stops rendering.
-- [ ] Sound-reactive visualizer: RECORD_AUDIO prompt only when enabling; deny = static wallpaper; ≤30 Hz updates; battery-saver disables animation.
+- [ ] Sound-reactive visualizer: no microphone prompt; it starts with the music, rests when it pauses and starts again after a silent part; battery-saver disables animation.
 - [ ] Landscape cover flow: rotation shows browser; tap plays; transport row present.
 - [ ] Theme packs: import, live recolor, Zune grain/vignette effects visible, remove restores default.
 
