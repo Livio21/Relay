@@ -166,12 +166,12 @@ internal class TapeWinder(
         mix(1f)
     }
 
-    /** The song changed or the service ends: nothing is moved any more. */
-    fun abandon() {
+    /** The song changed or the service ends: nothing is moved any more. With [silent] the music doesn't go on either. */
+    fun abandon(silent: Boolean = false) {
         if (deck == null) return
         finish()
         player.playbackParameters = PlaybackParameters(normalSpeed())
-        player.playWhenReady = wasPlaying
+        player.playWhenReady = wasPlaying && !silent
     }
 
     /** The tape on a speaker line of its own. */

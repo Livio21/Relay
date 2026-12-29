@@ -160,11 +160,11 @@ internal fun ExtensionsScreen(
     onSearchExtensionSources: (SourceBrowseRequest) -> Unit,
     onTrackSelected: (Track) -> Unit,
     extensionDownload: ExtensionDownloadProgress?,
-    remoteTrackDownload: RemoteTrackDownloadProgress?,
+    remoteTrackDownloads: List<RemoteTrackDownloadProgress>,
     downloadedRemoteTrackKeys: Set<String>,
     onRefreshExtensions: () -> Unit,
     onDownloadRemoteTrack: (Track) -> Unit,
-    onCancelRemoteDownload: () -> Unit,
+    onCancelRemoteDownload: (Track) -> Unit,
     songs: SongActions,
     browsedExtensionId: String?,
     onBrowseExtension: (String) -> Unit,
@@ -197,7 +197,7 @@ internal fun ExtensionsScreen(
             extensionId = browsedExtensionId,
             onSearch = onSearchExtensionSources,
             onTrackSelected = onTrackSelected,
-            remoteTrackDownload = remoteTrackDownload,
+            remoteTrackDownloads = remoteTrackDownloads,
             downloadedRemoteTrackKeys = downloadedRemoteTrackKeys,
             onDownloadTrack = onDownloadRemoteTrack,
             onCancelDownload = onCancelRemoteDownload,
@@ -1004,10 +1004,10 @@ private fun SourceSearchScreen(
     extensionId: String?,
     onSearch: (SourceBrowseRequest) -> Unit,
     onTrackSelected: (Track) -> Unit,
-    remoteTrackDownload: RemoteTrackDownloadProgress?,
+    remoteTrackDownloads: List<RemoteTrackDownloadProgress>,
     downloadedRemoteTrackKeys: Set<String>,
     onDownloadTrack: (Track) -> Unit,
-    onCancelDownload: () -> Unit,
+    onCancelDownload: (Track) -> Unit,
     songs: SongActions,
 ) {
     var menuTrack by remember { mutableStateOf<Track?>(null) }
@@ -1098,12 +1098,11 @@ private fun SourceSearchScreen(
                     SourceSongRow(
                         track = track,
                         downloaded = trackKey(track) in downloadedRemoteTrackKeys,
-                        download = remoteTrackDownload?.takeIf { it.sourceId == track.sourceId && it.trackId == track.id },
-                        canDownload = remoteTrackDownload == null,
+                        download = remoteTrackDownloads.firstOrNull { it.sourceId == track.sourceId && it.trackId == track.id },
                         onPlay = { onTrackSelected(track) },
                         onHold = { menuTrack = track },
                         onDownload = { onDownloadTrack(track) },
-                        onCancel = onCancelDownload,
+                        onCancel = { onCancelDownload(track) },
                     )
                 }
                 if (result.hasNextPage && result.tracks.isNotEmpty()) {
@@ -1139,7 +1138,6 @@ private fun SourceSongRow(
     track: Track,
     downloaded: Boolean,
     download: RemoteTrackDownloadProgress?,
-    canDownload: Boolean,
     onPlay: () -> Unit,
     onHold: () -> Unit,
     onDownload: () -> Unit,
@@ -1167,7 +1165,11 @@ private fun SourceSongRow(
             downloaded -> BasicText("downloaded", style = RelayType.Metadata, modifier = Modifier.padding(start = 8.dp))
             download != null -> {
                 BasicText(
-                    if (download.totalBytes > 0) "${(download.fraction * 100).toInt()}%" else "starting",
+                    when {
+                        download.waiting -> "waiting"
+                        download.totalBytes > 0 -> "${(download.fraction * 100).toInt()}%"
+                        else -> "starting"
+                    },
                     style = RelayType.Metadata.copy(color = RelayColors.Signal),
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )
@@ -1176,7 +1178,7 @@ private fun SourceSongRow(
             else -> TransportAction(
                 "DOWNLOAD",
                 "Download ${track.title} for offline playback",
-                canDownload,
+                true,
                 onDownload,
                 Modifier.padding(start = 8.dp),
             )

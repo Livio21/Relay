@@ -93,7 +93,7 @@ data class RelayAppState(
     /** Host-managed browser-account state, keyed by extension ID. */
     val sourceAccounts: Map<String, SourceAccountUi> = emptyMap(),
     val extensionDownload: ExtensionDownloadProgress? = null,
-    val remoteTrackDownload: RemoteTrackDownloadProgress? = null,
+    val remoteTrackDownloads: List<RemoteTrackDownloadProgress> = emptyList(),
     val downloadedRemoteTrackKeys: Set<String> = emptySet(),
     val offlineDownloads: List<OfflineDownload> = emptyList(),
     /** Downloads whose own file lacks details, as they are in the file. */
@@ -265,7 +265,7 @@ data class RelayAppActions(
     val onSourceAccountCancel: (String) -> Unit = {},
     val onRefreshExtensions: () -> Unit = {},
     val onDownloadRemoteTrack: (Track) -> Unit = {},
-    val onCancelRemoteDownload: () -> Unit = {},
+    val onCancelRemoteDownload: (Track) -> Unit = {},
     /** Looks for the details that the files of these downloads lack. */
     val onFindSongFixes: (List<Track>) -> Unit = {},
     /** Writes the chosen details into the song files. */

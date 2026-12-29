@@ -131,6 +131,8 @@ data class RemoteTrackDownloadProgress(
     val name: String,
     val downloadedBytes: Long,
     val totalBytes: Long,
+    /** Other songs go first. */
+    val waiting: Boolean = false,
 ) {
     val fraction: Float
         get() = if (totalBytes > 0) (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f

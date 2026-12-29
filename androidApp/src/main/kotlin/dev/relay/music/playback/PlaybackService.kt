@@ -1,13 +1,20 @@
 package dev.relay.music.playback
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Metadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
@@ -33,6 +40,7 @@ import dev.relay.music.library.LocalArtworkCache
 import dev.relay.music.library.RelayArtwork
 import dev.relay.music.library.RoomNowPlayingSnapshotStore
 import dev.relay.music.library.UserLibraryStore
+import dev.relay.music.library.asHistoryEntry
 import dev.relay.music.playback.parseReplayGainDb
 import dev.relay.music.playback.replayGainVolume
 import dev.relay.music.playback.CrossfadeStage
@@ -106,6 +114,18 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private val failedSongs = FailedSongs()
+    private val playCounter = PlayCounter()
+
+    /** The player pauses by itself when the headphones are gone. While the tape is wound, the tape is what sounds. */
+    private val headphonesGone = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (winder?.winding != true) return
+            winder?.abandon(silent = true)
+            LivePlayback.wind.value = null
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         sessionPlaying = false
@@ -115,7 +135,13 @@ class PlaybackService : MediaSessionService() {
         player = ExoPlayer.Builder(this, TappedRenderersFactory(this) { LivePlayback.tap = it })
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackDataSourceFactory()))
             .build()
-            .apply { setAudioAttributes(AudioAttributes.DEFAULT, true) }
+            .apply {
+                setAudioAttributes(AudioAttributes.DEFAULT, true)
+                setHandleAudioBecomingNoisy(true)
+            }
+        ContextCompat.registerReceiver(
+            this, headphonesGone, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         winder = TapeWinder(
             requireNotNull(player),
             mainHandler,
@@ -151,6 +177,8 @@ class PlaybackService : MediaSessionService() {
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     this@PlaybackService.player?.let { lastFmTracker?.onMediaItemTransition(it, mediaItem) }
+                    playCounter.songIs(mediaItem?.mediaId, startsOver = reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+                    if (this@PlaybackService.player?.isPlaying == true) countPlay()
                     winder?.abandon()
                     // Only a song that follows by itself continues the sound; every other one restarts its clock.
                     if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) LivePlayback.tap?.forget()
@@ -182,7 +210,14 @@ class PlaybackService : MediaSessionService() {
                     if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) LivePlayback.setSleepTimer(SleepTimer.OFF)
                 }
 
+                override fun onPlayerError(error: PlaybackException) = leaveFailedSong(error)
+
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) {
+                        failedSongs.songPlays()
+                        LivePlayback.stoppedBecause = null
+                        countPlay()
+                    }
                     sessionPlaying = isPlaying
                     updateWallpaperVisualizer()
                     mainHandler.removeCallbacks(snapshotTick)
@@ -215,7 +250,7 @@ class PlaybackService : MediaSessionService() {
                 player?.let { currentPlayer -> lastFmTracker?.debugScrobble(currentPlayer) }
             }
             ACTION_WIDGET_PREVIOUS -> player?.seekToPreviousMediaItem()
-            ACTION_WIDGET_PLAY_PAUSE -> player?.let { if (it.isPlaying) it.pause() else it.play() }
+            ACTION_WIDGET_PLAY_PAUSE -> player?.let { if (it.isPlaying) it.pause() else it.playOrTryAgain() }
             ACTION_WIDGET_NEXT -> player?.seekToNextMediaItem()
         }
         return super.onStartCommand(intent, flags, startId)
@@ -223,6 +258,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         sessionPlaying = false
+        unregisterReceiver(headphonesGone)
         winder?.abandon()
         winder = null
         LivePlayback.wound = null
@@ -242,6 +278,36 @@ class PlaybackService : MediaSessionService() {
         player = null
         lastFmTracker = null
         super.onDestroy()
+    }
+
+    /** Goes on with the next song, or stops with a reason when that is no use. */
+    private fun leaveFailedSong(error: PlaybackException) {
+        val player = player ?: return
+        winder?.abandon()
+        Log.w(TAG, "A song could not be played", error)
+        // Nobody asked to hear it yet; pressing play tries it again.
+        if (!player.playWhenReady) return
+        val title = player.currentMediaItem?.mediaMetadata?.title?.toString()
+        when (val step = failedSongs.after(player.currentMediaItemIndex, player.mediaItemCount, player.repeatMode)) {
+            is FailedSongs.Step.Skip -> {
+                LivePlayback.skipped.tryEmit(couldNotPlay(title))
+                player.seekTo(step.to, 0)
+                player.prepare()
+            }
+            is FailedSongs.Step.Stop -> {
+                LivePlayback.stoppedBecause = if (step.failed == 1) couldNotPlay(title) else couldNotPlayAny(step.failed)
+                player.pause()
+                if (step.first != player.currentMediaItemIndex) player.seekTo(step.first, 0)
+            }
+        }
+    }
+
+    /** Insights count here, so a play counts with the screen off or the app closed too. */
+    private fun countPlay() {
+        val track = player?.currentMediaItem?.asTrack() ?: return
+        if (!playCounter.heard()) return
+        val entry = track.asHistoryEntry(System.currentTimeMillis())
+        snapshotScope.launch { UserLibraryStore.database(this@PlaybackService).userLibraryDao().addHistory(entry) }
     }
 
     private fun observePlaybackSettings() {
@@ -548,6 +614,7 @@ class PlaybackService : MediaSessionService() {
         internal var sessionPlaying: Boolean = false
             private set
 
+        private const val TAG = "RelayPlayback"
         const val ACTION_DEBUG_SCROBBLE = "dev.relay.music.action.DEBUG_SCROBBLE"
         const val ACTION_WIDGET_NEXT = "dev.relay.music.action.WIDGET_NEXT"
         const val ACTION_WIDGET_PLAY_PAUSE = "dev.relay.music.action.WIDGET_PLAY_PAUSE"

@@ -2,13 +2,9 @@ package dev.relay.music.playback
 
 import android.content.ComponentName
 import android.content.Context
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import androidx.core.net.toUri
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -56,12 +52,6 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             publish(player)
-        }
-
-        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-            mutableState.update {
-                it.copy(isPlaying = false, error = "The selected file could not be played.")
-            }
         }
     }
 
@@ -151,6 +141,7 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
             return
         }
 
+        LivePlayback.stoppedBecause = null
         requestedQueue = tracks.toList()
         requestedIndex = startIndex
         requestedPositionMs = startPositionMs.coerceAtLeast(0)
@@ -171,7 +162,7 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
 
     override fun play() {
         shouldPlay = true
-        controller?.play()
+        controller?.playOrTryAgain()
     }
 
     override fun pause() {
@@ -189,15 +180,18 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
         requestedIndex = index
         requestedPositionMs = 0
         controller?.seekTo(index, 0)
+        controller?.leaveFailedSong()
         mutableState.update { it.copy(currentIndex = index, positionMs = 0) }
     }
 
     override fun skipNext() {
         controller?.seekToNextMediaItem()
+        controller?.leaveFailedSong()
     }
 
     override fun skipPrevious() {
         controller?.seekToPreviousMediaItem()
+        controller?.leaveFailedSong()
     }
 
     override fun setRepeatMode(mode: RepeatMode) {
@@ -253,10 +247,10 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
         val connected = controller?.takeIf { it.mediaItemCount == refreshed.size } ?: return
         val changed = refreshed.indices.filter { refreshed[it] != before[it] }
         if (changed.size <= SINGLE_UPDATES) {
-            changed.forEach { connected.replaceMediaItem(it, mediaItem(refreshed[it])) }
+            changed.forEach { connected.replaceMediaItem(it, refreshed[it].asMediaItem()) }
             return
         }
-        val items = refreshed.map(::mediaItem)
+        val items = refreshed.map(Track::asMediaItem)
         val playing = connected.currentMediaItemIndex
         connected.replaceMediaItems(playing + 1, items.size, items.drop(playing + 1))
         connected.replaceMediaItems(0, playing, items.take(playing))
@@ -297,7 +291,7 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
         // Chosen before the service was there, such as the mode Relay was left in.
         controller.repeatMode = mutableState.value.repeatMode.forPlayer()
         if (reorderAroundCurrent(controller)) return
-        controller.setMediaItems(requestedQueue.map(::mediaItem), requestedIndex, requestedPositionMs)
+        controller.setMediaItems(requestedQueue.map(Track::asMediaItem), requestedIndex, requestedPositionMs)
         controller.prepare()
         if (shouldPlay) controller.play() else controller.pause()
     }
@@ -308,7 +302,7 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
      */
     private fun reorderAroundCurrent(controller: MediaController): Boolean {
         val playing = controller.currentMediaItemIndex
-        val items = requestedQueue.map(::mediaItem)
+        val items = requestedQueue.map(Track::asMediaItem)
         val samePlace = kotlin.math.abs(controller.currentPosition - requestedPositionMs) < SAME_PLACE_MS
         val stays = playing in 0 until controller.mediaItemCount &&
             controller.playbackState in listOf(Player.STATE_READY, Player.STATE_BUFFERING) &&
@@ -339,61 +333,19 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
                 else -> RepeatMode.OFF
             },
             shuffleEnabled = previous.shuffleEnabled,
-            error = null,
+            error = LivePlayback.stoppedBecause,
         )
         scheduleTicker(player.isPlaying)
+    }
+
+    /** After a stop at a song that can't be played, choosing another one is also asking to hear it. */
+    private fun Player.leaveFailedSong() {
+        if (LivePlayback.stoppedBecause != null) playOrTryAgain()
     }
 
     /** Loading the next part of a song is still playing it; only then do the button and an edit keep it going. */
     private fun Player.isPlayingOrAboutTo() = isPlaying ||
         playWhenReady && playbackState == Player.STATE_BUFFERING && playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
-
-    private fun Track.mediaId() = "$sourceId:$id"
-
-    private fun mediaItem(track: Track): MediaItem {
-        val metadata = MediaMetadata.Builder()
-            .setTitle(track.title)
-            .setArtist(track.artist)
-            .setAlbumTitle(track.album)
-            .setExtras(
-                Bundle().apply {
-                    putString(EXTRA_SOURCE_ID, track.sourceId)
-                    putString(EXTRA_TRACK_ID, track.id)
-                    track.durationMs?.let { putLong(EXTRA_DURATION_MS, it) }
-                    track.albumArtist?.let { putString(EXTRA_ALBUM_ARTIST, it) }
-                    track.releaseDate?.let { putString(EXTRA_RELEASE_DATE, it) }
-                    track.artworkHue?.let { putInt(EXTRA_ARTWORK_HUE, it) }
-                },
-            )
-            .apply {
-                track.artworkUri?.takeIf { it.isNotBlank() }?.let { setArtworkUri(it.toUri()) }
-            }
-            .build()
-        return MediaItem.Builder()
-            .setMediaId(track.mediaId())
-            .setUri(track.playbackUri)
-            .setMediaMetadata(metadata)
-            .build()
-    }
-
-    private fun MediaItem.asTrack(): Track? {
-        val extras = mediaMetadata.extras ?: return null
-        val sourceId = extras.getString(EXTRA_SOURCE_ID) ?: return null
-        val trackId = extras.getString(EXTRA_TRACK_ID) ?: return null
-        return Track(
-            id = trackId,
-            sourceId = sourceId,
-            playbackUri = localConfiguration?.uri?.toString().orEmpty(),
-            title = mediaMetadata.title?.toString().orEmpty(),
-            artist = mediaMetadata.artist?.toString().orEmpty(),
-            album = mediaMetadata.albumTitle?.toString(),
-            albumArtist = extras.getString(EXTRA_ALBUM_ARTIST),
-            releaseDate = extras.getString(EXTRA_RELEASE_DATE),
-            durationMs = extras.getLong(EXTRA_DURATION_MS).takeIf { it > 0 },
-            artworkUri = mediaMetadata.artworkUri?.toString(),
-            artworkHue = extras.getInt(EXTRA_ARTWORK_HUE, -1).takeIf { it in 0..359 },
-        )
-    }
 
     private data class RestoreRequest(
         val tracks: List<Track>,
@@ -409,11 +361,5 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
         const val SAME_PLACE_MS = 1_500L
         const val POSITION_REFRESH_MS = 500L
         const val WINDING_REFRESH_MS = 33L
-        const val EXTRA_SOURCE_ID = "relay.sourceId"
-        const val EXTRA_TRACK_ID = "relay.trackId"
-        const val EXTRA_DURATION_MS = "relay.durationMs"
-        const val EXTRA_ALBUM_ARTIST = "relay.albumArtist"
-        const val EXTRA_RELEASE_DATE = "relay.releaseDate"
-        const val EXTRA_ARTWORK_HUE = "relay.artworkHue"
     }
 }

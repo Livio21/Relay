@@ -99,7 +99,8 @@ data class RelayRestorePlan(
 object RelayBackupArchive {
     private const val MANIFEST = "manifest.json"
     private const val LIBRARY = "library.json"
-    private const val MAX_ENTRY_BYTES = 2 * 1024 * 1024
+    /** Room for a few hundred thousand plays. Bounded, so a broken or foreign file can't fill the memory. */
+    private const val MAX_LIBRARY_BYTES = 64 * 1024 * 1024
 
     suspend fun write(
         output: OutputStream,
@@ -151,6 +152,8 @@ object RelayBackupArchive {
         val selectedBackup = backup.forSections(sections)
         selectedBackup.validate()
         val library = selectedBackup.toJson().toString().toByteArray(Charsets.UTF_8)
+        // Never saves a backup that could not be read again.
+        require(library.size <= MAX_LIBRARY_BYTES) { "Backup section is too large." }
         val manifest = JSONObject()
             .put("schemaVersion", CURRENT_SCHEMA_VERSION)
             .put("kind", archiveKind)
@@ -175,7 +178,7 @@ object RelayBackupArchive {
             while (true) {
                 val entry = zip.nextEntry ?: break
                 require(entry.name == MANIFEST || entry.name == LIBRARY) { "Unsupported backup section." }
-                require(entry.size <= MAX_ENTRY_BYTES || entry.size == -1L) { "Backup section is too large." }
+                require(entry.size <= MAX_LIBRARY_BYTES || entry.size == -1L) { "Backup section is too large." }
                 require(entries.put(entry.name, zip.readBounded()) == null) { "Duplicate backup section." }
                 zip.closeEntry()
             }
@@ -211,7 +214,7 @@ object RelayBackupArchive {
         while (true) {
             val count = read(buffer)
             if (count < 0) return output.toByteArray()
-            require(output.size() + count <= MAX_ENTRY_BYTES) { "Backup section is too large." }
+            require(output.size() + count <= MAX_LIBRARY_BYTES) { "Backup section is too large." }
             output.write(buffer, 0, count)
         }
     }

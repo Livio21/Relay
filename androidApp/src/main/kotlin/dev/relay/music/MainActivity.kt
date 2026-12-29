@@ -55,7 +55,6 @@ import dev.relay.music.library.deletionMessage
 import dev.relay.music.library.FavoriteTrackEntity
 import dev.relay.music.library.ListeningHistoryEntity
 import dev.relay.music.library.QueueEntryEntity
-import dev.relay.music.library.asHistoryEntry
 import dev.relay.music.library.UserLibraryStore
 import dev.relay.music.library.RoomSettingsStore
 import dev.relay.music.library.RelayBackupArchive
@@ -65,7 +64,9 @@ import dev.relay.music.library.RelayRestorePlan
 import dev.relay.music.library.RelaySyncArchive
 import dev.relay.music.SyncConflictNotice
 import dev.relay.music.library.RelayStorage
+import dev.relay.music.library.DownloadEnd
 import dev.relay.music.library.RemoteTrackDownloadClient
+import dev.relay.music.library.SongDownloads
 import dev.relay.music.library.RemoteTrackDownloadResult
 import dev.relay.music.library.RelayArtwork
 import dev.relay.music.library.RewriteResult
@@ -162,7 +163,6 @@ import dev.relay.music.source.api.RelaySourceAccountSpec
 import dev.relay.music.extension.ExtensionSourceResults
 import dev.relay.music.extension.SourceQueryFailure
 import dev.relay.music.extension.sourceSearchMessage
-import dev.relay.music.extension.RemoteTrackDownloadProgress
 import dev.relay.music.extension.InstalledExtension
 import dev.relay.music.extension.ExtensionSourceCoordinator
 import dev.relay.music.extension.ExtensionStreamResolver
@@ -216,6 +216,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
@@ -312,7 +313,6 @@ class MainActivity : ComponentActivity() {
     private var sourceAccounts by mutableStateOf<Map<String, SourceAccountUi>>(emptyMap())
     private var sourceAccountSpecs = emptyMap<String, RelaySourceAccountSpec>()
     private val deviceSignInJobs = mutableMapOf<String, Job>()
-    private var remoteTrackDownload by mutableStateOf<RemoteTrackDownloadProgress?>(null)
     private var downloadedRemoteTrackKeys by mutableStateOf(emptySet<String>())
     private var offlineDownloadUris = emptyMap<String, String>()
     private var offlineDownloads by mutableStateOf(emptyList<OfflineDownload>())
@@ -336,7 +336,6 @@ class MainActivity : ComponentActivity() {
     private var metadataFillJob: Job? = null
     private var queueRestored = false
     private val savedModes by lazy { getSharedPreferences("relay_playback_modes", MODE_PRIVATE) }
-    private var lastHistoryTrackKey: String? = null
     private var lastQueue: List<Track>? = null
     private var lastQueueIndex = -1
     private var lastQueueWriteElapsedMs = 0L
@@ -429,7 +428,7 @@ class MainActivity : ComponentActivity() {
     }
     private val downloadsController by lazy {
         DownloadsController(
-            context = this,
+            context = applicationContext,
             scope = activityScope,
             dao = userLibraryDao,
             currentSettings = { relaySettings },
@@ -824,6 +823,7 @@ class MainActivity : ComponentActivity() {
             }
             val volume by deviceVolume.percent.collectAsState()
             val sleep by LivePlayback.sleep.collectAsState()
+            val remoteTrackDownloads by SongDownloads.queue.songs.collectAsState()
             val sleepLeft = produceState(sleep.leftMs, sleep) {
                 while (sleep.endsAtMs != null) {
                     value = sleep.leftMs
@@ -905,7 +905,7 @@ class MainActivity : ComponentActivity() {
                     sourceSettingSchemas = sourceSettingSchemas,
                     sourceAccounts = sourceAccounts,
                     extensionDownload = extensionInstallCoordinator.downloadProgress,
-                    remoteTrackDownload = remoteTrackDownload,
+                    remoteTrackDownloads = remoteTrackDownloads,
                     downloadedRemoteTrackKeys = downloadedRemoteTrackKeys,
                     offlineDownloads = offlineDownloads,
                     songsToFix = songsToFix,
@@ -1307,18 +1307,11 @@ class MainActivity : ComponentActivity() {
         activityScope.launch {
             playerEngine.state.collect { state -> persistPlaybackState(state) }
         }
+        activityScope.launch { LivePlayback.skipped.collect { messenger.info(it) } }
+        activityScope.launch { SongDownloads.queue.ends.collect(::downloadEnded) }
     }
 
     private suspend fun persistPlaybackState(state: dev.relay.music.playback.PlaybackState) {
-        state.currentTrack?.let { currentTrack ->
-            if (state.isPlaying && lastHistoryTrackKey != currentTrack.key()) {
-                lastHistoryTrackKey = currentTrack.key()
-                withContext(Dispatchers.IO) {
-                    userLibraryDao.addHistory(currentTrack.asHistoryEntry(System.currentTimeMillis()))
-                }
-            }
-        }
-
         // The queue that was left is still to be read; an empty player at launch must not wipe it.
         if (!queueRestored && state.queue.isEmpty()) return
         savedModes.edit { putString(SAVED_REPEAT, state.repeatMode.name).putBoolean(SAVED_SHUFFLE, state.shuffleEnabled) }
@@ -1775,56 +1768,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private var remoteDownloadJob: Job? = null
-
-    /** The client throws the unfinished file away when it is stopped. */
-    private fun cancelRemoteDownload() {
-        val job = remoteDownloadJob ?: return
-        remoteDownloadJob = null
-        remoteTrackDownload = null
-        job.cancel()
-        messenger.info("Download cancelled.")
+    private fun cancelRemoteDownload(track: Track) {
+        if (SongDownloads.queue.cancel(track)) messenger.info("Download cancelled.")
     }
 
     private fun downloadRemoteTrack(track: Track) {
-        if (remoteTrackDownload != null) return
         val rootUri = relaySettings.storageRootUri?.toUri()
         if (rootUri == null) {
             messenger.info("Choose a Relay storage folder before downloading music.", longLength = true)
             return
         }
-        remoteDownloadJob = activityScope.launch {
-            remoteTrackDownload = RemoteTrackDownloadProgress(track.sourceId, track.id, track.title, 0, 0)
-            val download = extensionSources.prepareDownload(track, enabledSourceEntries()).getOrElse { error ->
-                remoteTrackDownload = null
-                messenger.info(error.message ?: "Could not prepare this download.", longLength = true)
-                return@launch
-            }
-            when (val result = remoteTrackDownloadClient.download(track, download.url, rootUri, download.headers) { downloaded, total ->
-                runOnUiThread {
-                    // A cancelled download may still report once.
-                    if (remoteTrackDownload?.trackId == track.id) {
-                        remoteTrackDownload = RemoteTrackDownloadProgress(track.sourceId, track.id, track.title, downloaded, total)
-                    }
-                }
-            }) {
-                is RemoteTrackDownloadResult.Success -> {
-                    // The file is complete; from here on it is kept.
-                    remoteDownloadJob = null
+        val added = SongDownloads.queue.add(track) { progress ->
+            val download = extensionSources.prepareDownload(track, enabledSourceEntries()).getOrThrow()
+            when (val result = remoteTrackDownloadClient.download(track, download.url, rootUri, download.headers, progress)) {
+                is RemoteTrackDownloadResult.Failure -> error(result.message)
+                // The file is complete; from here on it is kept.
+                is RemoteTrackDownloadResult.Success -> withContext(NonCancellable) {
                     downloadsController.save(track, result)
-                     refreshLibrary()
-                     val limitGb = relaySettings.downloadStorageLimitGb
-                     if (relaySettings.downloadAutoCleanup && limitGb > 0) {
-                         downloadsController.enforceStorageLimit(limitGb)
-                     }
-                    messenger.info("Saved to Relay/downloads.", longLength = true)
-                }
-                is RemoteTrackDownloadResult.Failure -> {
-                    messenger.info(result.message, longLength = true)
+                    val limitGb = relaySettings.downloadStorageLimitGb
+                    if (relaySettings.downloadAutoCleanup && limitGb > 0) downloadsController.enforceStorageLimit(limitGb)
                 }
             }
-            remoteTrackDownload = null
         }
+        if (added) SongDownloads.keepGoing(applicationContext)
+    }
+
+    private fun downloadEnded(end: DownloadEnd) {
+        if (end.error == null) refreshLibrary()
+        val what = if (end.error == null) "Saved ${end.title}." else "${end.title} was not downloaded: ${end.error}"
+        messenger.info(if (end.left > 0) "$what ${end.left} waiting." else what, longLength = true)
     }
 
     private fun loadSourceSettingSchema(extensionId: String) {

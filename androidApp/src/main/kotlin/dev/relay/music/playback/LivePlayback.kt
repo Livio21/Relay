@@ -1,8 +1,11 @@
 package dev.relay.music.playback
 
 import android.os.SystemClock
+import androidx.media3.common.Player
 import dev.relay.music.model.SleepTimer
 import dev.relay.music.player.HoldPoint
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -21,9 +24,22 @@ object LivePlayback {
     /** The sound at the speaker right now, for the visualisers. Null while no service runs. */
     @Volatile internal var tap: SoundTap? = null
 
+    /** Why the music stopped at a song that can't be played, until something plays again. */
+    @Volatile var stoppedBecause: String? = null
+
+    /** Says which song was left out while the music went on. */
+    val skipped = MutableSharedFlow<String>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
     fun setSleepTimer(timer: SleepTimer) {
         sleep.value = SleepChoice(timer, timer.durationMs?.let { SystemClock.elapsedRealtime() + it })
     }
+}
+
+/** A player that stopped at a failed song needs to load it again before it can play. */
+internal fun Player.playOrTryAgain() {
+    LivePlayback.stoppedBecause = null
+    if (playbackState == Player.STATE_IDLE) prepare()
+    play()
 }
 
 class WindPlace(val wasPlaying: Boolean, val positionMs: Long, val speed: Float)

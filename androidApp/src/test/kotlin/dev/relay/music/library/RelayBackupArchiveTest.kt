@@ -95,6 +95,27 @@ class RelayBackupArchiveTest {
     }
 
     @Test
+    fun aLongListeningHistoryCanBeRestored() {
+        val history = List(20_000) {
+            ListeningHistoryEntity(sourceId = "local", trackId = "content://media/external/audio/media/$it", playedAtEpochMs = it.toLong(), title = "Song number $it", artist = "Some artist", album = "Some album")
+        }
+        val archive = write(emptyBackup(history = history))
+        val library = ZipInputStream(ByteArrayInputStream(archive)).use { it.nextEntry; it.nextEntry; it.readBytes() }
+
+        assertTrue(library.size > 2 * 1024 * 1024, "Past the old limit of 2 MB")
+        assertEquals(history.size, RelayBackupArchive.inspect(ByteArrayInputStream(archive)).backup.history.size)
+    }
+
+    @Test
+    fun aBackupTooLargeToReadIsRefusedWithoutFillingTheMemory() {
+        val archive = rewrite(write(emptyBackup())) { name, bytes ->
+            if (name == "library.json") ByteArray(65 * 1024 * 1024) { ' '.code.toByte() } else bytes
+        }
+
+        assertFailsWith<IllegalArgumentException> { RelayBackupArchive.inspect(ByteArrayInputStream(archive)) }
+    }
+
+    @Test
     fun changedPayloadFailsChecksumPreflight() {
         val archive = write(emptyBackup(favorites = listOf(FavoriteTrackEntity("local", "track-1"))))
         val changed = rewrite(archive) { name, bytes ->

@@ -812,7 +812,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     onSearchExtensionSources = actions.onSearchExtensionSources,
                     onTrackSelected = actions.onTrackSelected,
                     extensionDownload = state.extensionDownload,
-                    remoteTrackDownload = state.remoteTrackDownload,
+                    remoteTrackDownloads = state.remoteTrackDownloads,
                     downloadedRemoteTrackKeys = state.downloadedRemoteTrackKeys,
                     onRefreshExtensions = actions.onRefreshExtensions,
                     onDownloadRemoteTrack = actions.onDownloadRemoteTrack,
