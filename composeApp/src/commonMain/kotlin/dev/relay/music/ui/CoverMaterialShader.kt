@@ -9,7 +9,8 @@ internal const val COVER_MATERIAL_SHADER = """
 uniform float v[9];
 // 0,1 size in pixels   2,3 tilt in radians, right side and bottom sinking
 // 4,5 how far the light has followed the finger, -1 to 1   6 material, 1 to 5   7 shine, 1 is normal
-// 8 is 0 for what the material hides of the cover, 1 for the light it adds
+// 8 is 0 for what the material hides of the cover, 1 for the light it adds, and above 2 for its
+// brightest parts alone, 1 more than how bright they get (1 is normal white)
 
 float speck(float2 p) {
     float3 q = fract(float3(p.x, p.y, p.x) * 0.1031);
@@ -146,6 +147,19 @@ half4 main(float2 at) {
     }
     float much = v[7];
     if (v[8] < 0.5) return half4(0.0, 0.0, 0.0, half(clamp(cover * min(much, 1.0), 0.0, 1.0)));
+    if (v[8] > 1.5) {
+        // Only what mirrors the lamp: the CD case, the foil and the metal.
+        float most = max(light.r, max(light.g, light.b)) * much;
+        float shows = smoothstep(0.16, 0.6, most);
+        if ((kind > 1.5 && kind < 2.5) || kind > 4.5) shows = 0.0;
+        float3 tint = mix(light * much / max(most, 0.001), float3(1.0), 0.45);
+        // The CD case only glows where the lamp stands in its window, so the cover stays in sight.
+        float covers = 0.75;
+        if (kind < 1.5) { shows *= exp(-dot(d, d) / 0.010); covers = 0.65; }
+        // Comes in with the brightness, so nothing jumps when the screen starts to allow more.
+        shows *= min((v[8] - 2.0) / 0.1, 1.0);
+        return half4(half3(tint * (v[8] - 2.0 + covers) * shows), half(covers * shows));
+    }
     return half4(half3(clamp(light * much, 0.0, 1.0)), 1.0);
 }
 """

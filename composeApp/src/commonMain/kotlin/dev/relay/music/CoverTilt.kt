@@ -229,14 +229,17 @@ private fun MaterialOnCover(material: CoverMaterial, shine: Float, motion: Cover
     val hides = remember { shaderBrush(COVER_MATERIAL_SHADER) }
     val lights = remember { shaderBrush(COVER_MATERIAL_SHADER) }
     if (hides == null || lights == null) return PlainShine(shine, motion, modifier)
+    val brighter by remember { derivedStateOf { RelayPresentation.coverBrightest > 1f } }
+    val brights = remember { shaderBrush(COVER_MATERIAL_SHADER) }
     @Composable
-    fun Pass(brush: (FloatArray) -> Brush, light: Boolean) {
+    fun Pass(brush: (FloatArray) -> Brush, light: Boolean, bright: Boolean = false) {
         val numbers = remember { FloatArray(9) }
         Canvas(
             modifier.graphicsLayer {
                 if (light) blendMode = BlendMode.Plus
-                // Kept as a picture, so it is only worked out again when the cover turns.
-                compositingStrategy = CompositingStrategy.Offscreen
+                // Kept as a picture, so it is only worked out again when the cover turns. The brightest
+                // light isn't: a kept picture may hold no more than the brightness it was made for.
+                if (!bright) compositingStrategy = CompositingStrategy.Offscreen
             },
         ) {
             numbers[0] = size.width
@@ -247,12 +250,14 @@ private fun MaterialOnCover(material: CoverMaterial, shine: Float, motion: Cover
             numbers[5] = motion.lightY
             numbers[6] = material.number.toFloat()
             numbers[7] = shine
-            numbers[8] = if (light) 1f else 0f
+            numbers[8] = if (bright) 1f + RelayPresentation.coverBrightest else if (light) 1f else 0f
             drawRect(brush(numbers))
         }
     }
     Pass(hides, light = false)
     Pass(lights, light = true)
+    // Added light ends at normal white on phones, so this is laid over the cover and not added to it.
+    if (brighter && brights != null) Pass(brights, light = false, bright = true)
 }
 
 /** One soft band of light, for phones that can't run the materials. */

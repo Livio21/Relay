@@ -17,6 +17,10 @@ The owner asked for a cover that tilts, with a material on it, moved by touch an
 - **Reduced motion** (the phone's or Relay's) keeps the cover flat. The material stays.
 - **Options:** `CoverScreen.kt`, a page of its own behind Settings → appearance. `CoverTurn` holds on, degrees and speed, once for
   touch and once for phone movement. The cover on the page shows each change by moving to its corners once.
+- **HDR:** off by default, only offered from Android 15 on a screen with HDR. `CoverBrightness` in `ui/` is called once, in `App.kt`,
+  and puts Relay's window in HDR while now playing or the cover page is in front, then back to normal. The brightest light is an
+  extra pass laid over the cover, because added light ends at normal white. It follows what the screen allows at that moment.
+  Without HDR that pass is not drawn. The visualiser behind the whole player and the wallpaper don't use it.
 - **One album:** `Appearance.albumMaterials` maps an album key to a material, the newest 200 are kept. Now playing sets it
   under the cover's held options.
 - **Storage:** fields in the appearance JSON with defaults, so there is no new column. The first preview's shine, tilt and phone
@@ -27,7 +31,7 @@ The owner asked for a cover that tilts, with a material on it, moved by touch an
   playing or next is skipped. WAV, raw AAC and WebM cannot take the details.
 
 **Not checked on a device:** smoothness, battery use, the sensor's feel and direction, how the tilt gets along with the slides,
-the backup question, and writing details into files in a real music folder.
+HDR inside Relay (a separate test app showed a brighter shine on the owner's phone), the backup question, and writing details into files in a real music folder.
 
 ## 1.5.0 (2026-12-24)
 

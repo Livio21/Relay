@@ -148,7 +148,11 @@ internal fun SoundPicture(choice: VisualizerChoice, modifier: Modifier = Modifie
             alpha = strength() * if (overCover) LIGHT_ON_COVER else 1f
             if (overCover) blendMode = BlendMode.Screen
         }
-        if (brush != null) FlowPicture(brush, motion, colours, dark, modifier, light) else RibbonPicture(motion, colours, dark, modifier.graphicsLayer(light))
+        if (brush != null) {
+            FlowPicture(brush, motion, colours, dark, modifier, light)
+            val brighter by remember { derivedStateOf { RelayPresentation.coverBrightest > 1f } }
+            if (overCover && brighter) BrightFlow(motion, colours, modifier, strength)
+        } else RibbonPicture(motion, colours, dark, modifier.graphicsLayer(light))
         return
     }
     Canvas(modifier.graphicsLayer { alpha = strength() }.clipToBounds()) {
@@ -202,7 +206,7 @@ private fun DrawScope.wave(wave: FloatArray, color: Color, reach: Float, thickne
  */
 @Composable
 private fun FlowPicture(brush: (FloatArray) -> Brush, motion: SoundMotion, colours: List<Color>, ground: Color, modifier: Modifier, light: GraphicsLayerScope.() -> Unit) {
-    val numbers = remember { FloatArray(18) }
+    val numbers = remember { FloatArray(20) }
     Canvas(
         modifier.clipToBounds().layout { measurable, constraints ->
             val small = measurable.measure(
@@ -220,20 +224,36 @@ private fun FlowPicture(brush: (FloatArray) -> Brush, motion: SoundMotion, colou
             }
         },
     ) {
-        motion.tick
-        numbers[0] = size.width
-        numbers[1] = size.height
-        numbers[2] = motion.flow
-        numbers[3] = motion.bass
-        numbers[4] = motion.middle
-        numbers[5] = motion.treble
-        (colours + ground).forEachIndexed { index, color ->
-            numbers[6 + index * 3] = color.red
-            numbers[7 + index * 3] = color.green
-            numbers[8 + index * 3] = color.blue
-        }
-        drawRect(brush(numbers))
+        drawFlow(brush, numbers, motion, colours + ground)
     }
+}
+
+/** The brightest threads of the flow once more, brighter than normal white. Not kept as a small picture, see [MaterialOnCover]. */
+@Composable
+private fun BrightFlow(motion: SoundMotion, colours: List<Color>, modifier: Modifier, strength: () -> Float) {
+    val brush = remember { shaderBrush(FLOW_SHADER) } ?: return
+    val numbers = remember { FloatArray(20) }
+    Canvas(modifier.clipToBounds()) {
+        numbers[18] = RelayPresentation.coverBrightest
+        numbers[19] = strength()
+        drawFlow(brush, numbers, motion, colours + Color.Black)
+    }
+}
+
+private fun DrawScope.drawFlow(brush: (FloatArray) -> Brush, numbers: FloatArray, motion: SoundMotion, colours: List<Color>) {
+    motion.tick
+    numbers[0] = size.width
+    numbers[1] = size.height
+    numbers[2] = motion.flow
+    numbers[3] = motion.bass
+    numbers[4] = motion.middle
+    numbers[5] = motion.treble
+    colours.forEachIndexed { index, color ->
+        numbers[6 + index * 3] = color.red
+        numbers[7 + index * 3] = color.green
+        numbers[8 + index * 3] = color.blue
+    }
+    drawRect(brush(numbers))
 }
 
 /** The same idea without a shader: a few wide, see-through ribbons that sway with the music. */
@@ -301,7 +321,8 @@ private const val RIBBON_POINTS = 48
  * middle, middle notes loosen the folds and high notes sharpen the threads.
  */
 internal const val FLOW_SHADER = """
-uniform float v[18];
+uniform float v[20];
+// 18 is above 1 when only the brightest threads are wanted, and says how bright they get. 19 is their strength.
 
 half4 main(float2 at) {
     float2 size = float2(v[0], v[1]);
@@ -342,6 +363,10 @@ half4 main(float2 at) {
     light = max(mix(float3((light.r + light.g + light.b) / 3.0), light, 1.45), float3(0.0));
     light = 1.0 - exp(-1.7 * light);
     float amount = clamp(max(light.r, max(light.g, light.b)), 0.0, 1.0);
+    if (v[18] > 1.0) {
+        float shows = smoothstep(0.72, 1.0, amount) * v[19] * min((v[18] - 1.0) / 0.1, 1.0);
+        return half4(half3(mix(light / max(amount, 0.001), float3(1.0), 0.35) * v[18] * shows), half(shows));
+    }
     float3 ground = float3(v[15], v[16], v[17]);
     return half4(half3(mix(ground, light, smoothstep(0.0, 0.4, amount))), 1.0);
 }

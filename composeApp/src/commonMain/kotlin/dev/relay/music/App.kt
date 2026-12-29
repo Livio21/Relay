@@ -63,6 +63,7 @@ import dev.relay.music.settings.withNextEqualizer
 import dev.relay.music.settings.LandscapeChoice
 import dev.relay.music.settings.PlayerLayoutChoice
 import dev.relay.music.settings.activeShuffleProfile
+import dev.relay.music.ui.CoverBrightness
 import dev.relay.music.ui.CoverAccent
 import dev.relay.music.ui.LocalPlayerParallax
 import dev.relay.music.ui.RelayColors
@@ -122,6 +123,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, initialDe
         )
     }
     val destination = navigation.destination
+    CoverBrightness(shown = destination.showsPlayer || destination.settingsSubmenu == SettingsSubmenu.COVER)
     val pages = navigation.pages
     val landscape = LocalLandscape.current
     // Sideways the lyrics are part of the player page below them, not a page of their own.
