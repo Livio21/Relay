@@ -86,6 +86,8 @@ jobs:
       - name: Build for a real iPhone, without a signature
         run: |
           set -o pipefail
+          # The simulator's memory is needed here.
+          xcrun simctl shutdown all
           xcodebuild build -project iosApp/Relay.xcodeproj -scheme Relay -configuration Release -derivedDataPath build/ios \
             -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO 2>&1 | tee check/build-iphone.log | grep -E "error:|BUILD|^e: " || { tail -80 check/build-iphone.log; exit 1; }
           app=build/ios/Build/Products/Release-iphoneos/Relay.app
