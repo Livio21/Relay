@@ -45,12 +45,14 @@ runs Gradle for the Kotlin part. The version comes from `RELAY_VERSION` in `grad
 
 The `ios-app` workflow builds it on GitHub's Mac, puts one song into the app in Apple's simulator, plays it, leaves the app
 and checks that the song went on. Its pictures are in the run's download `relay-ios-check`. It also builds for a real iPhone
-without a signature, which only shows that this compiles.
+without a signature, and packs that as an `.ipa` in the download `relay-iphone`.
 
 ## On a real iPhone
 
 iPhones only open apps signed with an Apple account, so a file from GitHub can't be installed the way an APK can.
 
+- **Sideloading:** a sideloading app takes the `.ipa` from `relay-iphone`, signs it with your Apple account and installs it.
+  With a free account it stops opening after 7 days, like an app from Xcode, unless the sideloading app renews it.
 - **Free Apple account:** connect the iPhone to the Mac, pick your account under **Signing & Capabilities** in Xcode, and
   press Run. The app stops opening after 7 days until it is installed again from Xcode.
 - **Apple Developer Program, paid each year:** needed for TestFlight and the App Store, and for an app that keeps opening longer.

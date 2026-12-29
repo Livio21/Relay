@@ -1,7 +1,7 @@
 name: ios-app
 
-# Builds Relay for the iPhone and opens it in Apple's simulator. Nothing here is signed, so nothing here
-# can be put on a real iPhone, see docs/IOS.md.
+# Builds Relay for the iPhone, opens it in Apple's simulator and packs Relay.ipa. Nothing here is signed: a
+# sideloading app signs the file with your own Apple account while installing it, see docs/IOS.md.
 on:
   push:
     branches: [ios-app]
@@ -99,6 +99,20 @@ jobs:
           lipo -archs "$app/Relay"
           plutil -p "$app/Info.plist"
           du -sh "$app"
+          # An .ipa is a zip with the app in a folder called Payload.
+          mkdir -p build/ipa/Payload
+          ditto "$app" build/ipa/Payload/Relay.app
+          version=$(sed -n 's/^RELAY_VERSION=//p' gradle.properties)
+          (cd build/ipa && zip -qry "Relay-$version.ipa" Payload && unzip -tq "Relay-$version.ipa")
+
+      - name: Upload the app for a real iPhone
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: relay-iphone
+          path: build/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload the check
         if: always()
