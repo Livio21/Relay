@@ -157,8 +157,9 @@ internal fun SettingsScreen(
     onAudioSettingsChange: ((RelaySettings) -> Unit)?,
     onWallpaperSettingsChange: ((RelaySettings) -> Unit)? = null,
     offlineDownloads: List<OfflineDownload> = emptyList(),
-    downloadRepairProgress: String? = null,
-    onRepairDownloads: () -> Unit = {},
+    songsToFixCount: Int = 0,
+    songFixProgress: String? = null,
+    onFixSongDetails: () -> Unit = {},
     incompleteTrackCount: Int = 0,
     onReviewIncomplete: () -> Unit = {},
     metadataFillProgress: String? = null,
@@ -200,6 +201,8 @@ internal fun SettingsScreen(
                     SettingsSubmenu.ADVANCED -> onExportDiagnostics != null
                     SettingsSubmenu.SYNC -> onSyncExport != null && onSyncImport != null
                     SettingsSubmenu.WALLPAPER -> onOpenAlbumWallpaperPicker != null
+                    // Opens from appearance.
+                    SettingsSubmenu.COVER -> false
                     else -> true
                 }
                 if (offered) SettingsMenuItem(item.title) { onOpenSubmenu(item) }
@@ -228,7 +231,7 @@ internal fun SettingsScreen(
                 MetadataSettings(incompleteTrackCount, metadataFillProgress, onFillMetadata, onReviewIncomplete)
             }
             SettingsSubmenu.STORAGE -> {
-                StorageSettings(settings, settings.storageRootUri != null, onChooseStorageRoot, offlineDownloads, onDeleteDownload, onDeleteAllDownloads, onDownloadLimitChange, onDownloadAutoCleanupChange, onEvictExceededDownloads, downloadRepairProgress, onRepairDownloads, HostFeature.DOWNLOADS in features)
+                StorageSettings(settings, settings.storageRootUri != null, onChooseStorageRoot, offlineDownloads, onDeleteDownload, onDeleteAllDownloads, onDownloadLimitChange, onDownloadAutoCleanupChange, onEvictExceededDownloads, songsToFixCount, songFixProgress, onFixSongDetails, HostFeature.DOWNLOADS in features)
             }
             SettingsSubmenu.BACKUP -> {
                 BackupSettings(settings, onBackupExport, onBackupImport, onBackupScheduleChange, onAutoBackupExpiryChange)
@@ -255,7 +258,7 @@ internal fun SettingsScreen(
                 WallpaperSettings(settings, wallpaperMoment, wallpaperProblem, onWallpaperSettingsChange, onOpenAlbumWallpaperPicker, onEditComposition)
             }
             // Has a screen of its own, with a preview that stays in view.
-            SettingsSubmenu.APPEARANCE -> Unit
+            SettingsSubmenu.APPEARANCE, SettingsSubmenu.COVER -> Unit
             SettingsSubmenu.ADVANCED -> {
                 onExportDiagnostics?.let { export ->
                     TransportAction(
@@ -281,6 +284,7 @@ internal enum class SettingsSubmenu(val title: String) {
     BACKUP("backup and restore"),
     SYNC("device sync"),
     APPEARANCE("appearance"),
+    COVER("cover"),
     THEME_PACKS("theme packs"),
     WALLPAPER("wallpaper"),
     ADVANCED("advanced"),
@@ -1389,8 +1393,9 @@ internal fun StorageSettings(
     onDownloadLimitChange: (Int) -> Unit = {},
     onDownloadAutoCleanupChange: (Boolean) -> Unit = {},
     onEvictExceededDownloads: () -> Unit = {},
-    repairProgress: String? = null,
-    onRepairDownloads: () -> Unit = {},
+    songsToFixCount: Int = 0,
+    songFixProgress: String? = null,
+    onFixSongDetails: () -> Unit = {},
     downloadsMusic: Boolean = true,
 ) {
     var confirmDeleteAll by remember { mutableStateOf(false) }
@@ -1462,22 +1467,27 @@ internal fun StorageSettings(
             },
             style = RelayType.Metadata,
         )
+        if (songsToFixCount > 0 || songFixProgress != null) {
+            BasicText(
+                if (songsToFixCount == 1) "1 downloaded song lacks a title, artist, album or cover inside the file."
+                else "$songsToFixCount downloaded songs lack a title, artist, album or cover inside the file.",
+                style = RelayType.Metadata,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            TransportAction(
+                label = songFixProgress ?: "FIX SONG DETAILS",
+                description = "Find the missing details and see them before they are written into the songs",
+                enabled = songFixProgress == null,
+                onClick = onFixSongDetails,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+        }
         if (downloads.isNotEmpty()) {
             BasicText(
                 "Downloaded tracks play from storage instead of streaming.",
                 style = RelayType.Metadata,
                 modifier = Modifier.padding(top = 4.dp),
             )
-            val incomplete = downloads.count { it.needsDetails }
-            if (incomplete > 0) {
-                TransportAction(
-                    label = repairProgress ?: "REPAIR DETAILS ($incomplete)",
-                    description = "Ask the sources again for the artist, album and cover of $incomplete downloads",
-                    enabled = repairProgress == null,
-                    onClick = onRepairDownloads,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
-            }
             TransportAction(
                 label = if (confirmDeleteAll) "CONFIRM DELETE ALL" else "DELETE ALL DOWNLOADS",
                 description = "Delete every downloaded file",

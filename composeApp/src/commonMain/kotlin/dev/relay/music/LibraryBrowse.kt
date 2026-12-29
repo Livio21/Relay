@@ -45,10 +45,7 @@ fun ArtistGroup.pictureKey(): String? {
 fun albumGroups(tracks: List<Track>): List<AlbumGroup> {
     val grouped = LinkedHashMap<String, MutableList<Track>>()
     for (track in tracks) {
-        val title = track.album?.trim().orEmpty()
-        if (title.isEmpty()) continue
-        val artist = albumArtistName(track)
-        val key = albumKey(title, artist)
+        val key = track.albumKey() ?: continue
         grouped.getOrPut(key) { mutableListOf() }.add(track)
     }
     return grouped.map { (key, albumTracks) ->
@@ -95,8 +92,12 @@ private val artistTrackOrder =
         .thenBy { it.trackNumber ?: Int.MAX_VALUE }
         .thenBy { it.title.lowercase() }
 
-private fun albumKey(title: String, artist: String): String =
-    "${artist.trim().lowercase()}\u0000${title.trim().lowercase()}"
+/** Null for a song without an album. */
+internal fun Track.albumKey(): String? = album?.trim()?.takeIf { it.isNotEmpty() }
+    ?.let { "${albumArtistName(this).lowercase()}\u0000${it.lowercase()}" }
+
+/** What to call an album that isn't in the library any more. */
+internal fun albumNameIn(key: String): String = key.substringAfter('\u0000')
 
 private fun albumArtistName(track: Track): String =
     track.albumArtist?.trim()?.takeIf { it.isNotEmpty() }

@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -41,6 +42,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.withSaveLayer
@@ -62,6 +65,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.util.lerp
@@ -98,6 +102,8 @@ private val BAR_FADE = 6.dp
 private const val CROPPED_OPACITY = 0.62f
 private const val LONGEST_TITLE = 60
 private const val WEIGHT_STEPS = 12f
+/** Room kept around a turned cover, as a part of its size. */
+private const val ROOM_TO_TURN = 0.15f
 
 /** Height of the back area on a pushed page, measured from the top edge of the screen. */
 internal val BACK_AREA = 130.dp
@@ -110,7 +116,10 @@ internal class Anchor {
     var baseline = 0f
 }
 
-/** A cover on a page. [opacity] is 0 on the lyrics page, where the cover ends as a ghost. */
+/**
+ * A cover on a page. [opacity] is 0 on the lyrics page, where the cover ends as a ghost. [look] is the
+ * cover as the page draws it, with everything that lies on it, when that is more than its picture.
+ */
 internal data class CoverSpot(
     val uri: String,
     val anchor: Anchor,
@@ -118,6 +127,7 @@ internal data class CoverSpot(
     val whole: Boolean,
     val opacity: Float,
     val painter: Painter?,
+    val look: GraphicsLayer? = null,
 )
 
 /** A name on a page. */
@@ -132,9 +142,6 @@ internal class FlowSurface(internal val flow: PageFlow) {
 
     /** True while the page is in view and nothing slides, so its long names may scroll by. */
     val resting: Boolean get() = !flow.moving && flow.isInView(this)
-
-    /** True while the page's own cover is drawn on its way to another page, and not here. */
-    internal val coverIsAway: Boolean get() = covers.any { it.value.main && flow.covers(it.key) }
 
     internal fun mainTitle() = titles.entries.firstOrNull { it.value.main }
 
@@ -628,21 +635,62 @@ private fun DrawScope.between(from: TextStyle, to: TextStyle, part: Float): Text
     )
 }
 
+/**
+ * Draws a cover [part] of the way between two places. What lies on it at one end, such as a material or
+ * the picture of the music, comes and goes along the way, so nothing is left to appear on arrival.
+ */
 private fun DrawScope.drawTravelling(travel: Travel<CoverSpot>, part: Float) {
     val (_, from, start, _, to, end) = travel
     val picture = to.painter ?: from.painter ?: return
+    val opacity = lerp(from.opacity, to.opacity, part).coerceIn(0f, 1f)
+    if (opacity <= 0f) return
     val place = androidx.compose.ui.geometry.lerp(start, end, part)
     val picSize = picture.intrinsicSize
-    val across = place.width / picSize.width
-    val down = place.height / picSize.height
-    fun scale(whole: Boolean) = if (whole) min(across, down) else max(across, down)
-    val scale = lerp(scale(from.whole), scale(to.whole), part)
+    fun scale(room: Size, whole: Boolean): Float {
+        val across = room.width / picSize.width
+        val down = room.height / picSize.height
+        return if (whole) min(across, down) else max(across, down)
+    }
+    val scale = lerp(scale(place.size, from.whole), scale(place.size, to.whole), part)
     val drawn = if (scale.isFinite()) Size(picSize.width * scale, picSize.height * scale) else place.size
-    clipRect(place.left, place.top, place.right, place.bottom) {
+    fun plain(share: Float) = clipRect(place.left, place.top, place.right, place.bottom) {
         translate(place.center.x - drawn.width / 2, place.center.y - drawn.height / 2) {
-            with(picture) { draw(drawn, lerp(from.opacity, to.opacity, part).coerceIn(0f, 1f)) }
+            with(picture) { draw(drawn, share) }
         }
     }
+    /** The cover as [spot] shows it at rest in [room], at the size it has now. */
+    fun full(spot: CoverSpot, room: Rect, share: Float) {
+        val look = spot.look ?: return
+        val size = if (scale.isFinite()) scale / scale(room.size, spot.whole) else place.width / room.width
+        look.alpha = share
+        look.blendMode = if (share < 1f) BlendMode.Plus else BlendMode.SrcOver
+        withTransform({
+            translate(place.center.x, place.center.y)
+            scale(size, size, Offset.Zero)
+            translate(-look.size.width / 2f, -look.size.height / 2f)
+        }) { drawLayer(look) }
+        look.alpha = 1f
+        look.blendMode = BlendMode.SrcOver
+    }
+    // A ghost has no look of its own, so the cover fades as it is.
+    val left = if (from.look == null) 0f else if (to.opacity == 0f) 1f else 1f - part
+    val right = if (to.look == null) 0f else if (from.opacity == 0f) 1f else part
+    if (left + right <= 0f) return plain(opacity)
+    drawContext.canvas.withSaveLayer(place.inflate(place.minDimension * ROOM_TO_TURN), Paint().apply { alpha = opacity }) {
+        // Added up, the shares are always one whole cover.
+        plain((1f - left - right).coerceAtLeast(0f))
+        if (left > 0f) full(from, start, left)
+        if (right > 0f) full(to, end, right)
+    }
+}
+
+/** Keeps what is drawn here in [look] as well, with room around it for a cover that is turned. */
+internal fun Modifier.keepLook(look: GraphicsLayer): Modifier = drawWithContent {
+    val room = size.minDimension * ROOM_TO_TURN
+    look.record(size = IntSize((size.width + room * 2).roundToInt(), (size.height + room * 2).roundToInt())) {
+        translate(room, room) { this@drawWithContent.drawContent() }
+    }
+    translate(-room, -room) { drawLayer(look) }
 }
 
 /** Marks a cover that can travel between pages. [main] is the page's own cover, the rest are tiles. */
@@ -653,12 +701,13 @@ internal fun Modifier.movingCover(
     main: Boolean = false,
     whole: Boolean = false,
     opacity: Float = 1f,
+    look: GraphicsLayer? = null,
 ): Modifier {
     val surface = LocalFlowSurface.current
     if (surface == null || uri == null) return this
     val key = remember(uri) { Any() }
     val anchor = remember { Anchor() }
-    Register(surface.covers, key, CoverSpot(uri, anchor, main, whole, opacity, painter))
+    Register(surface.covers, key, CoverSpot(uri, anchor, main, whole, opacity, painter, look))
     return this
         .graphicsLayer { alpha = if (surface.flow.covers(key)) 0f else opacity }
         .onGloballyPositioned { anchor.item = it }

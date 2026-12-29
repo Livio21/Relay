@@ -87,6 +87,16 @@ object RelayStorage {
             ?.forEach { it.delete() }
     }
 
+    /** The backups in the Relay folder, newest first. */
+    fun backups(context: Context, rootUri: Uri): List<DocumentFile> {
+        val backups = DocumentFile.fromTreeUri(context, rootUri)?.findFile("backups")?.takeIf { it.isDirectory } ?: return emptyList()
+        return listOf("manual", "automatic")
+            .mapNotNull { backups.findFile(it)?.takeIf(DocumentFile::isDirectory) }
+            .flatMap { it.listFiles().asList() }
+            .filter { it.isFile && it.name?.let(::isBackupName) == true }
+            .sortedByDescending { it.lastModified() }
+    }
+
     fun musicDirectory(context: Context, rootUri: Uri): DocumentFile? =
         DocumentFile.fromTreeUri(context, rootUri)?.findFile("music")?.takeIf { it.isDirectory }
 
@@ -129,6 +139,9 @@ object RelayStorage {
             .orEmpty()
         return if (file.renameTo(availableCompletedDownloadName(finalName, occupiedNames))) file else null
     }
+
+    /** The storage provider may append its own extension: `relay-1.relaybackup.zip`. */
+    internal fun isBackupName(name: String): Boolean = ".relaybackup" in name && ".partial" !in name
 
     private const val PART_SUFFIX = ".part"
 

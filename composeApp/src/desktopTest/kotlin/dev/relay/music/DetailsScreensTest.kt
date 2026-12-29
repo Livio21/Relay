@@ -36,6 +36,7 @@ class DetailsScreensTest {
 
     private val searched = mutableListOf<String>()
     private val applied = mutableListOf<DetailChoice>()
+    private val written = mutableListOf<DetailChoice>()
     private var stopped = 0
     private var undone = 0
 
@@ -46,6 +47,7 @@ class DetailsScreensTest {
         byHand: Boolean = false,
         fontScale: Float = 1f,
         undo: String? = null,
+        inFile: Boolean = false,
         act: ImageComposeScene.() -> Unit = {},
     ) = screenshot("details/$name.png", 780, 1688, { act(); settle() }) {
         CompositionLocalProvider(LocalDensity provides Density(2f, fontScale)) {
@@ -55,10 +57,11 @@ class DetailsScreensTest {
                 onFindDetails = { found -> searched += found.map(Track::id).toString() },
                 onSearchMetadata = { track, title, artist -> searched += "${track.id}: $title / $artist" },
                 onApplyDetails = { applied += it },
+                onFixSongs = { written += it },
                 onStopFindingDetails = { stopped++ },
                 onUndoDetails = { undone++ },
             ),
-            initialDestination = RelayDestination(LIBRARY_VIEW, detailsOf = of, detailsByHand = byHand),
+            initialDestination = RelayDestination(LIBRARY_VIEW, detailsOf = of, detailsByHand = byHand, detailsInFile = inFile),
         )
         }
     }
@@ -122,5 +125,19 @@ class DetailsScreensTest {
     fun aChangeCanBeTakenBack() {
         page("undone", emptyMap(), of = emptyList(), undo = "Changed the details of 3 songs") { press(700, 1484) }
         assertEquals(1, undone)
+    }
+
+    @Test
+    fun songFilesAreOnlyWrittenOnceTheirPageIsConfirmed() {
+        // The library shows Relay's own details; the page has to show what the file holds.
+        val files = songs.map { it.copy(title = "${it.id}-0123456789ab.mp3", artist = "", artworkUri = null) }
+        val finds = mapOf(trackKey(files[0]) to found(songs[0]), trackKey(files[1]) to found(songs[1], sure = false), trackKey(files[2]) to MetadataFind())
+        page("in-file-one", finds, of = listOf(files[0]), inFile = true)
+        page("in-file-several", finds, of = files, inFile = true)
+        assertTrue(written.isEmpty())
+        page("in-file-written", finds, of = files, inFile = true) { press(390, 1451) }
+        assertEquals(listOf(files[0]), written.map { it.track })
+        assertTrue(DetailField.COVER in written.single().fields && DetailField.TITLE in written.single().fields)
+        assertTrue(applied.isEmpty())
     }
 }

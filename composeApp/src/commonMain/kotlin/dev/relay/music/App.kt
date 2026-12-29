@@ -162,6 +162,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
         val playingKey = state.playback.currentTrack?.let(::trackKey) ?: return@remember null
         allAlbums.firstOrNull { album -> album.tracks.any { trackKey(it) == playingKey } }?.key
     }
+    /** Also known for a song that isn't in the library. */
+    val albumOfSong = playingAlbumKey ?: state.playback.currentTrack?.albumKey()
     val playingArtistKey = remember(state.playback.currentTrack, allArtists) {
         val playingKey = state.playback.currentTrack?.let(::trackKey)
         allArtists.firstOrNull { artist -> artist.tracks.any { trackKey(it) == playingKey } }?.key
@@ -423,6 +425,8 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                     onVisualizer = { actions.onAppearanceChange(settings.appearance.copy(visualizer = it)) },
                     visualizerFills = settings.appearance.visualizerFills,
                     onVisualizerFills = { actions.onAppearanceChange(settings.appearance.copy(visualizerFills = it)) },
+                    albumMaterial = settings.appearance.materialOf(albumOfSong),
+                    onAlbumMaterial = albumOfSong?.let { key -> { actions.onAppearanceChange(settings.appearance.withMaterial(key, it)) } },
                     speed = settings.playbackSpeed,
                     onSpeed = actions.onAudioSettingsChange?.let { change -> { change(settings.copy(playbackSpeed = it)) } },
                     equalizer = settings.equalizerName,
@@ -814,6 +818,12 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                     albums = allAlbums,
                     onChange = actions.onAppearanceChange,
                     onPickPicture = actions.onPickOwnPicture,
+                    onOpenCover = { navigateTo(page.copy(settingsSubmenu = SettingsSubmenu.COVER)) },
+                ) else if (page.settingsSubmenu == SettingsSubmenu.COVER) CoverScreen(
+                    appearance = state.settings.appearance,
+                    cover = state.playback.currentTrack?.artworkUri,
+                    albums = allAlbums,
+                    onChange = actions.onAppearanceChange,
                 ) else SettingsScreen(
                     state.settings,
                     actions.onResumeQueueChange,
@@ -860,8 +870,13 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                     supportsAudioQuality = state.supportsAudioQuality,
                     onWallpaperSettingsChange = actions.onWallpaperSettingsChange,
                     offlineDownloads = state.offlineDownloads,
-                    downloadRepairProgress = state.downloadRepairProgress,
-                    onRepairDownloads = actions.onRepairDownloads,
+                    songsToFixCount = state.songsToFix.size,
+                    songFixProgress = state.songFixProgress,
+                    onFixSongDetails = {
+                        val songs = state.songsToFix.take(REVIEW_AT_ONCE)
+                        actions.onFindSongFixes(songs)
+                        navigateTo(page.copy(detailsOf = songs, detailsInFile = true))
+                    },
                     incompleteTrackCount = incompleteTracks.size,
                     onReviewIncomplete = { openDetails(page, incompleteTracks.take(REVIEW_AT_ONCE), false) },
                     metadataFillProgress = state.metadataFillProgress,
@@ -934,9 +949,9 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                 page.playerFrom != null -> playerPage(page, if (landscape) topInset else openHeading)
                 page.detailsOf.isNotEmpty() -> {
                     // The page keeps which songs; what they are called may have changed since.
-                    val songs = page.detailsOf.map { song -> songsByKey[trackKey(song)] ?: song }
+                    val songs = page.detailsOf.map { song -> songsByKey[trackKey(song)]?.takeUnless { page.detailsInFile } ?: song }
                     val song = songs.first()
-                    val apply: (List<DetailChoice>) -> Unit = { actions.onApplyDetails(it); goBack() }
+                    val apply: (List<DetailChoice>) -> Unit = { if (page.detailsInFile) actions.onFixSongs(it) else actions.onApplyDetails(it); goBack() }
                     when {
                         page.detailsByHand -> EditDetails(
                             track = song,
@@ -951,6 +966,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                             // Already looked up, so its page opens with the matches.
                             onOpen = { navigateTo(page.copy(detailsOf = listOf(it))) },
                             onApply = apply,
+                            inFile = page.detailsInFile,
                         )
                         else -> SongDetails(
                             track = song,
@@ -958,6 +974,7 @@ private fun RelayPages(state: RelayAppState, actions: RelayAppActions, desktop: 
                             onSearch = { title, artist -> actions.onSearchMetadata(song, title, artist) },
                             onApply = { apply(listOf(it)) },
                             onEditByHand = { openDetails(page, songs, true) },
+                            inFile = page.detailsInFile,
                         )
                     }
                 }

@@ -9,8 +9,7 @@ import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
 import dev.relay.music.settings.CoverMaterial
-import dev.relay.music.settings.CoverShine
-import dev.relay.music.settings.CoverTilt
+import dev.relay.music.settings.CoverTurn
 import dev.relay.music.settings.LandscapeChoice
 import dev.relay.music.settings.LibraryDensity
 import dev.relay.music.settings.LyricsSize
@@ -23,20 +22,22 @@ import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.applyAppearance
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import org.jetbrains.skia.Surface
+import org.jetbrains.skia.Image
 
 /** The appearance settings: what a press changes, and that the preview follows it. */
 class AppearanceScreenTest : AppScreens() {
     private var appearance by mutableStateOf(Appearance())
     private val page = RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.APPEARANCE)
 
-    private fun open(start: Appearance, name: String, width: Int = 780, height: Int = 1688, onPickPicture: (() -> Unit)? = null, interact: ImageComposeScene.() -> Unit = {}) {
+    private fun open(start: Appearance, name: String, width: Int = 780, height: Int = 1688, onPickPicture: (() -> Unit)? = null, at: RelayDestination = page, interact: ImageComposeScene.() -> Unit = {}) {
         val actions = sampleActions().copy(onAppearanceChange = { appearance = it }, onPickOwnPicture = onPickPicture)
         appearance = start
         applyAppearance(start)
         screenshot("appearance-$name.png", width, height, interact) {
             val shown = appearance
             SideEffect { applyAppearance(shown) }
-            RelayAppContent(state(appearance = shown), actions, initialDestination = page)
+            RelayAppContent(state(appearance = shown), actions, initialDestination = at)
         }
     }
 
@@ -66,19 +67,13 @@ class AppearanceScreenTest : AppScreens() {
         press(315f, 1973f) { copy(landscape = LandscapeChoice.COVER_FLOW) }
         press(447f, 2293f) { copy(lyricsSize = LyricsSize.LARGE) }
         press(199f, 2453f) { copy(artistPicture = false) }
-        press(60f, 2709f) { copy(coverMaterial = CoverMaterial.FOIL) }
-        press(420f, 2965f) { copy(coverShine = CoverShine.STRONG) }
-        press(60f, 3125f) { copy(coverTilt = CoverTilt.OFF) }
-        press(85f, 2613f) { copy(coverMaterial = CoverMaterial.NONE) }
-        // Nothing shines without a material.
-        press(70f, 2965f) { this }
         // Without a visualiser there is nothing to place.
-        press(480f, 3444f) { this }
-        press(230f, 3284f) { copy(visualizer = VisualizerChoice.FLOW) }
-        press(480f, 3444f) { copy(visualizerFills = true) }
-        press(62f, 3604f) { copy(titleVisualizer = true) }
-        press(258f, 3764f) { copy(reducedMotion = true) }
-        press(496f, 3924f) { copy(libraryView = LibraryDensity.LIST) }
+        press(480f, 2933f) { this }
+        press(230f, 2773f) { copy(visualizer = VisualizerChoice.FLOW) }
+        press(480f, 2933f) { copy(visualizerFills = true) }
+        press(62f, 3093f) { copy(titleVisualizer = true) }
+        press(258f, 3253f) { copy(reducedMotion = true) }
+        press(496f, 3413f) { copy(libraryView = LibraryDensity.LIST) }
         press(423f, 981f) { copy(background = BackgroundChoice.STILL) }
         // The strength does nothing over a still background, so it can't be pressed.
         press(50f, 1141f) { this }
@@ -88,11 +83,61 @@ class AppearanceScreenTest : AppScreens() {
     }
 
     @Test
+    fun theCoverPageKeepsEveryPressAndTheCoverShowsIt() {
+        val cover = page.copy(settingsSubmenu = SettingsSubmenu.COVER)
+        val album = checkNotNull(coveredTracks().first().albumKey())
+        open(Appearance(albumMaterials = mapOf(album to CoverMaterial.METAL.number)), "cover", height = 2_600, at = cover) {
+            settle().close()
+            fun press(x: Float, y: Float, moves: Boolean = true, expected: Appearance.() -> Appearance) {
+                val before = appearance
+                tap(x, y)
+                settle(500).close()
+                val moving = settle(100)
+                val still = settle(5_000)
+                write(still, "appearance-cover-press-${++presses}.png")
+                assertEquals(before.expected(), appearance)
+                assertEquals(moves, difference(theCover(moving), theCover(still)) > 1f, "The cover moves by itself after a change")
+            }
+            press(65f, 1110f) { copy(coverMaterial = CoverMaterial.FOIL) }
+            press(745f, 1365f) { copy(coverShinePercent = 150) }
+            press(745f, 1685f) { copy(coverTouch = CoverTurn(degrees = 20)) }
+            press(36f, 1845f) { copy(coverTouch = CoverTurn(degrees = 20, speed = 0)) }
+            press(200f, 1527f, moves = false) { copy(coverTouch = coverTouch.copy(on = false)) }
+            // Nothing to set while it is off.
+            press(200f, 1685f, moves = false) { this }
+            // Opening the album shows it with its own material.
+            press(170f, 2007f, moves = false) { this }
+            press(80f, 2262f, moves = false) { copy(albumMaterials = mapOf(album to CoverMaterial.CD_CASE.number)) }
+        }
+        open(Appearance(coverTouch = CoverTurn(on = false)), "cover-sideways", 1600, 720, at = cover)
+    }
+
+    /** Only the cover: the song title below it scrolls all the time. */
+    private fun theCover(screen: Image): Image = Surface.makeRasterN32Premul(500, 500).run {
+        canvas.drawImage(screen, -140f, -390f)
+        makeImageSnapshot()
+    }
+
+    @Test
+    fun theAlbumOnNowPlayingGetsItsOwnMaterial() {
+        val album = checkNotNull(coveredTracks().first().albumKey())
+        val playing = RelayDestination(NOW_PLAYING_VIEW)
+        open(Appearance(), "cover-sheet", at = playing.copy(playerSheet = PlayerSheet.COVER))
+        open(Appearance(), "cover-material", at = playing.copy(playerSheet = PlayerSheet.COVER_MATERIAL)) {
+            settle().close()
+            write(settle(), "appearance-cover-material-open.png")
+            tap(200f, 1300f)
+            settle().close()
+        }
+        assertEquals(setOf(album), appearance.albumMaterials.keys)
+    }
+
+    @Test
     fun resetGoesBackToTheThemeAndKeepsThePicture() {
         val name = "0123456789abcdef01234567.jpg"
-        val changed = Appearance(BackgroundChoice.STILL, name, TintStrength.LIGHT, AccentChoice.PINK, artistPicture = false, reducedMotion = true)
-        open(changed, "reset", height = TALL) { tap(184f, 4047f) }
-        assertEquals(Appearance(picture = name), appearance)
+        val changed = Appearance(BackgroundChoice.STILL, name, TintStrength.LIGHT, AccentChoice.PINK, artistPicture = false, reducedMotion = true, albumMaterials = mapOf("album" to 3))
+        open(changed, "reset", height = TALL) { tap(184f, 3536f) }
+        assertEquals(Appearance(picture = name, albumMaterials = mapOf("album" to 3)), appearance)
     }
 
     @Test
@@ -120,6 +165,6 @@ class AppearanceScreenTest : AppScreens() {
     private var presses = 0
 
     private companion object {
-        const val TALL = 4_272
+        const val TALL = 3_762
     }
 }

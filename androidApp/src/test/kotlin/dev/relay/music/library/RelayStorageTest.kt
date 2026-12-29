@@ -43,4 +43,15 @@ class RelayStorageTest {
             ),
         )
     }
+
+    @Test
+    fun onlyFinishedBackupsAreOffered() {
+        assertTrue(RelayStorage.isBackupName("relay-1766570000000.relaybackup"))
+        assertTrue(RelayStorage.isBackupName("relay-auto-1766570000000.relaybackup"))
+        assertTrue(RelayStorage.isBackupName("relay-1766570000000.relaybackup.zip"))
+
+        assertFalse(RelayStorage.isBackupName("relay-auto-1766570000000.relaybackup.partial"))
+        assertFalse(RelayStorage.isBackupName("relay-auto-1766570000000.relaybackup.partial.zip"))
+        assertFalse(RelayStorage.isBackupName("notes.zip"))
+    }
 }

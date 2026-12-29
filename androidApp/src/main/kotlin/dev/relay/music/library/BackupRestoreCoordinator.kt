@@ -70,6 +70,18 @@ class BackupRestoreCoordinator(
         }
     }
 
+    class FoundBackup(val savedAtEpochMs: Long, val contents: RelayBackupContents)
+
+    /** The newest backup in a Relay folder that can be read. */
+    suspend fun newestBackup(rootUri: Uri): FoundBackup? = withContext(Dispatchers.IO) {
+        runCatching { RelayStorage.backups(context, rootUri) }.getOrDefault(emptyList())
+            .take(MAX_BACKUPS_TRIED)
+            .firstNotNullOfOrNull { file ->
+                runCatching { context.contentResolver.openInputStream(file.uri)?.use(RelayBackupArchive::inspect) }.getOrNull()
+                    ?.let { FoundBackup(file.lastModified(), it) }
+            }
+    }
+
     /**
      * Builds the preflight restore plan: missing repositories/plugins and tracker
      * reconnects are reported before any mutation happens.
@@ -159,5 +171,10 @@ class BackupRestoreCoordinator(
                 longLength = true,
             )
         }
+    }
+
+    private companion object {
+        /** A damaged file must not hide the older ones, and a folder full of them must not take forever. */
+        const val MAX_BACKUPS_TRIED = 5
     }
 }

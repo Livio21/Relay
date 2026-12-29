@@ -71,7 +71,16 @@ import dev.relay.music.library.RelayStorage
 import dev.relay.music.library.RemoteTrackDownloadClient
 import dev.relay.music.library.RemoteTrackDownloadResult
 import dev.relay.music.library.RelayArtwork
-import dev.relay.music.library.needsDetails
+import dev.relay.music.library.RewriteResult
+import dev.relay.music.model.changesFrom
+import dev.relay.music.library.filledFrom
+import dev.relay.music.library.fileNameOf
+import dev.relay.music.library.SongFiles
+import dev.relay.music.library.asKnownMatch
+import dev.relay.music.library.downloadsToFix
+import dev.relay.music.library.isWhole
+import dev.relay.music.library.songFixSummary
+import dev.relay.music.library.titleInFileName
 import dev.relay.music.library.PlaylistEntryEntity
 import dev.relay.music.library.AutomaticBackupScheduler
 import dev.relay.music.library.BackupRestoreCoordinator
@@ -299,6 +308,10 @@ class MainActivity : ComponentActivity() {
     private val findJobs = mutableListOf<Job>()
     /** Each song as its file and its source describe it, without the edits made in Relay. */
     private var originalTracks = emptyMap<String, Track>()
+    private var songsToFix by mutableStateOf(emptyList<Track>())
+    private var songFixProgress by mutableStateOf<String?>(null)
+    /** Files that turned out not to take details. They aren't offered again until the app restarts. */
+    private val unfixableSongs = mutableSetOf<String>()
     private var repositoryCatalogs by mutableStateOf<Map<String, List<ExtensionCatalogEntry>>>(emptyMap())
     private var repositoryMessages by mutableStateOf<Map<String, String>>(emptyMap())
     private var importedRepository by mutableStateOf<RepositoryDescriptor?>(null)
@@ -708,6 +721,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
         uri ?: return@registerForActivityResult
+        val sameFolder = relaySettings.storageRootUri == uri.toString()
         activityScope.launch {
             val result = runCatching {
                 contentResolver.takePersistableUriPermission(
@@ -726,8 +740,25 @@ class MainActivity : ComponentActivity() {
                 if (result.isSuccess) "Relay storage folder selected." else "Could not use that folder.",
                 longLength = true,
             )
-            if (result.isSuccess) refreshLibrary()
+            if (result.isSuccess) {
+                refreshLibrary()
+                // Choosing the same folder again only renews Android's permission.
+                if (!sameFolder) offerFoundBackup(uri)
+            }
         }
+    }
+
+    private suspend fun offerFoundBackup(folder: Uri) {
+        val found = backupRestore.newestBackup(folder) ?: return
+        val day = android.text.format.DateUtils.formatDateTime(
+            this, found.savedAtEpochMs, android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_MONTH,
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Found a backup from $day")
+            .setMessage("This folder has a Relay backup. Do you want to restore it? You can choose what to bring back.")
+            .setNegativeButton("Not now", null)
+            .setPositiveButton("Restore") { _, _ -> chooseRestoreSections(found.contents) }
+            .show()
     }
 
     private val backupImportLauncher = registerForActivityResult(
@@ -883,7 +914,8 @@ class MainActivity : ComponentActivity() {
                     remoteTrackDownload = remoteTrackDownload,
                     downloadedRemoteTrackKeys = downloadedRemoteTrackKeys,
                     offlineDownloads = offlineDownloads,
-                    downloadRepairProgress = downloadsController.repairProgress,
+                    songsToFix = songsToFix,
+                    songFixProgress = songFixProgress,
                     metadataFillProgress = metadataFillProgress,
                     syncConflicts = syncConflicts,
                     lanSync = lanSync,
@@ -992,7 +1024,8 @@ class MainActivity : ComponentActivity() {
                     onRefreshExtensions = { refreshAllRepositories(announceUpdates = false) },
                     onDownloadRemoteTrack = ::downloadRemoteTrack,
                     onFillMetadata = ::fillMetadata,
-                    onRepairDownloads = downloadsController::repairDetails,
+                    onFindSongFixes = ::findSongFixes,
+                    onFixSongs = ::fixSongs,
                     onDeleteDownload = downloadsController::delete,
                     onDeleteAllDownloads = downloadsController::deleteAll,
                     onDownloadLimitChange = downloadsController::setStorageLimit,
@@ -1152,6 +1185,7 @@ class MainActivity : ComponentActivity() {
                 }.mapTo(mutableSetOf()) { it.key() }
                 val originals = sourceTracks.map { it.resolveEffectiveMetadata(trustedSource = downloads.layerFor(it)).track }
                 originalTracks = originals.associateBy { it.key() }
+                songsToFix = downloadsToFix(sourceTracks, downloads).filterNot { it.id in unfixableSongs }
                 tracks = originals.map { it.withMetadataOverride(overrides[it.key()]?.asOverride()) }
                 libraryState = LibraryUiState.Ready
                 playerEngine.refreshMetadata(tracks)
@@ -1190,7 +1224,10 @@ class MainActivity : ComponentActivity() {
             relaySettings.storageRootUri?.toUri()?.let { root ->
                 val ready = withContext(Dispatchers.IO) {
                     RelayStorage.prepare(this@MainActivity, root).also { prepared ->
-                        if (prepared) RelayStorage.deletePartialDownloads(this@MainActivity, root)
+                        if (prepared) {
+                            RelayStorage.deletePartialDownloads(this@MainActivity, root)
+                            SongFiles.recover(this@MainActivity)
+                        }
                     }
                 }
                 if (!ready) {
@@ -1265,7 +1302,7 @@ class MainActivity : ComponentActivity() {
                 offlineDownloadUris = downloads.associate { "${it.sourceId}\u0000${it.trackId}" to it.documentUri }
                 offlineDownloads = downloads
                     .sortedByDescending { it.downloadedAtEpochMs }
-                    .map { OfflineDownload(it.sourceId, it.trackId, it.title ?: it.trackId, it.sizeBytes, it.needsDetails) }
+                    .map { OfflineDownload(it.sourceId, it.trackId, it.title ?: it.trackId, it.sizeBytes) }
             }
         }
         activityScope.launch {
@@ -2787,12 +2824,70 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun findDetails(songs: List<Track>) {
+    /** Collects what the files of [songs] lack: first what Relay knows, then the source, then MusicBrainz. */
+    private fun findSongFixes(songs: List<Track>) = findEach(songs) { song ->
+        val known = tracks.firstOrNull { it.key() == song.key() } ?: song
+        var match = known.copy(title = known.title.takeUnless { it == song.title } ?: song.title.takeUnless { it == fileNameOf(song.id) } ?: titleInFileName(song.id)).asKnownMatch()
+        if (!match.isWhole) {
+            val download = withContext(Dispatchers.IO) { DownloadDetails(userLibraryDao.offlineDownloadList()).downloadOf(song) }
+            download?.let { downloadsController.askSourceAgain(it) }?.asKnownMatch()?.let { match = match.filledFrom(it) }
+        }
+        if (match.isWhole) {
+            metadataFinds = metadataFinds + (song.key() to MetadataFind(matches = listOf(match), sure = true))
+            return@findEach null
+        }
+        val problem = findDetails(song, match.title, match.artist, refresh = false)
+        // What is known already is worth writing, even when nothing else turns up.
+        if (metadataFinds[song.key()]?.matches.isNullOrEmpty() && song.changesFrom(match).isNotEmpty()) {
+            metadataFinds = metadataFinds + (song.key() to MetadataFind(matches = listOf(match), sure = true))
+        }
+        problem
+    }
+
+    /** Writes the chosen details into the song files. Relay keeps them too, for files that can't hold any. */
+    private fun fixSongs(choices: List<DetailChoice>) {
+        if (songFixProgress != null || choices.isEmpty()) return
+        songFixProgress = "WRITING"
+        activityScope.launch {
+            val reasons = mutableListOf<String>()
+            var fixed = 0
+            try {
+                choices.forEachIndexed { index, choice ->
+                    songFixProgress = "WRITING ${index + 1} OF ${choices.size}"
+                    val song = choice.track
+                    // The player holds the file of this song and the next one open.
+                    val player = playerEngine.state.value
+                    if ((player.currentIndex..player.currentIndex + 1).any { player.queue.getOrNull(it)?.playbackUri == song.playbackUri }) {
+                        reasons += "it is playing now or next. Fix it again later"
+                        return@forEachIndexed
+                    }
+                    metadataRepair.saveOverride(song, savedDetails(song).withMatch(choice.match, choice.fields))
+                    val details = song.withMetadataOverride(savedDetails(song))
+                        .let { it.copy(releaseDate = it.releaseDate ?: choice.match.releaseDate) }
+                    when (val result = SongFiles.write(this@MainActivity, song.id, details)) {
+                        is RewriteResult.Written -> fixed++
+                        is RewriteResult.Unchanged -> {
+                            reasons += result.reason
+                            unfixableSongs += song.id
+                        }
+                    }
+                }
+                messenger.info(songFixSummary(fixed, reasons), longLength = true)
+            } finally {
+                songFixProgress = null
+                refreshLibrary()
+            }
+        }
+    }
+
+    private fun findDetails(songs: List<Track>) = findEach(songs) { findDetails(it, it.title, it.artist, refresh = false) }
+
+    private fun findEach(songs: List<Track>, find: suspend (Track) -> String?) {
         metadataFinds = metadataFinds + songs.associate { it.key() to MetadataFind(searching = true) }
         findJobs += activityScope.launch {
             var failuresInARow = 0
             songs.forEachIndexed { index, track ->
-                val problem = findDetails(track, track.title, track.artist, refresh = false)
+                val problem = find(track)
                 failuresInARow = if (problem == null) 0 else failuresInARow + 1
                 // Three in a row means the service or the connection is down, not the song.
                 if (failuresInARow == 3) {

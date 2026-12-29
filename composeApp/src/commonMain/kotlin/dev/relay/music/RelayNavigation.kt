@@ -17,6 +17,7 @@ internal enum class PlayerSheet(val title: String) {
     QUEUE("QUEUE"),
     OPTIONS("PLAYER OPTIONS"),
     COVER("COVER OPTIONS"),
+    COVER_MATERIAL("MATERIAL FOR THIS ALBUM"),
     SHUFFLE("SHUFFLE OPTIONS"),
     REPEAT("REPEAT OPTIONS"),
     PLAYLISTS("ADD TO PLAYLIST"),
@@ -29,6 +30,8 @@ internal data class RelayDestination(
     /** Songs whose details are being looked up, or edited by hand when [detailsByHand]. */
     val detailsOf: List<Track> = emptyList(),
     val detailsByHand: Boolean = false,
+    /** What is chosen gets written into the song files, and [detailsOf] shows what they hold now. */
+    val detailsInFile: Boolean = false,
     val selectedPlaylistId: Long? = null,
     /** The liked songs, shown as the first playlist. */
     val likedOpen: Boolean = false,
@@ -74,7 +77,7 @@ internal data class RelayDestination(
             lyricsOpen -> "lyrics"
             queueOpen -> "queue"
             showsPlayer -> "playing"
-            detailsOf.isNotEmpty() -> if (detailsByHand) "edit details" else "find details"
+            detailsOf.isNotEmpty() -> if (detailsByHand) "edit details" else if (detailsInFile) "fix song details" else "find details"
             settingsSubmenu != null -> settingsSubmenu.title
             selectedCatalogExtension != null -> selectedCatalogExtension.entry.name
             extensionsSubmenu != null -> extensionsSubmenu.title

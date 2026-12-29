@@ -69,7 +69,7 @@ fun MetadataOverride.withMatch(match: MetadataCandidate, fields: Set<DetailField
         artworkUri = pick(DetailField.COVER, match.artworkUri, artworkUri),
         trackNumber = pick(DetailField.TRACK_NUMBER, match.trackNumber, trackNumber),
         discNumber = pick(DetailField.DISC_NUMBER, match.discNumber, discNumber),
-        musicBrainzId = if (sameSong) match.recordingId else musicBrainzId,
+        musicBrainzId = if (sameSong) match.recordingId.ifEmpty { musicBrainzId } else musicBrainzId,
         musicBrainzArtistId = pick(DetailField.ARTIST, match.artistId, musicBrainzArtistId),
         musicBrainzReleaseId = pick(DetailField.ALBUM, match.releaseId, musicBrainzReleaseId),
     )

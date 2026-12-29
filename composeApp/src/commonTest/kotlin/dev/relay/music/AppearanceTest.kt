@@ -4,8 +4,8 @@ import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
 import dev.relay.music.settings.CoverMaterial
-import dev.relay.music.settings.CoverShine
-import dev.relay.music.settings.CoverTilt
+import dev.relay.music.settings.CoverTurn
+import dev.relay.music.model.Track
 import dev.relay.music.settings.WheelStep
 import dev.relay.music.settings.decodeAppearance
 import dev.relay.music.settings.encodeAppearance
@@ -35,15 +35,37 @@ class AppearanceTest {
     @Test
     fun choicesSavedBeforeCoversHadMaterialsGetTheCdCase() {
         assertEquals(CoverMaterial.CD_CASE, decodeAppearance("{}")?.coverMaterial)
-        val chosen = Appearance(coverMaterial = CoverMaterial.FOIL, coverShine = CoverShine.SOFT, coverTilt = CoverTilt.LARGE, coverFollowsPhone = false)
+        val chosen = Appearance(coverMaterial = CoverMaterial.FOIL, coverShinePercent = 60, coverTouch = CoverTurn(false, 14, 80), coverPhone = CoverTurn(speed = 10))
         assertEquals(chosen, decodeAppearance(encodeAppearance(chosen)))
+        // What the first cover preview saved: the material stays, the rest starts again.
+        assertEquals(
+            Appearance(coverMaterial = CoverMaterial.FOIL),
+            decodeAppearance("""{"coverMaterial":"FOIL","coverShine":"SOFT","coverTilt":"OFF","coverFollowsPhone":false}"""),
+        )
+    }
+
+    @Test
+    fun anAlbumKeepsItsOwnMaterialAndThereIsAlwaysRoomToReadThemBack() {
+        val key = checkNotNull(Track("local", "1", "", "Song", "Artist", album = " Album ").albumKey())
+        val chosen = Appearance().withMaterial(key, CoverMaterial.METAL)
+        assertEquals(CoverMaterial.METAL, decodeAppearance(encodeAppearance(chosen))?.materialOf(key))
+        assertNull(chosen.materialOf(null))
+        assertEquals(Appearance(), chosen.withMaterial(key, null))
+        // A material from a newer Relay is left out, and nothing else is lost.
+        assertEquals(Appearance(coverShinePercent = 40), decodeAppearance("""{"coverShinePercent":40,"albumMaterials":{"a":99}}"""))
+        val many = (1..400).fold(Appearance()) { all, n -> all.withMaterial("\"".repeat(190) + n, CoverMaterial.FOIL) }
+        val read = checkNotNull(decodeAppearance(encodeAppearance(many)))
+        assertEquals(200, read.albumMaterials.size)
+        assertEquals(CoverMaterial.FOIL, read.materialOf("\"".repeat(190) + 400))
     }
 
     @Test
     fun outOfRangeSizesAndPicturePathsAreNotKept() {
-        val read = decodeAppearance("""{"textSizePercent":900,"picture":"../../etc/passwd"}""")
+        val read = decodeAppearance("""{"textSizePercent":900,"picture":"../../etc/passwd","coverShinePercent":-5,"coverTouch":{"degrees":90,"speed":400}}""")
 
         assertEquals(125, read?.textSizePercent)
         assertNull(read?.picture)
+        assertEquals(0, read?.coverShinePercent)
+        assertEquals(CoverTurn(degrees = 20, speed = 100), read?.coverTouch)
     }
 }

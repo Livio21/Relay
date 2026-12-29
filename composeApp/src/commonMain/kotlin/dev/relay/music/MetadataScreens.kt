@@ -61,6 +61,8 @@ internal fun SongDetails(
     onSearch: (title: String, artist: String) -> Unit,
     onApply: (DetailChoice) -> Unit,
     onEditByHand: () -> Unit,
+    /** The ticked details go into the music file itself. */
+    inFile: Boolean = false,
 ) {
     var picked by remember(find.matches) { mutableStateOf(0) }
     val match = find.matches.getOrNull(picked)
@@ -76,10 +78,10 @@ internal fun SongDetails(
                 TransportAction(
                     label = when (ticked.size) {
                         0 -> "NOTHING TICKED"
-                        1 -> "APPLY 1 CHANGE"
-                        else -> "APPLY ${ticked.size} CHANGES"
+                        1 -> if (inFile) "WRITE 1 CHANGE" else "APPLY 1 CHANGE"
+                        else -> if (inFile) "WRITE ${ticked.size} CHANGES" else "APPLY ${ticked.size} CHANGES"
                     },
-                    description = "Save the ticked details for ${track.title}",
+                    description = if (inFile) "Write the ticked details into the file of ${track.title}" else "Save the ticked details for ${track.title}",
                     enabled = ticked.isNotEmpty(),
                     onClick = { onApply(DetailChoice(track, match, ticked)) },
                     modifier = Modifier.fillMaxWidth(),
@@ -87,17 +89,19 @@ internal fun SongDetails(
             }
         },
     ) {
-        PageTitle("find details")
+        PageTitle(if (inFile) "fix song details" else "find details")
         when {
             find.busy -> DetailsNote("MusicBrainz is busy right now. Relay keeps asking for up to a minute.")
+            find.searching && inFile -> DetailsNote("Looking up ${track.title}…")
             find.searching -> DetailsNote("Searching MusicBrainz for ${track.title}…")
             find.problem != null -> {
                 DetailsNote(find.problem)
                 TransportAction("TRY AGAIN", "Search for ${track.title} again", true, { onSearch(track.title, track.artist) }, Modifier.fillMaxWidth().padding(top = 12.dp))
             }
-            nothing -> DetailsNote("MusicBrainz has nothing that fits these words. Change them and search again, or edit the details by hand.")
+            nothing -> DetailsNote("MusicBrainz has nothing that fits these words. Change them and search again${if (inFile) "" else ", or edit the details by hand"}.")
             changes.isEmpty() -> DetailsNote("The song already has the details of this match.")
             !find.sure && picked == 0 -> DetailsNote("This may be another song. Check it before you apply it.")
+            inFile -> DetailsNote(IN_FILE_NOTE)
             else -> DetailsNote("Tick what you want to take. The music file itself stays as it is.")
         }
         if (match != null) {
@@ -120,7 +124,7 @@ internal fun SongDetails(
         if (nothing || otherWords) SearchWordsForm(track, onSearch = { title, artist -> otherWords = false; onSearch(title, artist) })
         Column(Modifier.padding(top = 16.dp)) {
             if (!nothing && !otherWords && !find.searching) DetailsLink("search with other words", "Change the words to search for") { otherWords = true }
-            DetailsLink("edit by hand", "Type the details of ${track.title} yourself", onEditByHand)
+            if (!inFile) DetailsLink("edit by hand", "Type the details of ${track.title} yourself", onEditByHand)
         }
     }
 }
@@ -132,6 +136,7 @@ internal fun SongsDetails(
     finds: List<MetadataFind>,
     onOpen: (Track) -> Unit,
     onApply: (List<DetailChoice>) -> Unit,
+    inFile: Boolean = false,
 ) {
     val oneAlbum = tracks.all { it.album == tracks.first().album } && tracks.first().album.isMeaningfulMetadata()
     val matches = remember(finds, oneAlbum) { matchesTogether(finds, oneAlbum) }
@@ -149,9 +154,10 @@ internal fun SongsDetails(
         LazyColumn(Modifier.weight(1f)) {
             item {
                 Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
-                    PageTitle("find details")
+                    PageTitle(if (inFile) "fix song details" else "find details")
                     DetailsNote(
                         if (left > 0) "Searched ${tracks.size - left} of ${tracks.size} songs."
+                        else if (inFile) "Sure matches are ticked. $IN_FILE_NOTE"
                         else "Sure matches are ticked. Covers you have and details you changed before stay, unless you open a song and tick them.",
                     )
                 }
@@ -189,7 +195,7 @@ internal fun SongsDetails(
             }
         }
         TransportAction(
-            label = if (ticked.size == 1) "APPLY TO 1 SONG" else "APPLY TO ${ticked.size} SONGS",
+            label = (if (inFile) "WRITE INTO " else "APPLY TO ") + if (ticked.size == 1) "1 SONG" else "${ticked.size} SONGS",
             description = "Save the matches of the ticked songs",
             enabled = ticked.isNotEmpty(),
             onClick = { onApply(ticked.mapNotNull { choices[it] }) },
@@ -198,6 +204,8 @@ internal fun SongsDetails(
     }
 }
 
+private const val IN_FILE_NOTE = "This changes the music file, so the details stay with the song and other players show them too. The sound stays the same."
+
 private fun matchState(find: MetadataFind, match: MetadataCandidate?, choice: DetailChoice?): String = when {
     find.saved -> "Saved"
     find.busy -> "MusicBrainz is busy. Asking again…"
@@ -205,7 +213,7 @@ private fun matchState(find: MetadataFind, match: MetadataCandidate?, choice: De
     find.problem != null -> find.problem
     match == null -> "Nothing found. Open it to change the words."
     choice == null -> "Nothing to change"
-    else -> listOfNotNull("Check this one:".takeUnless { find.sure }, listOfNotNull(match.title, match.artist, match.album).joinToString(" · ")).joinToString(" ")
+    else -> listOfNotNull("Check this one:".takeUnless { find.sure }, listOfNotNull(match.title, match.artist, match.album).filter(String::isNotBlank).joinToString(" · ")).joinToString(" ")
 }
 
 /** Every detail as a field. Only what is typed over is saved. */
@@ -350,7 +358,7 @@ private fun MatchRow(match: MetadataCandidate, onPick: () -> Unit) = Row(
     Column(Modifier.weight(1f)) {
         TwoLines(
             match.title,
-            listOfNotNull(match.artist, match.album, match.releaseDate?.take(4), match.durationMs?.let(::formatDuration)).joinToString(" · "),
+            listOfNotNull(match.artist, match.album, match.releaseDate?.take(4), match.durationMs?.let(::formatDuration)).filter(String::isNotBlank).joinToString(" · "),
         )
     }
     RelayIcon(RelayIcons.ChevronRight, null, tint = RelayColors.Muted, size = 18.dp)
