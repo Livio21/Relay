@@ -2,6 +2,22 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Repairs, synced lyrics and the beat (2026-12-29)
+
+The owner picked these from a map of the whole app, in this order. Each is its own commit.
+
+- **Repairs:** the player pauses when headphones go. `FailedSongs` skips a song that can't play, up to ten in a row. Backups may be
+  64 MB and writing refuses more. `PlayCounter` in the service counts plays, so the app may be closed. `DownloadQueue` keeps
+  downloads in line and `DownloadKeeper` holds the app awake for them.
+- **Lyrics:** `LyricsApi` asks LRCLIB first and Lyrics.ovh after it. Times are used only when the song's length fits within 3 seconds.
+- **Beat:** `BeatEffects.kt` holds the finder, the flat check and the light's fixed limit. Don't loosen that limit: quick flashes can
+  bring on a seizure. `Haptics.canTapBeats` is false on the iPhone and the Mac, so they don't show the switches.
+- **Wallpaper:** it reads Relay's own sound, and `RECORD_AUDIO` is gone from the manifest.
+
+**Not checked on a phone:** all of it. LRCLIB was not reached from the build computer either, so its answers are tested from samples.
+
+**Still open from the map:** insights count days in UTC, so a play just after midnight can land on the wrong day.
+
 ## Relay for iPhone (2026-12-29)
 
 The owner asked for an iPhone app. `docs/IOS.md` says how it is made and what it lacks.
@@ -163,8 +179,8 @@ this is what is where, and what is still open.
 
 - **Wallpaper:** `WallpaperVisuals.kt` (common) holds all the maths: logarithmic bands, decay,
   wave, text colour from the cover. `WallpaperPicture.kt` draws the preview from it and
-  `AlbumWallpaperService` the real one. `WallpaperAudioVisualizer` captures at the largest size,
-  and `WallpaperAudio` hands frames over in memory; there are no broadcasts for levels any more.
+  `AlbumWallpaperService` the real one. It reads the sound from `LivePlayback.tap`, as the
+  player does, and starts and rests with `LivePlayback.sounding`. No microphone permission is involved.
 - **Song details:** `DownloadDetails.kt` and `RelayArtwork.kt`. Room v36 (`MIGRATION_35_36`) with
   matching backup and sync fields. Covers: 1200 px, then the original, then
   500 px.
@@ -317,7 +333,7 @@ Everything below is DONE, building, tested, and installed on the test device (CP
 - **The player engine adopts the media session's queue** when the activity is recreated (rotation, process restart while the service lives). Media items carry `relay.sourceId`/`relay.trackId` extras so the queue rebuilds exactly instead of showing an empty player.
 - **Repository import accepts shorthand**: Settings → SOURCE REPOSITORIES takes `owner/repo` or a GitHub page URL and expands it to the raw `repository.json` (branch honoured from `/tree/<branch>`), with a PASTE button for the clipboard and the resolved URL shown before import. Expansion is a pure tested function (`extension/RepositoryShorthand.kt`); insecure or malformed input is rejected rather than upgraded, and the existing descriptor + signing-key review still gates trust.
 - Room DB is at version 34. Migrations also cover local profiles/history provenance, chart specifications, wallpaper choices, download storage limits, and the existing persisted playback state.
-- **Album-art live wallpaper** (Phase 4A.3) is build-verified: each `WallpaperService.Engine` owns its own bitmap and coroutine scope; it reads only Relay's validated `cacheDir/relay-artwork` file URIs from the persisted now-playing snapshot. Settings → WALLPAPER opens Android's system preview/picker; Relay never changes wallpaper silently. The preset persists artwork fit, background, title visibility/position/size, ambient-blur/reflection effect, strength, and bars/wave visualization. Sound reactivity is opt-in and requests `RECORD_AUDIO`; `PlaybackService` extracts only low-resolution FFT bands from Relay's own audio session, broadcasts them at most 30 Hz while the wallpaper is visible, and does not store/export audio. Visualizers use Canvas so they render consistently across wallpaper preview and active surfaces. Device verification remains: permission allow/deny, preview + active wallpaper, local embedded/cached art, no-art fallback, title privacy, track switch, effect/visualizer rendering, and app-process recreation.
+- **Album-art live wallpaper** (Phase 4A.3) is build-verified: each `WallpaperService.Engine` owns its own bitmap and coroutine scope; it reads only Relay's validated `cacheDir/relay-artwork` file URIs from the persisted now-playing snapshot. Settings → WALLPAPER opens Android's system preview/picker; Relay never changes wallpaper silently. The preset persists artwork fit, background, title visibility/position/size, ambient-blur/reflection effect, strength, and bars/wave visualization. Sound reactivity is opt-in and needs no permission; the wallpaper asks `LivePlayback.tap` for the bands of Relay's own sound about 30 times a second while it is visible, and does not store/export audio. Visualizers use Canvas so they render consistently across wallpaper preview and active surfaces. Device verification remains: preview + active wallpaper, local embedded/cached art, no-art fallback, title privacy, track switch, effect/visualizer rendering, and app-process recreation.
 - **Offline download storage limits** (plan §4.1 "Storage and offline"): Settings → STORAGE exposes a cycling storage limit (UNLIMITED / 1 / 2 / 5 / 10 / 20 GB), AUTO CLEANUP toggle, usage vs limit in the downloads header, and manual EVICT EXCEEDED when over limit with auto cleanup off. Oldest downloads are removed first; enforcement runs after each new download when auto cleanup is on. Settings persist in Room v34 and round-trip through backup.
 - Publishing pipeline (user-approved, repo `github.com/Livio21/relay-extensions`): build APK → sha256+size into `index.json` → `scripts/sign-index.sh` → commit+push → `gh release create <tag> app-debug.apk`. Catalog currently serves FMA, ccMixter, Audius, Octave, and Soulseek at 0.3.18 (`relay-18`, all five APKs, same signer). ccMixter's file host 403s without a `Referer` from its own site, so the source declares one via `getMediaRequestHeaders()` — the API returning JSON proves nothing about the media, so always fetch a real file URL before publishing (see `EXTENSION_AUTHORING.md` §1.4).
 - Catalog entries may declare an optional HTTPS `supportUrl`. Relay validates it from the signed catalog and renders a host-owned SUPPORT button in extension details; add it to `index.json` and re-sign before publishing.

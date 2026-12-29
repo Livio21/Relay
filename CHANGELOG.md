@@ -9,6 +9,20 @@ versioning follows [SemVer](https://semver.org/).
 ### Added
 
 - **Relay for iPhone,** for iOS 16 or later, with the same screens. It plays the songs in its own folder, also in the background, with the lock screen's controls. `docs/IOS.md` lists what it lacks and how it gets onto an iPhone.
+- **Online lyrics that scroll with the song,** where LRCLIB has them for a song of the same length. A song with plain lyrics has a button to look for them.
+- **Tap along with low notes,** and **HDR shine follows low notes,** two switches with one strength under Settings → appearance. Both are off by default, work only while now playing is open and wait while the phone lies flat.
+
+### Changed
+
+- The live wallpaper follows the music without the microphone permission, which Relay no longer asks for.
+- Several downloads wait in line, and they go on for about ten minutes after you leave the app. Android may stop longer ones.
+
+### Fixed
+
+- Music pauses when headphones disconnect.
+- A song that can't play is skipped with a message. After ten in a row the music stops.
+- Backups up to 64 MB can be restored, including older ones that were refused.
+- Plays count in insights while the app is closed, and when a song repeats.
 
 ## [1.6.0] - 2026-12-29
 
