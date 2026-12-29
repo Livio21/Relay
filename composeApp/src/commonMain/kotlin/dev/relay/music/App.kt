@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.relay.music.player.PlayerPart
+import dev.relay.music.model.InsightsRange
 import dev.relay.music.model.DetailChoice
 import dev.relay.music.model.MetadataFind
 import dev.relay.music.model.MetadataHealth
@@ -76,10 +78,12 @@ import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.TintPlace
 import dev.relay.music.ui.blurIsDrawn
 import dev.relay.music.ui.blend
+import dev.relay.music.ui.offPlace
 import dev.relay.music.ui.pagerParallaxOffset
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.clipToBounds
 import dev.relay.music.ui.rememberRelayReduceMotion
+import dev.relay.music.ui.tapsWhenStill
 import dev.relay.music.wallpaper.WallpaperEditorScreen
 import dev.relay.music.wallpaper.WallpaperMoment
 import dev.relay.music.wallpaper.formatClock
@@ -147,6 +151,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
     val depth = stripPages.lastIndex
     var libraryQuery by remember { mutableStateOf("") }
     var librarySort by remember { mutableStateOf(LibrarySort.TITLE) }
+    var insightsRange by remember { mutableStateOf(InsightsRange.WEEK) }
     var libraryBrowse by remember { mutableStateOf(LibraryBrowseMode.ALBUMS) }
     val sectionMenu = rememberPull()
     // Keyed so playback position ticks and other unrelated recompositions never re-sort the library.
@@ -159,6 +164,13 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
     }
     val likedTracks = remember(visibleTracks, state.favoriteTrackKeys) {
         likedTracks(visibleTracks, state.favoriteTrackKeys)
+    }
+    val autoLists = AutoList.entries.associateWith { list ->
+        when (list) {
+            AutoList.LIKED -> likedTracks
+            AutoList.ADDED -> remember(visibleTracks) { recentlyAdded(visibleTracks) }
+            AutoList.PLAYED -> remember(visibleTracks, state.listeningEvents) { recentlyPlayed(visibleTracks, state.listeningEvents) }
+        }
     }
     val allAlbums = remember(visibleTracks) { albumGroups(visibleTracks) }
     val allArtists = remember(visibleTracks) { artistGroups(visibleTracks) }
@@ -290,6 +302,9 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                 ),
             )
         }
+    }
+    LaunchedEffect(state.openPlayerVersion) {
+        if (state.openPlayerVersion > 0L && !destination.showsPlayer) navigateTo(destination.copy(playerFrom = PlayerEntry.SMALL_PLAYER))
     }
     val editsDetails = HostFeature.EDIT_DETAILS in state.features
     val findsDetails = HostFeature.FIND_DETAILS in state.features
@@ -509,7 +524,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     tracks = visibleTracks,
                     albums = allAlbums,
                     artists = allArtists,
-                    liked = likedTracks,
+                    autoLists = autoLists,
                     playlists = state.playlists,
                     playlistTracks = state.playlistTracks,
                     onOpenPlaylist = actions.onOpenPlaylist,
@@ -640,8 +655,6 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                                     toolbar(Modifier.weight(1f))
                                 }
                             } else {
-                                browseModes(Modifier)
-                                Rule()
                                 toolbar(Modifier)
                             }
                             Rule()
@@ -678,6 +691,11 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                                     modifier = Modifier.weight(1f),
                                 )
                             }
+                            // Within the thumb's reach, right above the small player. Typing needs the room itself.
+                            if (!landscape && WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
+                                Rule()
+                                browseModes(Modifier)
+                            }
                         }
                     }
                 }
@@ -697,17 +715,20 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                         onEnqueue = actions.onEnqueue,
                     )
                     val openPlaylist = state.playlists.firstOrNull { it.id == page.selectedPlaylistId }
-                    if (page.likedOpen) {
-                        LikedPlaylistScreen(
-                            tracks = likedTracks,
-                            onPlayIndex = { index -> playTracks(likedTracks, index) },
+                    val autoList = page.autoList
+                    if (autoList != null) {
+                        val songs = autoLists.getValue(autoList)
+                        AutoListScreen(
+                            list = autoList,
+                            tracks = songs,
+                            onPlayIndex = { index -> playTracks(songs, index) },
                             songList = songListOn(page),
                         )
                     } else if (openPlaylist == null) {
                         PlaylistScreen(
                             playlists = state.playlists,
-                            likedCount = likedTracks.size,
-                            onOpenLiked = { navigateTo(page.copy(view = PLAYLISTS_VIEW, likedOpen = true)) },
+                            autoLists = autoLists,
+                            onOpenAuto = { navigateTo(page.copy(view = PLAYLISTS_VIEW, autoList = it)) },
                             onCreatePlaylist = actions.onCreatePlaylist,
                             actions = playlistActions,
                         ) { playlistId ->
@@ -724,26 +745,52 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                             onMoveEntry = { from, to -> actions.onMovePlaylistEntry(openPlaylist.id, from, to) },
                             onAddTracks = { navigateTo(page.forView(LIBRARY_VIEW)) },
                             actions = playlistActions,
+                            onPlaySorted = ::playTracks,
                             songs = songActionsOn(page),
                             onFavoriteToggle = actions.onFavoriteToggle,
                         )
                     }
                 }
-                INSIGHTS_VIEW -> InsightsScreen(
-                    events = state.listeningEvents,
-                    nowEpochMs = state.nowEpochMs,
-                    onImportLastFmHistory = actions.onImportLastFmHistory.takeIf {
-                        state.lastFmConnectionState == dev.relay.music.lastfm.LastFmConnectionState.CONNECTED
-                    },
-                    importMessage = state.lastFmHistoryImportMessage,
-                    profile = state.localProfile,
-                    onProfileNameChange = actions.onProfileNameChange,
-                    onUnlinkLastFmHistory = actions.onUnlinkLastFmHistory,
-                    chartSpecs = state.albumChartSpecs,
-                    onCreateAlbumChart = actions.onCreateAlbumChart,
-                    onRemoveAlbumChart = actions.onRemoveAlbumChart,
-                    onExportAlbumChart = actions.onExportAlbumChart,
-                )
+                INSIGHTS_VIEW -> {
+                    val music = remember(state.tracks, allAlbums, allArtists) { PlayedMusic(state.tracks, allAlbums, allArtists) }
+                    val played = remember(state.listeningEvents, music, state.nowEpochMs) { PlayedLibrary(state.listeningEvents, music, state.nowEpochMs) }
+                    val share = PictureShare(
+                        if (HostFeature.SHARE_MENU in state.features) "share" else "save picture",
+                        actions.onSharePicture,
+                    ) { messages.say("The picture couldn't be made.") }
+                    when (page.insightsPage) {
+                        null -> InsightsScreen(
+                            played,
+                            insightsRange,
+                            { insightsRange = it },
+                            InsightsLinks(
+                                onPage = { navigateTo(page.copy(insightsPage = it)) },
+                                onAlbum = { navigateTo(RelayDestination(LIBRARY_VIEW, albumKey = it.key)) },
+                                onArtist = { navigateTo(RelayDestination(LIBRARY_VIEW, artistKey = it.key)) },
+                                onPlay = ::playTracks,
+                            ),
+                        )
+                        InsightsPage.COLLAGE -> CollagePage(
+                            played,
+                            insightsRange,
+                            { insightsRange = it },
+                            share,
+                            saved = state.albumChartSpecs,
+                            onRemoveSaved = actions.onRemoveAlbumChart,
+                        )
+                        InsightsPage.YEAR -> YearPage(played, share)
+                        InsightsPage.PROFILE -> InsightsProfilePage(
+                            played,
+                            profile = state.localProfile,
+                            onProfileNameChange = actions.onProfileNameChange,
+                            onUnlinkLastFmHistory = actions.onUnlinkLastFmHistory,
+                            onImportLastFmHistory = actions.onImportLastFmHistory.takeIf {
+                                state.lastFmConnectionState == dev.relay.music.lastfm.LastFmConnectionState.CONNECTED
+                            },
+                            importMessage = state.lastFmHistoryImportMessage,
+                        )
+                    }
+                }
                 EXTENSIONS_VIEW -> if (HostFeature.SOURCES !in state.features) BasicText(
                     "Sources can't be added on this device yet. Relay plays the music in your folder.",
                     style = RelayType.Metadata,
@@ -844,6 +891,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     onChange = actions.onAppearanceChange,
                     onPickPicture = actions.onPickOwnPicture,
                     onOpenCover = { navigateTo(page.copy(settingsSubmenu = SettingsSubmenu.COVER)) },
+                    hasWidget = HostFeature.WIDGET in state.features,
                 ) else if (page.settingsSubmenu == SettingsSubmenu.COVER) CoverScreen(
                     appearance = state.settings.appearance,
                     cover = state.playback.currentTrack?.artworkUri,
@@ -1164,7 +1212,12 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     onAhead = { navigateTo(destination.copy(lyricsOpen = true)) },
                 ),
         ) {
-            PageStrip(flow = flow, pages = stripPages, states = pageStates) { index, page ->
+            PageStrip(
+                flow = flow,
+                pages = stripPages,
+                states = pageStates,
+                modifier = Modifier.tapsWhenStill { offPlace(flow.position) || offPlace(pagerState.currentPageOffsetFraction) },
+            ) { index, page ->
                 if (index > 0) {
                     OpenedPage(
                         backTo = flow.shown.getOrNull(index - 1)?.name.orEmpty(),

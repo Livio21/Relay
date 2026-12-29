@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +68,8 @@ internal fun PlaylistDetailScreen(
     onMoveEntry: (Int, Int) -> Unit,
     onAddTracks: () -> Unit,
     actions: PlaylistActions,
+    /** Plays the songs in the order they are shown, when that isn't the playlist's own. */
+    onPlaySorted: (List<Track>, Int) -> Unit = { _, _ -> },
     songs: SongActions? = null,
     onFavoriteToggle: ((Track) -> Unit)? = null,
 ) {
@@ -74,7 +77,14 @@ internal fun PlaylistDetailScreen(
     var options by remember { mutableStateOf(false) }
     var query by remember(playlist.id) { mutableStateOf("") }
     val loadedTracks = tracks.orEmpty()
-    val visibleEntries = filteredPlaylistEntries(loadedTracks, query)
+    var sort by remember(playlist.id) { mutableStateOf<LibrarySort?>(null) }
+    var sorting by remember { mutableStateOf(false) }
+    val sorted = remember(loadedTracks, sort) { sortedPlaylistEntries(loadedTracks, sort) }
+    val visibleEntries = remember(sorted, query) { sorted.matching(query) }
+    fun play(entry: IndexedValue<Track>?) {
+        if (sort == null) onPlayTrack(entry?.index ?: PLAY_ALL)
+        else onPlaySorted(sorted.map { it.value }, if (entry == null) PLAY_ALL else sorted.indexOf(entry))
+    }
     val list = rememberLazyListState()
     val order = rememberRowOrder(loadedTracks)
     val changes = editing && loadedTracks.isNotEmpty()
@@ -92,7 +102,7 @@ internal fun PlaylistDetailScreen(
                             else -> trackCountLabel(loadedTracks.size).uppercase()
                         },
                         playDescription = "Play playlist ${playlist.name}",
-                        onPlay = { onPlayTrack(PLAY_ALL) },
+                        onPlay = { play(null) },
                         canPlay = loadedTracks.isNotEmpty(),
                     )
                     Rule()
@@ -105,24 +115,19 @@ internal fun PlaylistDetailScreen(
                             label = if (changes) "DONE" else "EDIT",
                             description = if (changes) "Finish editing" else "Reorder or remove tracks",
                             enabled = loadedTracks.isNotEmpty() && (editing || query.isBlank()),
-                            onClick = { editing = !editing },
+                            onClick = {
+                                // Songs can only be moved in the playlist's own order.
+                                sort = null
+                                editing = !editing
+                            },
                             modifier = Modifier.weight(1f),
                         )
                         TransportAction("OPTIONS", "Options for ${playlist.name}", true, { options = true }, Modifier.weight(1f))
                     }
-                    if (loadedTracks.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                        RelayField(
-                            label = "SEARCH PLAYLIST",
-                            hint = "search playlist",
-                            named = false,
-                            kind = FieldKind.SEARCH,
-                            value = query,
-                            onValueChange = {
-                                query = it
-                                if (it.isNotBlank()) editing = false
-                            },
-                        )
-                    }
+                    if (loadedTracks.isNotEmpty()) SearchRow("search playlist", query, {
+                        query = it
+                        if (it.isNotBlank()) editing = false
+                    }) { SortButton(sort.playlistLabel, "playlist") { sorting = true } }
                     if (tracks != null && visibleEntries.isEmpty()) BasicText(
                         if (tracks.isEmpty()) "No tracks in this playlist yet. Add some from your library." else "No tracks match this search.",
                         style = RelayType.Metadata,
@@ -141,7 +146,7 @@ internal fun PlaylistDetailScreen(
                     order = order,
                     isLast = index == loadedTracks.lastIndex,
                     listName = playlist.name,
-                    onPlay = { onPlayTrack(index) },
+                    onPlay = { play(entry) },
                     onRemove = { onRemoveEntry(index) },
                     onMove = onMoveEntry,
                     onHold = hold?.let { { it(heldSong(track, RemoveFrom("remove from this playlist") { onRemoveEntry(index) })) } },
@@ -163,29 +168,48 @@ internal fun PlaylistDetailScreen(
         }
     }
     if (options) PlaylistOptionsMenu(playlist, actions, onOpen = null) { options = false }
+    if (sorting) PickerSheet("sort by", listOf(null) + LibrarySort.entries, sort, { it.playlistLabel }, { sorting = false }) {
+        sort = it
+        if (it != null) editing = false
+    }
 }
 
 @Composable
 internal fun PlaylistScreen(
     playlists: List<Playlist>,
-    likedCount: Int,
-    onOpenLiked: () -> Unit,
+    autoLists: Map<AutoList, List<Track>>,
+    onOpenAuto: (AutoList) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     actions: PlaylistActions,
     onSelect: (Long) -> Unit,
 ) {
     var creating by remember { mutableStateOf(false) }
     var menuPlaylist by remember { mutableStateOf<Playlist?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable { mutableStateOf(PlaylistSort.OWN) }
+    var sorting by remember { mutableStateOf(false) }
+    val search = Search(query)
+    val shownAuto = autoLists.filterKeys { search.matches(it.title) }
+    val shown = remember(playlists, query, sort) { playlistsView(playlists, query, sort) }
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        PlaylistListRow(
-            title = LIKED_TITLE,
-            meta = trackCountLabel(likedCount),
-            description = "Open liked tracks",
-            leading = { RelayIcon(RelayIcons.HeartFilled, null, tint = RelayColors.Signal, size = 20.dp) },
-            onClick = onOpenLiked,
-        )
-        Rule()
-        playlists.forEach { playlist ->
+        if (playlists.isNotEmpty()) {
+            SearchRow("search playlists", query, { query = it }) { SortButton(sort.label, "playlists") { sorting = true } }
+            Rule()
+        }
+        if (shownAuto.isEmpty() && shown.isEmpty()) {
+            BasicText("No playlists match this search.", style = RelayType.Metadata, modifier = Modifier.padding(16.dp))
+        }
+        shownAuto.forEach { (list, songs) ->
+            PlaylistListRow(
+                title = list.title,
+                meta = trackCountLabel(songs.size),
+                description = "Open ${list.title} tracks",
+                leading = { RelayIcon(list.icon, null, tint = RelayColors.Signal, size = 20.dp) },
+                onClick = { onOpenAuto(list) },
+            )
+            Rule()
+        }
+        shown.forEach { playlist ->
             PlaylistListRow(
                 title = playlist.name,
                 meta = trackCountLabel(playlist.trackCount),
@@ -208,13 +232,19 @@ internal fun PlaylistScreen(
             BasicText("new playlist", style = PlaylistName.copy(color = RelayColors.Signal), modifier = Modifier.padding(start = 12.dp))
         }
     }
+    if (sorting) PickerSheet("sort by", PlaylistSort.entries, sort, { it.label }, { sorting = false }) { sort = it }
     if (creating) PlaylistNameSheet("New playlist", "CREATE PLAYLIST", "", onCreatePlaylist) { creating = false }
     menuPlaylist?.let { playlist ->
         PlaylistOptionsMenu(playlist, actions, onOpen = { onSelect(playlist.id) }) { menuPlaylist = null }
     }
 }
 
-private const val LIKED_TITLE = "liked"
+private val AutoList.icon
+    get() = when (this) {
+        AutoList.LIKED -> RelayIcons.HeartFilled
+        AutoList.ADDED -> RelayIcons.Add
+        AutoList.PLAYED -> RelayIcons.History
+    }
 private val PlaylistName get() = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp)
 
 @Composable
@@ -265,21 +295,21 @@ internal fun PlaylistNameSheet(title: String, action: String, current: String, o
     }
 }
 
-/** The liked songs, shown the way an album is. */
+/** A playlist that fills itself, shown the way an album is. */
 @Composable
-internal fun LikedPlaylistScreen(tracks: List<Track>, onPlayIndex: (Int) -> Unit, songList: SongList) {
+internal fun AutoListScreen(list: AutoList, tracks: List<Track>, onPlayIndex: (Int) -> Unit, songList: SongList) {
     CollectionDetail(
         artworkUri = tracks.firstOrNull()?.artworkUri,
-        title = LIKED_TITLE,
+        title = list.title,
         subtitle = "PLAYLIST",
         meta = if (tracks.isEmpty()) "EMPTY PLAYLIST" else trackCountLabel(tracks.size).uppercase(),
-        playDescription = "Play liked tracks",
+        playDescription = "Play ${list.title} tracks",
         onPlay = { onPlayIndex(PLAY_ALL) },
     ) {
         songList(
             tracks,
             playAtIndex(tracks, onPlayIndex),
-            "No liked tracks yet. Tap the heart on a track to add one.",
+            list.empty,
             Modifier.weight(1f),
         )
     }
@@ -364,13 +394,32 @@ internal fun NewPlaylistField(
     TransportAction(label = action, description = description, enabled = name.isNotBlank(), onClick = onAction, kind = ActionKind.MAIN)
 }
 
-/** Case-insensitive playlist search that keeps each track's original index for edits. */
-internal fun filteredPlaylistEntries(tracks: List<Track>, query: String): List<IndexedValue<Track>> {
-    val needle = query.trim()
-    return tracks.withIndex().filter { (_, track) ->
-        needle.isEmpty() ||
-            track.title.contains(needle, ignoreCase = true) ||
-            track.artist.contains(needle, ignoreCase = true) ||
-            track.album?.contains(needle, ignoreCase = true) == true
+/** Playlist search that ignores case and accents and keeps each track's original index for edits. */
+internal fun filteredPlaylistEntries(tracks: List<Track>, query: String): List<IndexedValue<Track>> =
+    tracks.withIndex().toList().matching(query)
+
+private fun List<IndexedValue<Track>>.matching(query: String): List<IndexedValue<Track>> {
+    val search = Search(query)
+    return filter { (_, track) -> search.matches(track.title, track.artist, track.album) }
+}
+
+/** The songs of a playlist sorted for the eye only: each keeps its place in the playlist. Null is the playlist's own order. */
+internal fun sortedPlaylistEntries(tracks: List<Track>, sort: LibrarySort?): List<IndexedValue<Track>> {
+    val entries = tracks.withIndex().toList()
+    return if (sort == null) entries else entries.sortedWith(compareBy(trackOrder(sort)) { it.value })
+}
+
+private val LibrarySort?.playlistLabel get() = this?.name?.lowercase() ?: "playlist order"
+
+/** How the list of playlists is ordered. */
+enum class PlaylistSort(val label: String) { OWN("usual order"), NAME("name"), SONGS("most songs") }
+
+internal fun playlistsView(playlists: List<Playlist>, query: String, sort: PlaylistSort): List<Playlist> {
+    val search = Search(query)
+    val found = playlists.filter { search.matches(it.name) }
+    return when (sort) {
+        PlaylistSort.OWN -> found
+        PlaylistSort.NAME -> found.sortedBy { it.name.trim().lowercase() }
+        PlaylistSort.SONGS -> found.sortedByDescending { it.trackCount }
     }
 }

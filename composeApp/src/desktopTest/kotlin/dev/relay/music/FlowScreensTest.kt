@@ -66,7 +66,7 @@ class FlowScreensTest {
             lyricsTrackKey = trackKey(tracks.first()),
         )
         screenshot("walk-1-library.png", interact = {
-            tap(390f, 600f); step("walk-2")
+            tap(390f, 400f); step("walk-2")
             tap(300f, 1000f); step("walk-3")
             tap(200f, 500f); step("walk-4")
             repeat(3) { back!!(); step("walk-back-$it") }

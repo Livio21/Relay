@@ -33,8 +33,9 @@ internal data class RelayDestination(
     /** What is chosen gets written into the song files, and [detailsOf] shows what they hold now. */
     val detailsInFile: Boolean = false,
     val selectedPlaylistId: Long? = null,
-    /** The liked songs, shown as the first playlist. */
-    val likedOpen: Boolean = false,
+    /** A playlist that fills itself, such as the liked songs. */
+    val autoList: AutoList? = null,
+    val insightsPage: InsightsPage? = null,
     val albumKey: String? = null,
     val artistKey: String? = null,
     val settingsSubmenu: SettingsSubmenu? = null,
@@ -58,7 +59,8 @@ internal data class RelayDestination(
     val pageOpen: Boolean
         get() = detailsOf.isNotEmpty() ||
             (view == LIBRARY_VIEW && (albumKey != null || artistKey != null)) ||
-            (view == PLAYLISTS_VIEW && (selectedPlaylistId != null || likedOpen)) ||
+            (view == PLAYLISTS_VIEW && (selectedPlaylistId != null || autoList != null)) ||
+            (view == INSIGHTS_VIEW && insightsPage != null) ||
             settingsSubmenu != null || extensionsSubmenu != null || queueOpen || playerFrom != null ||
             lyricsOpen || lyricsEditorOpen || wallpaperEditorOpen
 
@@ -78,6 +80,7 @@ internal data class RelayDestination(
             queueOpen -> "queue"
             showsPlayer -> "playing"
             detailsOf.isNotEmpty() -> if (detailsByHand) "edit details" else if (detailsInFile) "fix song details" else "find details"
+            insightsPage != null -> insightsPage.title
             settingsSubmenu != null -> settingsSubmenu.title
             selectedCatalogExtension != null -> selectedCatalogExtension.entry.name
             extensionsSubmenu != null -> extensionsSubmenu.title
@@ -96,7 +99,8 @@ internal fun RelayDestination.pageIdentity(): List<Any?> = listOf(
     detailsOf.map(::trackKey),
     detailsByHand,
     selectedPlaylistId,
-    likedOpen,
+    autoList,
+    insightsPage,
     albumKey,
     artistKey,
     settingsSubmenu,

@@ -11,6 +11,7 @@ import dev.relay.music.extension.RepositoryDescriptor
 import dev.relay.music.extension.validate
 import java.io.ByteArrayOutputStream
 import java.io.File
+import dev.relay.music.library.bodyLength
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyFactory
@@ -134,7 +135,7 @@ class RepositoryCatalogClient(context: Context) {
             when (connection.responseCode) {
                 HttpURLConnection.HTTP_NOT_MODIFIED -> HttpResponse.NotModified
                 HttpURLConnection.HTTP_OK -> {
-                    require(connection.contentLengthLong !in (maximumBytes + 1L)..Long.MAX_VALUE) { "Repository response is too large." }
+                    require(connection.bodyLength !in (maximumBytes + 1L)..Long.MAX_VALUE) { "Repository response is too large." }
                     HttpResponse.Ok(
                         bytes = connection.inputStream.use { input ->
                             val output = ByteArrayOutputStream()

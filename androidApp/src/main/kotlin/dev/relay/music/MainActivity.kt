@@ -36,6 +36,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -53,7 +54,6 @@ import dev.relay.music.library.deleteSongs
 import dev.relay.music.library.deletionMessage
 import dev.relay.music.library.FavoriteTrackEntity
 import dev.relay.music.library.ListeningHistoryEntity
-import dev.relay.music.library.QueueEntryEntity
 import dev.relay.music.library.UserLibraryStore
 import dev.relay.music.library.RoomSettingsStore
 import dev.relay.music.library.RelayBackupArchive
@@ -83,7 +83,6 @@ import dev.relay.music.library.AutomaticBackupScheduler
 import dev.relay.music.library.BackupRestoreCoordinator
 import dev.relay.music.library.AutomaticBackupFailureStore
 import dev.relay.music.library.AlbumChartSpecEntity
-import dev.relay.music.library.AlbumChartExporter
 import dev.relay.music.library.LanSyncIdentityStore
 import dev.relay.music.library.LanSyncTransport
 import dev.relay.music.library.RelayMusicTransferArchive
@@ -180,7 +179,6 @@ import dev.relay.music.model.ListeningOrigin
 import dev.relay.music.model.LocalProfile
 import dev.relay.music.model.AlbumChartSpec
 import dev.relay.music.model.InsightsRange
-import dev.relay.music.model.albumChartEntries
 import dev.relay.music.model.OfflineDownload
 import dev.relay.music.model.Playlist
 import dev.relay.music.model.MetadataHealth
@@ -196,12 +194,11 @@ import dev.relay.music.update.ComponentIdentity
 import dev.relay.music.update.InstalledComponent
 import dev.relay.music.update.findComponentUpdates
 import dev.relay.music.playback.AndroidPlayerEngine
-import kotlin.math.abs
 import dev.relay.music.playback.RepeatMode
 import dev.relay.music.playback.removeAllFromQueue
-import dev.relay.music.playback.savedPlace
-import androidx.core.content.edit
-import androidx.documentfile.provider.DocumentFile
+import dev.relay.music.playback.SavedModes
+import dev.relay.music.widget.NowPlayingWidget
+import dev.relay.music.playback.savedQueue
 import dev.relay.music.playback.LivePlayback
 import dev.relay.music.playback.QueueEdit
 import dev.relay.music.playback.appendToQueue
@@ -314,6 +311,7 @@ class MainActivity : ComponentActivity() {
     private var repositoryImportMessage by mutableStateOf<String?>(null)
     private var repositoryImportVersion by mutableStateOf(0L)
     private var openRepositoryImportVersion by mutableStateOf(0L)
+    private var openPlayerVersion by mutableStateOf(0L)
     private var extensionSourceResults by mutableStateOf(emptyList<ExtensionSourceResults>())
     private var extensionSourceMessage by mutableStateOf<String?>(null)
     private var sourceSettingSchemas by mutableStateOf<Map<String, List<SourceSettingDefinition>>>(emptyMap())
@@ -342,7 +340,6 @@ class MainActivity : ComponentActivity() {
     private var metadataFillProgress by mutableStateOf<String?>(null)
     private var metadataFillJob: Job? = null
     private var queueRestored = false
-    private val savedModes by lazy { getSharedPreferences("relay_playback_modes", MODE_PRIVATE) }
     private var lastQueue: List<Track>? = null
     private var lastQueueIndex = -1
     private var lastQueueWriteElapsedMs = 0L
@@ -399,7 +396,7 @@ class MainActivity : ComponentActivity() {
     private val lanBrowser by lazy { LanBrowser(this) { hosts -> discoveredLanHosts = hosts } }
     private var pendingShuffleSeedSalt = ""
     /** The order the current queue was started in, to return to when shuffle is turned off. */
-    private var startedOrder = emptyList<Track>()
+    private var startedOrder by LivePlayback::startedOrder
     private var pendingBackupSections = RelayBackupSection.all
     private var pendingMusicTransferUris = emptyList<android.net.Uri>()
     private var preparingLanMusic = false
@@ -802,6 +799,8 @@ class MainActivity : ComponentActivity() {
         refreshPairedDevices()
         handleRepositoryLink(intent)
         handleSourceAccountLink(intent)
+        handleWidgetTap(intent)
+        LivePlayback.appShuffle = appShuffle
 
         setContent {
             // The song's position moves several times a second and only a few parts show it, so it goes to
@@ -896,6 +895,7 @@ class MainActivity : ComponentActivity() {
                     repositoryImportMessage = repositoryImportMessage,
                     repositoryImportVersion = repositoryImportVersion,
                     openRepositoryImportVersion = openRepositoryImportVersion,
+                    openPlayerVersion = openPlayerVersion,
                     extensionSourceResults = extensionSourceResults,
                     extensionSourceMessage = extensionSourceMessage,
                     sourceSettingSchemas = sourceSettingSchemas,
@@ -993,9 +993,8 @@ class MainActivity : ComponentActivity() {
                     onImportLastFmHistory = lastFmAccount::importHistory,
                     onProfileNameChange = ::saveProfileName,
                     onUnlinkLastFmHistory = lastFmAccount::unlink,
-                    onCreateAlbumChart = ::createAlbumChart,
                     onRemoveAlbumChart = ::removeAlbumChart,
-                    onExportAlbumChart = ::exportAlbumChart,
+                    onSharePicture = ::sharePicture,
                     onBackActionChanged = { appBackAction = it },
                     onBackPullChanged = { appBackPull = it },
                     onDebugScrobble = if (
@@ -1088,6 +1087,16 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         handleRepositoryLink(intent)
         handleSourceAccountLink(intent)
+        handleWidgetTap(intent)
+    }
+
+    private val appShuffle: suspend (Boolean) -> Unit = ::setShuffleEnabled
+
+    /** Only once per tap, so turning the phone later doesn't open now playing again. */
+    private fun handleWidgetTap(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) != true) return
+        intent.removeExtra(EXTRA_OPEN_PLAYER)
+        openPlayerVersion += 1
     }
 
     /**
@@ -1119,10 +1128,14 @@ class MainActivity : ComponentActivity() {
 
     /** Shows the choice at once and then stores it, so quick presses in a row build on each other. */
     private fun saveAppearance(appearance: Appearance) {
+        val widgetChanged = appearance.widgetColour != relaySettings.appearance.widgetColour
         val chosen = relaySettings.copy(appearance = appearance)
         relaySettings = chosen
         appearanceJob?.cancel()
-        appearanceJob = activityScope.launch { settingsStore.save(chosen) }
+        appearanceJob = activityScope.launch {
+            settingsStore.save(chosen)
+            if (widgetChanged) NowPlayingWidget.refresh(applicationContext)
+        }
     }
 
     private fun saveWallpaperSettings(settings: RelaySettings) {
@@ -1133,6 +1146,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (LivePlayback.appShuffle === appShuffle) LivePlayback.appShuffle = null
         loadJob?.cancel()
         activityScope.cancel()
         lastFmAccount.close()
@@ -1159,21 +1173,10 @@ class MainActivity : ComponentActivity() {
         loadJob?.cancel()
         loadJob = activityScope.launch {
             try {
-                val (overrides, lookups) = withContext(Dispatchers.IO) {
-                    userLibraryDao.metadataOverrides().associateBy { it.sourceId + "\u0000" + it.trackId } to
-                        userLibraryDao.metadataLookups().associateBy { it.sourceId + "\u0000" + it.trackId }
-                }
-                val downloads = withContext(Dispatchers.IO) { DownloadDetails(userLibraryDao.offlineDownloadList()) }
+                // What the library held last time is there at once; the files are looked at after it.
+                if (tracks.isEmpty()) localMusicSource.remembered().takeIf { it.isNotEmpty() }?.let { showSongs(it) }
                 val sourceTracks = localMusicSource.tracks()
-                metadataIgnoredTrackKeys = sourceTracks.filter { track ->
-                    lookups[track.key()]?.let { it.suppressed && it.sourceRevision == track.sourceRevision } == true
-                }.mapTo(mutableSetOf()) { it.key() }
-                val originals = sourceTracks.map { it.resolveEffectiveMetadata(trustedSource = downloads.layerFor(it)).track }
-                originalTracks = originals.associateBy { it.key() }
-                songsToFix = downloadsToFix(sourceTracks, downloads).filterNot { it.id in unfixableSongs }
-                tracks = originals.map { it.withMetadataOverride(overrides[it.key()]?.asOverride()) }
-                libraryState = LibraryUiState.Ready
-                playerEngine.refreshMetadata(tracks)
+                showSongs(sourceTracks)
                 forgetMissingSongs()
                 withContext(Dispatchers.IO) {
                     RelayArtwork.deleteUnused(
@@ -1189,6 +1192,24 @@ class MainActivity : ComponentActivity() {
                 libraryState = LibraryUiState.Error("Could not index music from device storage.")
             }
         }
+    }
+
+    /** Puts the listener's own details over what the files say and shows the result. */
+    private suspend fun showSongs(sourceTracks: List<Track>) {
+        val (overrides, lookups) = withContext(Dispatchers.IO) {
+            userLibraryDao.metadataOverrides().associateBy { it.sourceId + "\u0000" + it.trackId } to
+                userLibraryDao.metadataLookups().associateBy { it.sourceId + "\u0000" + it.trackId }
+        }
+        val downloads = withContext(Dispatchers.IO) { DownloadDetails(userLibraryDao.offlineDownloadList()) }
+        metadataIgnoredTrackKeys = sourceTracks.filter { track ->
+            lookups[track.key()]?.let { it.suppressed && it.sourceRevision == track.sourceRevision } == true
+        }.mapTo(mutableSetOf()) { it.key() }
+        val originals = sourceTracks.map { it.resolveEffectiveMetadata(trustedSource = downloads.layerFor(it)).track }
+        originalTracks = originals.associateBy { it.key() }
+        songsToFix = downloadsToFix(sourceTracks, downloads).filterNot { it.id in unfixableSongs }
+        tracks = originals.map { it.withMetadataOverride(overrides[it.key()]?.asOverride()) }
+        libraryState = LibraryUiState.Ready
+        playerEngine.refreshMetadata(tracks)
     }
 
     private fun observeLibraryPersistence() {
@@ -1261,6 +1282,7 @@ class MainActivity : ComponentActivity() {
         activityScope.launch {
             userLibraryDao.favorites().collect { favorites ->
                 favoriteTrackKeys = favorites.mapTo(mutableSetOf()) { it.key() }
+                refreshWidget()
             }
         }
         activityScope.launch {
@@ -1305,7 +1327,7 @@ class MainActivity : ComponentActivity() {
     private suspend fun persistPlaybackState(state: dev.relay.music.playback.PlaybackState) {
         // The queue that was left is still to be read; an empty player at launch must not wipe it.
         if (!queueRestored && state.queue.isEmpty()) return
-        savedModes.edit { putString(SAVED_REPEAT, state.repeatMode.name).putBoolean(SAVED_SHUFFLE, state.shuffleEnabled) }
+        if (SavedModes.save(this, state.repeatMode, state.shuffleEnabled)) refreshWidget()
         val now = SystemClock.elapsedRealtime()
         val queueChanged = state.queue !== lastQueue || state.currentIndex != lastQueueIndex
         if (queueChanged || !state.isPlaying || now - lastQueueWriteElapsedMs >= QUEUE_SAVE_INTERVAL_MS) {
@@ -1331,53 +1353,18 @@ class MainActivity : ComponentActivity() {
     private suspend fun restoreQueueIfAvailable() {
         if (queueRestored) return
         if (relaySettings.resumeQueue) {
-            val place = withContext(Dispatchers.IO) {
-                val state = userLibraryDao.queueState() ?: return@withContext null
-                val entries = userLibraryDao.queueEntries()
-                val downloads = userLibraryDao.offlineDownloadList().associate { "${it.sourceId}\u0000${it.trackId}" to it.documentUri }
-                // Music that played on after the app was closed is only known to the playback service.
-                val heard = userLibraryDao.nowPlayingSnapshot()
-                val heardAt = entries.indices.filter { "${entries[it].sourceId}:${entries[it].trackId}" == heard?.trackKey }.minByOrNull { abs(it - state.currentIndex) }
-                val index = heardAt ?: state.currentIndex
-                val position = if (heardAt != null && (heard!!.positionMs > 0 || heardAt != state.currentIndex)) heard.positionMs else state.positionMs
-                // Only the songs from the current one on are looked up now; the library check that follows finds the others.
-                var found = false
-                savedPlace(entries.withIndex().toList(), index, position) { (at, entry) ->
-                    entry.asRestoredTrack(downloads, check = at >= index && !found)?.also { if (at >= index) found = true }
-                }
-            }
+            val place = savedQueue(this)
             if (playerEngine.state.value.queue.isEmpty()) {
-                playerEngine.setRepeatMode(RepeatMode.entries.firstOrNull { it.name == savedModes.getString(SAVED_REPEAT, null) } ?: RepeatMode.OFF)
-                playerEngine.setShuffleEnabled(savedModes.getBoolean(SAVED_SHUFFLE, false))
+                playerEngine.setRepeatMode(SavedModes.repeat(this))
+                playerEngine.setShuffleEnabled(SavedModes.shuffle(this))
                 place?.let { playerEngine.restoreQueueIfIdle(it.queue, it.currentIndex, it.positionMs) }
             }
         }
         queueRestored = true
     }
 
-    /**
-     * Rebuilds a queued track from its stored snapshot. A file plays from its own address while it is
-     * still there, a remote track gets a placeholder the playback service resolves, the rest is dropped.
-     */
-    private fun QueueEntryEntity.asRestoredTrack(downloads: Map<String, String>, check: Boolean): Track? {
-        val track = Track(
-            id = trackId,
-            sourceId = sourceId,
-            playbackUri = "",
-            title = title ?: trackId,
-            artist = artist ?: "Unknown artist",
-            album = album,
-            albumArtist = albumArtist,
-            releaseDate = releaseDate,
-            durationMs = durationMs,
-            artworkUri = artworkUri,
-            artworkHue = artworkHue,
-        )
-        val file = downloads[track.key()] ?: trackId.takeIf { sourceId == localMusicSource.id }
-        val uri = file?.takeIf { !check || DocumentFile.fromSingleUri(this@MainActivity, it.toUri())?.exists() == true }
-            ?: track.extensionStreamPlaceholder()
-            ?: return null
-        return track.copy(playbackUri = uri)
+    private fun refreshWidget() {
+        activityScope.launch { NowPlayingWidget.refresh(applicationContext) }
     }
 
     private fun toggleFavorite(track: Track) {
@@ -2975,45 +2962,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun createAlbumChart(range: InsightsRange, limit: Int) {
-        activityScope.launch(Dispatchers.IO) {
-            val spec = AlbumChartSpec(
-                id = "chart_${UUID.randomUUID().toString().replace("-", "")}",
-                range = range,
-                limit = limit.coerceIn(1, 16),
-                createdAtEpochMs = System.currentTimeMillis(),
-            )
-            userLibraryDao.saveAlbumChartSpec(
-                AlbumChartSpecEntity(spec.id, spec.range.name, spec.metric.name, spec.limit, spec.createdAtEpochMs),
-            )
-        }
-    }
-
     private fun removeAlbumChart(id: String) {
         activityScope.launch(Dispatchers.IO) { userLibraryDao.deleteAlbumChartSpec(id) }
     }
 
-    private fun exportAlbumChart(spec: AlbumChartSpec) {
+    /** Opens Android's share menu with a picture, which stays in Relay's cache for the app that gets it. */
+    private fun sharePicture(name: String, jpeg: ByteArray) {
         activityScope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    val entries = albumChartEntries(playHistory.map { it.asListeningEvent() }, spec, System.currentTimeMillis())
-                    AlbumChartExporter.write(this@MainActivity, spec, entries)
+            runCatching {
+                val uri = withContext(Dispatchers.IO) {
+                    val file = File(File(cacheDir, "chart-exports").also { it.mkdirs() }, name)
+                    file.writeBytes(jpeg)
+                    FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", file)
                 }
-            }
-            result.onSuccess { uri ->
-                startActivity(
-                    Intent.createChooser(
-                        Intent(Intent.ACTION_SEND)
-                            .setType("image/png")
-                            .putExtra(Intent.EXTRA_STREAM, uri)
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                        "Share album chart",
-                    ),
-                )
-            }.onFailure {
-                messenger.info("Could not create album chart image.", longLength = true)
-            }
+                val share = Intent(Intent.ACTION_SEND)
+                    .setType("image/jpeg")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                // The clip lets the share menu itself show the picture.
+                share.clipData = android.content.ClipData.newRawUri(null, uri)
+                startActivity(Intent.createChooser(share, null))
+            }.onFailure { messenger.info("The picture couldn't be shared.", longLength = true) }
         }
     }
 
@@ -3027,13 +2996,13 @@ class MainActivity : ComponentActivity() {
 
     private fun Track.key(): String = "${sourceId}\u0000$id"
 
-    private companion object {
-        const val ACTION_EXTENSION_INSTALL_STATUS = "dev.relay.music.EXTENSION_INSTALL_STATUS"
-        const val UNDO_SHOWN_MS = 10_000L
-        const val SAVED_REPEAT = "repeat"
-        const val SAVED_SHUFFLE = "shuffle"
-        const val QUEUE_SAVE_INTERVAL_MS = 15_000L
-        const val MAX_SEED_IMAGE_BYTES = 32 * 1024 * 1024
+    companion object {
+        /** Set by the widget: opens now playing. */
+        internal const val EXTRA_OPEN_PLAYER = "dev.relay.music.extra.OPEN_PLAYER"
+        private const val ACTION_EXTENSION_INSTALL_STATUS = "dev.relay.music.EXTENSION_INSTALL_STATUS"
+        private const val UNDO_SHOWN_MS = 10_000L
+        private const val QUEUE_SAVE_INTERVAL_MS = 15_000L
+        private const val MAX_SEED_IMAGE_BYTES = 32 * 1024 * 1024
         }
 }
 

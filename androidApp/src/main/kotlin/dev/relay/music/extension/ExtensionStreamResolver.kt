@@ -1,6 +1,7 @@
 package dev.relay.music.extension
 
 import android.content.Context
+import android.os.SystemClock
 import dev.relay.music.library.UserLibraryStore
 import kotlinx.coroutines.flow.first
 
@@ -13,11 +14,10 @@ import kotlinx.coroutines.flow.first
 object ExtensionStreamResolver {
     class Resolved(val url: String, val headers: Map<String, String>)
 
-    private const val MAX_CACHED = 32
-    private val cache = LinkedHashMap<String, Resolved>()
+    private val addresses = StreamAddresses { SystemClock.elapsedRealtime() }
 
     suspend fun resolve(context: Context, placeholderUri: String): Resolved {
-        cached(placeholderUri)?.let { return it }
+        addresses[placeholderUri]?.let { return it }
         val ref = parseExtensionStreamUri(placeholderUri) ?: error("Track reference is invalid.")
         val dao = UserLibraryStore.database(context).userLibraryDao()
         // A downloaded copy always wins, so an offline track never re-streams.
@@ -62,20 +62,42 @@ object ExtensionStreamResolver {
             ?: error("The source could not resolve a stream for this track.")
         val headers = runCatching { loader.mediaRequestHeaders(source) }.getOrDefault(emptyMap())
         ExtensionMediaHeaders.register(url, headers)
-        return Resolved(url, headers).also { store(placeholderUri, it) }
+        return Resolved(url, headers).also { addresses[placeholderUri] = it }
     }
 
-    @Synchronized
-    private fun cached(placeholderUri: String): Resolved? = cache[placeholderUri]
-
-    @Synchronized
-    private fun store(placeholderUri: String, resolved: Resolved) {
-        cache.remove(placeholderUri)
-        cache[placeholderUri] = resolved
-        while (cache.size > MAX_CACHED) cache.remove(cache.keys.first())
-    }
+    /** Drops an address that didn't play. True when it was old enough that a new one may well work. */
+    fun forget(placeholderUri: String?): Boolean = placeholderUri != null && addresses.forget(placeholderUri)
 
     /** Dropped when an extension is disabled, updated, or uninstalled so stale URLs are not reused. */
+    fun clearCache() = addresses.clear()
+}
+
+/** The addresses of streamed songs. Sources let them expire, so none is used for long. */
+internal class StreamAddresses(private val nowMs: () -> Long) {
+    private class Kept(val address: ExtensionStreamResolver.Resolved, val sinceMs: Long)
+
+    private val kept = LinkedHashMap<String, Kept>()
+
     @Synchronized
-    fun clearCache() = cache.clear()
+    operator fun get(song: String): ExtensionStreamResolver.Resolved? =
+        kept[song]?.takeIf { nowMs() - it.sinceMs < USED_FOR_MS }?.address
+
+    @Synchronized
+    operator fun set(song: String, address: ExtensionStreamResolver.Resolved) {
+        kept.remove(song)
+        kept[song] = Kept(address, nowMs())
+        while (kept.size > MOST_KEPT) kept.remove(kept.keys.first())
+    }
+
+    @Synchronized
+    fun forget(song: String): Boolean = kept.remove(song)?.let { nowMs() - it.sinceMs >= NEW_FOR_MS } == true
+
+    @Synchronized
+    fun clear() = kept.clear()
+
+    private companion object {
+        const val MOST_KEPT = 32
+        const val USED_FOR_MS = 20 * 60_000L
+        const val NEW_FOR_MS = 60_000L
+    }
 }

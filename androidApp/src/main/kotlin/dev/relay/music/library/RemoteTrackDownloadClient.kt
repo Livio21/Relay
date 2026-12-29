@@ -44,7 +44,7 @@ class RemoteTrackDownloadClient(private val context: Context) {
                     error("Download did not return an audio file.")
                 }
                 val safeMimeType = mimeType.ifBlank { "audio/mpeg" }
-                val totalBytes = connection.contentLengthLong
+                val totalBytes = connection.bodyLength
                 if (totalBytes > MAX_DOWNLOAD_BYTES) error("Download is larger than Relay's 1 GB limit.")
                 val partFile = RelayStorage.createDownload(context, rootUri, track.sourceId, track.id, track.title, safeMimeType)
                     ?: error("Relay downloads folder is unavailable.")

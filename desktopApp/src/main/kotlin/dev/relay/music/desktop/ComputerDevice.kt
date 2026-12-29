@@ -9,7 +9,6 @@ import java.awt.image.BufferedImage
 import dev.relay.music.tracking.SecretPlace
 import java.io.File
 import java.net.URI
-import java.util.TimeZone
 import java.util.logging.Level
 import java.util.logging.Logger
 import javax.imageio.ImageIO
@@ -68,7 +67,6 @@ internal object ComputerDevice : LocalDevice {
 
     override val hasTrash = true
     override fun delete(path: Path) = Desktop.getDesktop().moveToTrash(path.toFile())
-    override fun utcOffsetMs(epochMs: Long) = TimeZone.getDefault().getOffset(epochMs).toLong()
 
     override fun openPage(url: String) = runCatching { Desktop.getDesktop().browse(URI(url)) }.isSuccess
     override fun secretPlace(service: String): SecretPlace =

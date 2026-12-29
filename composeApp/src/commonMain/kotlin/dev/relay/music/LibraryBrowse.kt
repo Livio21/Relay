@@ -109,19 +109,13 @@ private fun releaseYear(track: Track): Int? =
 
 /** Filters an existing album list by album title or artist; a blank query keeps everything. */
 fun filterAlbums(albums: List<AlbumGroup>, query: String): List<AlbumGroup> {
-    val needle = query.trim().lowercase()
-    if (needle.isEmpty()) return albums
-    return albums.filter {
-        it.title.lowercase().contains(needle) || it.artist.lowercase().contains(needle)
-    }
+    val search = Search(query)
+    return if (search.isEmpty) albums else albums.filter { search.matches(it.title, it.artist) }
 }
 
 /** Filters an existing artist list by artist name or one of that artist's album titles. */
 fun filterArtists(artists: List<ArtistGroup>, query: String): List<ArtistGroup> {
-    val needle = query.trim().lowercase()
-    if (needle.isEmpty()) return artists
-    return artists.filter { artist ->
-        artist.name.lowercase().contains(needle) ||
-            artist.albums.any { it.title.lowercase().contains(needle) }
-    }
+    val search = Search(query)
+    if (search.isEmpty) return artists
+    return artists.filter { artist -> search.matches(artist.name) || artist.albums.any { search.matches(it.title) } }
 }

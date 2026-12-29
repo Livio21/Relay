@@ -1,5 +1,6 @@
 package dev.relay.music
 
+import dev.relay.music.model.ListeningEvent
 import dev.relay.music.model.Track
 import dev.relay.music.model.TrackFlags
 import kotlin.test.Test
@@ -94,5 +95,19 @@ class LibraryViewTest {
             listOf("Bside", "Samples", null),
             libraryView(visible, noFlags, sort = LibrarySort.ALBUM).map { it.album },
         )
+    }
+
+    @Test
+    fun recentlyAddedStartsWithTheNewestAndLeavesOutUnknownDates() {
+        val songs = listOf(library[0].copy(addedAtEpochMs = 1), library[1], library[2].copy(addedAtEpochMs = 9))
+        assertEquals(listOf("3", "1"), recentlyAdded(songs).map { it.id })
+        assertEquals(listOf("3"), recentlyAdded(songs, limit = 1).map { it.id })
+    }
+
+    @Test
+    fun recentlyPlayedHasEachSongOnceAndOnlyThoseStillThere() {
+        fun play(id: String, at: Long) = ListeningEvent("local", id, at)
+        val events = listOf(play("1", 1), play("2", 2), play("1", 3), play("gone", 4))
+        assertEquals(listOf("1", "2"), recentlyPlayed(library, events).map { it.id })
     }
 }

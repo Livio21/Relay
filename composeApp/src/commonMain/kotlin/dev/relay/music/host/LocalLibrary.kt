@@ -1,5 +1,6 @@
 package dev.relay.music.host
 
+import dev.relay.music.library.addedAt
 import dev.relay.music.model.Track
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -42,6 +43,7 @@ internal data class FileDetails(
     /** Name of the cover in Relay's own folder. */
     val cover: String? = null,
     val coverHue: Int? = null,
+    val addedAtEpochMs: Long? = null,
 )
 
 /** Reads the songs in a folder and the folders inside it. Covers and details land in [folder]. */
@@ -56,9 +58,11 @@ class LocalLibrary(private val folder: Path, private val device: LocalDevice) {
     suspend fun tracks(root: Path): List<Track> = withContext(device.io) {
         requireNotNull(files.listOrNull(root)) { "The music folder can't be opened." }
         val songs = buildList { addSongsIn(root) }
+        val firstTime = songs.none { device.songId(it) in known }
+        val now = epochMs()
         val found = coroutineScope {
             songs.chunked(songs.size / READERS + 1).map { part ->
-                async { part.map { Triple(device.songId(it), it, details(it)) } }
+                async { part.map { Triple(device.songId(it), it, details(it).withDate(it, firstTime, now)) } }
             }.awaitAll().flatten()
         }
         val latest = found.associate { (id, _, details) -> id to details }
@@ -107,6 +111,11 @@ class LocalLibrary(private val folder: Path, private val device: LocalDevice) {
         }.getOrDefault(nameOnly)
     }
 
+    private fun FileDetails.withDate(song: Path, firstTime: Boolean, now: Long): FileDetails {
+        val before = known[device.songId(song)]
+        return copy(addedAtEpochMs = addedAt(before != null, before?.addedAtEpochMs, metadata(song)?.lastModifiedAtMillis, firstTime, now))
+    }
+
     /** Named by content, so the songs of one album share one file. */
     private fun saveCover(bytes: ByteArray): String {
         val name = bytes.toByteString().sha256().hex()
@@ -137,6 +146,7 @@ class LocalLibrary(private val folder: Path, private val device: LocalDevice) {
         trackNumber = trackNumber,
         discNumber = discNumber,
         sourceRevision = revision,
+        addedAtEpochMs = addedAtEpochMs,
     )
 }
 

@@ -316,7 +316,7 @@ private fun PocketNow(player: PlayerFunctions, u: Dp, turning: TurnPoint) = Colu
         if (seeking) TimeNow(player, style) else BasicText(player.name(turning), style = style)
         BasicText(if (seeking) formatDuration(player.playback.durationMs) else player.reading(turning), style = style)
     }
-    Bar(u * 5) { player.fraction(turning) }
+    if (seeking) SeekLine(thickness = u * 5, height = u * 5) { player.fraction(turning) } else Bar(u * 5) { player.fraction(turning) }
 }
 
 // ---- The wheel ----

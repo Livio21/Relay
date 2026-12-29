@@ -27,6 +27,16 @@ enum class LandscapeChoice { PLAYER, COVER_FLOW }
 
 enum class LibraryDensity(val label: String) { THREE("3-UP"), TWO("2-UP"), LIST("LIST") }
 
+/** How the line that shows the place in the song looks. Only the seek bar on now playing gets the handle. */
+enum class SeekStyle(val label: String) { HANDLE("Rounded with a handle"), ROUND("Rounded"), FLAT("Flat") }
+
+enum class SeekThickness(val dp: Int, val label: String) { THIN(2, "Thin"), MEDIUM(4, "Medium"), THICK(7, "Thick") }
+
+enum class SeekColour(val label: String) { ACCENT("Accent"), COVER("From the cover"), WHITE("White") }
+
+/** The home screen widget's background. */
+enum class WidgetColour(val label: String) { COVER("From the cover"), BLACK("Black") }
+
 /** What moves with the music on now playing. */
 enum class VisualizerChoice(val label: String) { OFF("off"), FLOW("flow"), BARS("bars"), WAVE("wave") }
 
@@ -68,6 +78,10 @@ data class Appearance(
     val visualizerFills: Boolean = false,
     /** A quiet line of bars behind the page title. */
     val titleVisualizer: Boolean = false,
+    val seekStyle: SeekStyle = SeekStyle.HANDLE,
+    val seekThickness: SeekThickness = SeekThickness.MEDIUM,
+    val seekColour: SeekColour = SeekColour.ACCENT,
+    val widgetColour: WidgetColour = WidgetColour.COVER,
     val coverMaterial: CoverMaterial = CoverMaterial.CD_CASE,
     /** Albums with a material of their own: the album's key and the material's number. */
     val albumMaterials: Map<String, Int> = emptyMap(),

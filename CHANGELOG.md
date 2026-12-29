@@ -14,13 +14,33 @@ versioning follows [SemVer](https://semver.org/).
 - **Online lyrics, Last.fm and ListenBrainz on the Mac and the iPhone.**
 - **Tap along with low notes,** and **HDR shine follows low notes,** two switches with one strength under Settings → appearance. Both are off by default, work only while now playing is open and wait while the phone lies flat.
 
+- **Recently added** and **recently played,** two lists above your own playlists.
+- **Search and sort for playlists,** for the list of playlists and for the songs inside one. Your own song order stays as it is, and songs can be dragged only in that order.
+- **Cover collage** in insights: 3 by 3 or any size, for any time range, to share as a picture. Saved album charts are kept as collages.
+- **Your year** in insights: a summary to share as a picture.
+- **Seek bar settings** under Settings → appearance: rounded with a handle, rounded or flat, three thicknesses, and the accent, the cover's colour or white. The small player's line follows them.
+
 ### Changed
 
+- **New widget** in three sizes, in the cover's colour or black, with shuffle and like on the large one. A tap on it opens now playing.
+- **New insights page:** your most played album, covers, plays over time and songs.
+- On an upright phone, tracks, albums and artists sit directly above the small player.
+- On now playing, the song jumps once, when you let go of the seek bar. The small player's line only shows the progress.
+- Relay remembers the library, so the songs are there at once when it starts. Only new and changed files are read again.
 - The live wallpaper follows the music without the microphone permission, which Relay no longer asks for.
 - Several downloads wait in line, and they go on for about ten minutes after you leave the app. Android may stop longer ones.
 
 ### Fixed
 
+- Buttons no longer react while a page is still moving, so a swipe can't start an album or playlist.
+- Insights count days in the phone's own time, so a play after midnight lands on the right day.
+- Search finds "çelësi" when you type "celesi".
+- Play on the widget works after Android has closed Relay, and goes on where you left.
+- A tap on the playback notification opens Relay.
+- A streamed song whose address has run out gets a new one instead of being skipped.
+- Crossfade hands over to the next song without a gap.
+- The widget no longer shows the previous song for a while.
+- Vibration no longer fails on Android 12 and older, nor downloads and written song details on Android 6 and 7.
 - The tracking page says why Last.fm can't connect in a copy of Relay built without a Last.fm key.
 - Music pauses when headphones disconnect.
 - A song that can't play is skipped with a message. After ten in a row the music stops.

@@ -36,11 +36,12 @@ class PhoneRelay(output: () -> SoundOutput) {
 
     val screen: UIViewController by lazy {
         val host = LocalHost(
-            features = setOf(HostFeature.EDIT_DETAILS, HostFeature.FIND_LYRICS, HostFeature.TRACKING),
+            features = setOf(HostFeature.EDIT_DETAILS, HostFeature.FIND_LYRICS, HostFeature.TRACKING, HostFeature.SHARE_MENU),
             onChooseMusic = ::addSongs,
             onImportLyrics = ::importLyrics,
             // The buttons on the side set the volume of everything, and Apple asks players to leave it at that.
             changesVolume = false,
+            onSharePicture = { name, jpeg -> if (!screen.sharePicture(name, jpeg)) relay.messages.say("The picture couldn't be shared.") },
         )
         ComposeUIViewController {
             val controller = LocalUIViewController.current

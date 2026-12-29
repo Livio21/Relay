@@ -125,6 +125,7 @@ fun main() {
                     onImportLyrics = { importLyrics(this@Window.window, relay) },
                     changesVolume = true,
                     deletes = canTrash,
+                    onSharePicture = { name, jpeg -> savePicture(this@Window.window, relay, name, jpeg) },
                 )
             }
             LocalRelayApp(relay, host, desktop, onBack = { back = it })
@@ -225,6 +226,15 @@ private fun importLyrics(window: Frame, relay: LocalRelay) {
     val track = relay.engine.state.value.currentTrack ?: return
     val file = chooseFile(window, "Choose a lyrics file", relay.musicRoot?.toFile()) { it.endsWith(".lrc", true) || it.endsWith(".txt", true) } ?: return
     relay.readText(file.toOkioPath())?.let { relay.lyrics.save(track, it) }
+}
+
+/** Computers have no share menu, so the picture becomes a file where the person wants it. */
+private fun savePicture(window: Frame, relay: LocalRelay, name: String, jpeg: ByteArray) {
+    val dialog = FileDialog(window, "Save picture", FileDialog.SAVE)
+    dialog.file = name
+    dialog.isVisible = true
+    val file = dialog.file?.let { File(dialog.directory, it) } ?: return
+    relay.messages.say(if (runCatching { file.writeBytes(jpeg) }.isSuccess) "Saved ${file.name}." else "The picture couldn't be saved.")
 }
 
 private fun chooseFile(window: Frame, title: String, start: File?, accepts: (String) -> Boolean = { true }): File? {

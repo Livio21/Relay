@@ -3,6 +3,7 @@ package dev.relay.music.playback
 import android.os.SystemClock
 import androidx.media3.common.Player
 import dev.relay.music.model.SleepTimer
+import dev.relay.music.model.Track
 import dev.relay.music.player.HoldPoint
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -20,6 +21,13 @@ object LivePlayback {
     @Volatile var wound: WindPlace? = null
 
     val sleep = MutableStateFlow(SleepChoice())
+
+    /** The order the queue had before it was shuffled. */
+    @Volatile var startedOrder = emptyList<Track>()
+
+    /** Turn shuffle on or off for the widget: the open app's way, and the service's own while no app is open. */
+    @Volatile internal var appShuffle: (suspend (Boolean) -> Unit)? = null
+    @Volatile internal var serviceShuffle: (suspend (Boolean) -> Unit)? = null
 
     /** The sound at the speaker right now, for the visualisers. Null while no service runs. */
     @Volatile internal var tap: SoundTap? = null

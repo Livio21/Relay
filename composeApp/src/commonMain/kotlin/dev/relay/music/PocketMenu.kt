@@ -16,7 +16,7 @@ internal class PocketLibrary(
     val tracks: List<Track> = emptyList(),
     val albums: List<AlbumGroup> = emptyList(),
     val artists: List<ArtistGroup> = emptyList(),
-    val liked: List<Track> = emptyList(),
+    val autoLists: Map<AutoList, List<Track>> = emptyMap(),
     val playlists: List<Playlist> = emptyList(),
     /** The songs of the playlists opened so far. */
     val playlistTracks: Map<Long, List<Track>> = emptyMap(),
@@ -29,7 +29,7 @@ internal class PocketLibrary(
     val onLeave: () -> Unit = {},
 )
 
-internal enum class PocketPage(val title: String) {
+internal enum class PocketPage(val title: String, val list: AutoList? = null) {
     HOME("menu"),
     NOW("now playing"),
     MUSIC("music"),
@@ -38,7 +38,9 @@ internal enum class PocketPage(val title: String) {
     ALBUMS("albums"),
     ALBUM("album"),
     SONGS("songs"),
-    LIKED("liked songs"),
+    LIKED("liked songs", AutoList.LIKED),
+    ADDED("recently added", AutoList.ADDED),
+    PLAYED("recently played", AutoList.PLAYED),
     PLAYLISTS("playlists"),
     PLAYLIST("playlist"),
     SETTINGS("settings"),
@@ -144,8 +146,7 @@ internal fun pocketRows(spot: PocketSpot, player: PlayerFunctions): List<PocketR
             page(PocketPage.ARTISTS, library.artists.size.toString()),
             page(PocketPage.ALBUMS, library.albums.size.toString()),
             page(PocketPage.SONGS, library.tracks.size.toString()),
-            page(PocketPage.LIKED, library.liked.size.toString()),
-        )
+        ) + PocketPage.entries.filter { it.list != null }.map { page(it, library.autoLists[it.list].orEmpty().size.toString()) }
         PocketPage.ARTISTS -> library.artists.lines { _, it -> PocketRow(it.name, opens = PocketSpot(PocketPage.ARTIST, it.key)) }
         PocketPage.ARTIST -> library.artists.firstOrNull { it.key == spot.key }?.let { artist ->
             // Songs without an album stay reachable through the first line.
@@ -154,7 +155,7 @@ internal fun pocketRows(spot: PocketSpot, player: PlayerFunctions): List<PocketR
         PocketPage.ALBUMS -> albums(library.albums)
         PocketPage.ALBUM -> library.albums.firstOrNull { it.key == spot.key }?.let { songs(it.tracks) }.orEmpty()
         PocketPage.SONGS -> songs(library.tracks)
-        PocketPage.LIKED -> songs(library.liked)
+        PocketPage.LIKED, PocketPage.ADDED, PocketPage.PLAYED -> songs(library.autoLists[spot.page.list].orEmpty())
         PocketPage.PLAYLISTS -> library.playlists.map { list ->
             PocketRow(list.name, list.trackCount.toString(), PocketSpot(PocketPage.PLAYLIST, list.id.toString())) { library.onOpenPlaylist(list.id) }
         }

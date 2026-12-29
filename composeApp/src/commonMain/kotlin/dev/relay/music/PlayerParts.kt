@@ -214,7 +214,7 @@ internal fun rememberMove(player: PlayerFunctions): PlayerFunctions.Move {
 
 /** Vibrates for steps that follow each other quickly, but never closer together than [everyMs]. */
 @Composable
-private fun rememberTicks(action: HapticAction, everyMs: Int): () -> Unit {
+internal fun rememberTicks(action: HapticAction, everyMs: Int): () -> Unit {
     val haptics by rememberUpdatedState(LocalRelayHaptics.current)
     return remember(action, everyMs) {
         var last: TimeSource.Monotonic.ValueTimeMark? = null
@@ -391,34 +391,6 @@ private fun SpacedBarTransport(player: PlayerFunctions) {
     }
 }
 
-/** The progress bar with the times under it. The whole height takes the finger, not only the thin bar. */
-@Composable
-internal fun PlayerProgress(player: PlayerFunctions, modifier: Modifier = Modifier, text: Boolean = true) {
-    var width by remember { mutableIntStateOf(0) }
-    val newest by rememberUpdatedState(player)
-    val tick = rememberTicks(HapticAction.SEEK_TICK, everyMs = 150)
-    Column(
-        modifier
-            .onSizeChanged { width = it.width }
-            .pointerInput(Unit) { detectTapGestures { if (width > 0) newest.turnTo(TurnPoint.POSITION, it.x / width) } }
-            .dragAlong { x ->
-                if (width > 0) {
-                    tick()
-                    newest.turnTo(TurnPoint.POSITION, x / width)
-                }
-            }
-            .turnSemantics(player, TurnPoint.POSITION)
-            .turnsWithKeys(player, TurnPoint.POSITION),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Bar(3.dp) { player.fraction(TurnPoint.POSITION) }
-        if (text) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            TimeNow(player, RelayType.Utility)
-            BasicText(formatDuration(player.playback.durationMs), style = RelayType.Utility)
-        }
-    }
-}
-
 /** Reports where the finger is while it slides sideways. */
 @Composable
 internal fun Modifier.dragAlong(onMove: (Float) -> Unit): Modifier {
@@ -449,9 +421,11 @@ internal fun Bar(height: Dp, colour: Color = RelayColors.Signal, fraction: () ->
 
 /** The time now, on its own so that only these figures change while a song plays. */
 @Composable
-internal fun TimeNow(player: PlayerFunctions, style: TextStyle, modifier: Modifier = Modifier) {
+internal fun TimeNow(player: PlayerFunctions, style: TextStyle, modifier: Modifier = Modifier, hold: SeekHold? = null) {
     val newest by rememberUpdatedState(player)
-    val text by remember { derivedStateOf { formatDuration(newest.positionMs) } }
+    val text by remember(hold) {
+        derivedStateOf { formatDuration(hold?.place?.let { (it * newest.playback.durationMs).toLong() } ?: newest.positionMs) }
+    }
     BasicText(text, style = style, modifier = modifier)
 }
 
@@ -464,7 +438,7 @@ private fun Readout(player: PlayerFunctions, point: TurnPoint) {
             if (seeking) TimeNow(player, style) else BasicText(player.name(point), style = style)
             BasicText(if (seeking) formatDuration(player.playback.durationMs) else player.reading(point), style = style)
         }
-        Bar(5.dp) { player.fraction(point) }
+        if (seeking) SeekLine { player.fraction(point) } else Bar(5.dp) { player.fraction(point) }
     }
 }
 

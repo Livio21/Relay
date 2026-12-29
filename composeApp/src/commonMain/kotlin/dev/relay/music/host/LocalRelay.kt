@@ -66,7 +66,6 @@ interface LocalDevice {
     /** True where a deleted file goes to a Trash it can be taken out of. */
     val hasTrash: Boolean
     fun delete(path: Path): Boolean
-    fun utcOffsetMs(epochMs: Long): Long
 
     /** Opens a web page in the browser. False when that is impossible. */
     fun openPage(url: String): Boolean

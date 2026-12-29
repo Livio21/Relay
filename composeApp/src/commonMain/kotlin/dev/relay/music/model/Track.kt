@@ -1,5 +1,8 @@
 package dev.relay.music.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 data class Track(
     val id: String,
     val sourceId: String,
@@ -21,6 +24,8 @@ data class Track(
     val sourceRevision: String? = null,
     val musicBrainzReleaseId: String? = null,
     val musicBrainzArtistId: String? = null,
+    /** When the file came into the library. */
+    val addedAtEpochMs: Long? = null,
 )
 
 data class TrackFlags(

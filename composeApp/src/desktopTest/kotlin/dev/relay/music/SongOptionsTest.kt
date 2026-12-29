@@ -43,36 +43,36 @@ class SongOptionsTest {
     }
 
     /** Opens the tracks and the first song's "organize" choices. */
-    private fun ImageComposeScene.organizeFirst() { press(60, 180); press(728, 398); press(280, 518) }
+    private fun ImageComposeScene.organizeFirst() { press(60, 1485); press(728, 300); press(280, 420) }
 
     @Test
     fun deletingASongAsksFirst() {
-        library("track-delete") { organizeFirst(); press(280, 1093) }
+        library("track-delete") { organizeFirst(); press(280, 995) }
         assertEquals(emptyList(), deleted, "Deleted without asking")
-        library("track-kept") { organizeFirst(); press(280, 1093); press(200, 680) }
+        library("track-kept") { organizeFirst(); press(280, 995); press(200, 582) }
         assertEquals(emptyList(), deleted, "Keep deleted it")
-        library("track-deleted") { organizeFirst(); press(280, 1093); press(585, 680) }
+        library("track-deleted") { organizeFirst(); press(280, 995); press(585, 582) }
         assertEquals(listOf(listOf("3")), deleted.map { it.map(Track::id) })
     }
 
     @Test
     fun aSelectionIsDeletedTogether() {
-        library("selection-deleted") { organizeFirst(); press(280, 614); press(300, 543); press(600, 1482); press(330, 1188); press(280, 1384); press(585, 1370) }
+        library("selection-deleted") { organizeFirst(); press(280, 516); press(300, 445); press(600, 1384); press(330, 1090); press(280, 1286); press(585, 1272) }
         assertEquals(listOf(setOf("2", "3")), deleted.map { songs -> songs.mapTo(mutableSetOf(), Track::id) })
     }
 
     @Test
     fun holdingAnAlbumDeletesAllOfIt() {
-        library("album-delete") { press(330, 400, 700); press(330, 1188); press(280, 1476) }
+        library("album-delete") { press(330, 302, 700); press(330, 1090); press(280, 1378) }
         assertEquals(emptyList(), deleted, "Deleted without asking")
-        library("album-deleted") { press(330, 400, 700); press(330, 1188); press(280, 1476); press(585, 1450) }
+        library("album-deleted") { press(330, 302, 700); press(330, 1090); press(280, 1378); press(585, 1352) }
         assertEquals(listOf(setOf("1", "2")), deleted.map { songs -> songs.mapTo(mutableSetOf(), Track::id) })
     }
 
     @Test
     fun holdingAHeartPicksAPlaylist() {
-        library("heart-held") { press(60, 180); press(630, 398, 700) }
-        library("heart-added") { press(60, 180); press(630, 398, 700); press(300, 585) }
+        library("heart-held") { press(60, 1485); press(630, 300, 700) }
+        library("heart-added") { press(60, 1485); press(630, 300, 700); press(300, 487) }
         assertEquals(listOf(1L to listOf("3")), added)
     }
 }

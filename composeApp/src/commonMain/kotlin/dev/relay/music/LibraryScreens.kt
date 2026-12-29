@@ -330,6 +330,35 @@ internal fun LibraryMessage(
     }
 }
 
+/** A search field with room for buttons beside it. The library and the playlists share it. */
+@Composable
+internal fun SearchRow(hint: String, query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, buttons: @Composable () -> Unit = {}) = Row(
+    modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    RelayField(
+        hint.uppercase(),
+        query,
+        onQuery,
+        Modifier.weight(1f),
+        hint = hint,
+        kind = FieldKind.SEARCH,
+        named = false,
+        description = hint.replaceFirstChar(Char::uppercase),
+    )
+    buttons()
+}
+
+/** Opens the choice of an order. [now] is the one in use. */
+@Composable
+internal fun SortButton(now: String, what: String, onClick: () -> Unit) = RelayIconButton(
+    icon = RelayIcons.Sort,
+    description = "Sort by $now; change $what sort order",
+    onClick = onClick,
+    tint = RelayColors.Muted,
+    hapticAction = HapticAction.TAB_CHANGE,
+)
+
 /** One toolbar row for the library: search, sort and the album view chooser. */
 @Composable
 internal fun LibraryToolbar(
@@ -347,29 +376,8 @@ internal fun LibraryToolbar(
     var arranging by remember { mutableStateOf(false) }
     if (sorting) PickerSheet("sort by", LibrarySort.entries, sort, { it.name.replace('_', ' ') }, { sorting = false }, onSortChange)
     if (arranging) PickerSheet("album layout", LibraryDensity.entries, density, { it.choiceLabel }, { arranging = false }, onDensityChange)
-    Row(
-        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RelayField(
-            "SEARCH LIBRARY",
-            query,
-            onQueryChange,
-            Modifier.weight(1f),
-            hint = "search library",
-            kind = FieldKind.SEARCH,
-            named = false,
-            description = "Search library",
-        )
-        if (showSort) {
-            RelayIconButton(
-                icon = RelayIcons.Sort,
-                description = "Sort by ${sort.name.lowercase()}; change library sort order",
-                onClick = { sorting = true },
-                tint = RelayColors.Muted,
-                hapticAction = HapticAction.TAB_CHANGE,
-            )
-        }
+    SearchRow("search library", query, onQueryChange, modifier) {
+        if (showSort) SortButton(sort.name.lowercase(), "library") { sorting = true }
         if (showDensity) {
             RelayIconButton(
                 icon = when (density) {

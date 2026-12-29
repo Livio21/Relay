@@ -686,6 +686,10 @@ interface UserLibraryDao {
     @Query("SELECT EXISTS(SELECT 1 FROM favorite_tracks WHERE sourceId = :sourceId AND trackId = :trackId)")
     suspend fun isFavorite(sourceId: String, trackId: String): Boolean
 
+    /** [key] is the song's source and id with a colon between them, as playback names it. */
+    @Query("SELECT EXISTS(SELECT 1 FROM favorite_tracks WHERE sourceId || ':' || trackId = :key)")
+    suspend fun isFavoriteKey(key: String): Boolean
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun addFavorite(favorite: FavoriteTrackEntity)
 

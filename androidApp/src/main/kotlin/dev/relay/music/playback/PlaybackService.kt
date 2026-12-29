@@ -1,5 +1,6 @@
 package dev.relay.music.playback
 
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -26,7 +27,10 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.core.net.toUri
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import dev.relay.music.BuildConfig
+import dev.relay.music.MainActivity
 import dev.relay.music.extension.EXTENSION_STREAM_SCHEME
 import dev.relay.music.extension.ExtensionMediaHeaders
 import dev.relay.music.extension.ExtensionStreamResolver
@@ -41,15 +45,15 @@ import dev.relay.music.library.asHistoryEntry
 import dev.relay.music.playback.parseReplayGainDb
 import dev.relay.music.playback.replayGainVolume
 import dev.relay.music.playback.CrossfadeStage
-import dev.relay.music.playback.crossfadeHandoffPositionMs
 import dev.relay.music.playback.crossfadeStage
 import dev.relay.music.playback.effectiveCrossfadeMs
 import dev.relay.music.settings.RelaySettings
+import dev.relay.music.model.Track
+import dev.relay.music.settings.activeShuffleProfile
 import dev.relay.music.widget.NowPlayingWidget
 import dev.relay.music.metadata.ArtworkCache
 import dev.relay.music.model.SleepTimer
 import dev.relay.music.wallpaper.AlbumWallpaperService
-import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,6 +61,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.channels.Channel
@@ -94,6 +99,11 @@ class PlaybackService : MediaSessionService() {
     private var crossfadeTargetIndex = -1
     private var crossfadeStartedAtMs: Long? = null
     private var activeCrossfadeDurationMs = 0
+    /** Set after a crossfade, while the preloader still sounds and the session player catches up with it. */
+    private var handover: CrossfadeHandover? = null
+    private var seekingForHandover = false
+    /** The streamed song whose address was asked for again, so that a song that stays silent is still left. */
+    private var askedAgainFor: String? = null
     private val snapshotWritePolicy = NowPlayingSnapshotWritePolicy()
     private val snapshotStore by lazy {
         RoomNowPlayingSnapshotStore(UserLibraryStore.database(this).userLibraryDao())
@@ -182,7 +192,7 @@ class PlaybackService : MediaSessionService() {
                     newPosition: Player.PositionInfo,
                     reason: Int,
                 ) {
-                    if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) cancelCrossfade()
+                    if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION && !seekingForHandover) cancelCrossfade()
                 }
 
                 override fun onMetadata(metadata: Metadata) {
@@ -194,27 +204,27 @@ class PlaybackService : MediaSessionService() {
 
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                     if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) LivePlayback.setSleepTimer(SleepTimer.OFF)
+                    // A player that is loading wasn't playing, so nothing else says that it was paused.
+                    if (!playWhenReady && handover != null) soundStopped()
                 }
 
                 override fun onPlayerError(error: PlaybackException) = leaveFailedSong(error)
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    // Another player sounds while this one loads its place in the same song.
+                    if (!isPlaying && handover != null && player?.let { it.playWhenReady && it.playbackState == Player.STATE_BUFFERING } == true) return
                     if (isPlaying) {
                         failedSongs.songPlays()
+                        askedAgainFor = null
                         LivePlayback.stoppedBecause = null
                         countPlay()
                     }
-                    sessionPlaying = isPlaying
-                    LivePlayback.sounding.value = isPlaying
+                    if (!isPlaying) return soundStopped()
+                    sessionPlaying = true
+                    LivePlayback.sounding.value = true
                     mainHandler.removeCallbacks(snapshotTick)
-                    if (isPlaying) mainHandler.postDelayed(snapshotTick, SNAPSHOT_WRITE_INTERVAL_MS)
-                    if (isPlaying) {
-                        if (transitionFadePending) startTrackFadeIn() else scheduleTrackFade()
-                    } else {
-                        cancelCrossfade()
-                        mainHandler.removeCallbacks(trackFadeRunnable)
-                        resetTrackVolume()
-                    }
+                    mainHandler.postDelayed(snapshotTick, SNAPSHOT_WRITE_INTERVAL_MS)
+                    if (transitionFadePending) startTrackFadeIn() else scheduleTrackFade()
                 }
 
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -223,7 +233,76 @@ class PlaybackService : MediaSessionService() {
             },
         )
         attachAudioEffects(requireNotNull(player).audioSessionId)
-        mediaSession = MediaSession.Builder(this, requireNotNull(player)).build()
+        mediaSession = MediaSession.Builder(this, requireNotNull(player))
+            .setSessionActivity(
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
+            .setCallback(lastQueue)
+            .build()
+        LivePlayback.serviceShuffle = ::shuffleQueue
+    }
+
+    /** Play was pressed on the widget or a headset while Relay was closed: the queue goes on where it was left. */
+    private val lastQueue = object : MediaSession.Callback {
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            isForPlayback: Boolean,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val answer = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            mainScope.launch {
+                val place = runCatching { savedQueue(this@PlaybackService) }.getOrNull()
+                if (place == null) {
+                    answer.setException(UnsupportedOperationException("No queue was left."))
+                    return@launch
+                }
+                player?.repeatMode = SavedModes.repeat(this@PlaybackService).forPlayer()
+                answer.set(MediaSession.MediaItemsWithStartPosition(place.queue.map { it.asMediaItem() }, place.currentIndex, place.positionMs))
+            }
+            return answer
+        }
+    }
+
+    /** Orders the queue the way the app does, around the song that plays, which goes on undisturbed. */
+    private suspend fun shuffleQueue(on: Boolean) {
+        val dao = UserLibraryStore.database(this).userLibraryDao()
+        val profile = withContext(Dispatchers.IO) { dao.settingsSnapshot()?.asSettings() ?: RelaySettings() }.activeShuffleProfile()
+        val player = player ?: return
+        fun ordered(queue: List<Track>, at: Int): QueueEdit {
+            if (!on) return unshuffledQueue(queue, at, LivePlayback.startedOrder)
+            LivePlayback.startedOrder = queue
+            return QueueEdit(shuffledQueue(queue, at, profile), 0)
+        }
+        if (player.mediaItemCount == 0) {
+            // Relay was closed: the queue that was left is ordered where it is kept.
+            val place = savedQueue(this) ?: return
+            val order = ordered(place.queue, place.currentIndex)
+            return withContext(Dispatchers.IO) { dao.replaceQueue(order.queue, order.currentIndex, place.positionMs) }
+        }
+        val items = List(player.mediaItemCount, player::getMediaItemAt)
+        val queue = items.map { it.asTrack() ?: return }
+        if (queue.size < 2) return
+        val order = ordered(queue, player.currentMediaItemIndex)
+        val waiting = items.groupByTo(mutableMapOf()) { it.mediaId }
+        val reordered = order.queue.map { waiting.getValue(it.mediaId()).removeAt(0) }
+        player.removeMediaItems(player.currentMediaItemIndex + 1, player.mediaItemCount)
+        player.removeMediaItems(0, player.currentMediaItemIndex)
+        player.addMediaItems(reordered.drop(order.currentIndex + 1))
+        player.addMediaItems(0, reordered.take(order.currentIndex))
+    }
+
+    private fun soundStopped() {
+        sessionPlaying = false
+        LivePlayback.sounding.value = false
+        mainHandler.removeCallbacks(snapshotTick)
+        cancelCrossfade()
+        mainHandler.removeCallbacks(trackFadeRunnable)
+        resetTrackVolume()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -233,14 +312,12 @@ class PlaybackService : MediaSessionService() {
             ACTION_DEBUG_SCROBBLE -> if (BuildConfig.DEBUG) {
                 listenTracker?.sendNow()
             }
-            ACTION_WIDGET_PREVIOUS -> player?.seekToPreviousMediaItem()
-            ACTION_WIDGET_PLAY_PAUSE -> player?.let { if (it.isPlaying) it.pause() else it.playOrTryAgain() }
-            ACTION_WIDGET_NEXT -> player?.seekToNextMediaItem()
         }
         return super.onStartCommand(intent, flags, startId)
     }
 
     override fun onDestroy() {
+        LivePlayback.serviceShuffle = null
         sessionPlaying = false
         unregisterReceiver(headphonesGone)
         winder?.abandon()
@@ -271,6 +348,13 @@ class PlaybackService : MediaSessionService() {
         Log.w(TAG, "A song could not be played", error)
         // Nobody asked to hear it yet; pressing play tries it again.
         if (!player.playWhenReady) return
+        // The address of a streamed song works for a while only. A new one is asked for once.
+        val item = player.currentMediaItem
+        if (ExtensionStreamResolver.forget(item?.localConfiguration?.uri?.toString()) && askedAgainFor != item?.mediaId) {
+            askedAgainFor = item?.mediaId
+            player.prepare()
+            return
+        }
         val title = player.currentMediaItem?.mediaMetadata?.title?.toString()
         when (val step = failedSongs.after(player.currentMediaItemIndex, player.mediaItemCount, player.repeatMode)) {
             is FailedSongs.Step.Skip -> {
@@ -394,7 +478,7 @@ class PlaybackService : MediaSessionService() {
     private val trackFadeRunnable = object : Runnable {
         override fun run() {
             val currentPlayer = player ?: return
-            if (!currentPlayer.isPlaying) return
+            if (!currentPlayer.isPlaying || handover != null) return
             val now = SystemClock.elapsedRealtime()
             if (updateCrossfade(currentPlayer, now)) {
                 mainHandler.postDelayed(this, TRACK_FADE_TICK_MS)
@@ -502,22 +586,50 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun finishCrossfadeIfNeeded(currentPlayer: Player): Boolean {
-        val startedAt = crossfadeStartedAtMs ?: return false
-        if (currentPlayer.currentMediaItemIndex != crossfadeTargetIndex) return false
-        val nextTrackGainDb = preloaderGainDb
-        val handoffPositionMs = crossfadeHandoffPositionMs(
-            SystemClock.elapsedRealtime() - startedAt,
-            activeCrossfadeDurationMs,
-        )
-        releaseCrossfadePreloader()
-        fadeVolume = 1f
-        preloaderFadeVolume = 0f
-        trackGainDb = nextTrackGainDb
+        if (crossfadeStartedAtMs == null || currentPlayer.currentMediaItemIndex != crossfadeTargetIndex) return false
+        handover = CrossfadeHandover(SystemClock.elapsedRealtime())
+        fadeVolume = 0f
+        preloaderFadeVolume = 1f
+        trackGainDb = preloaderGainDb
         transitionFadePending = false
         applyVolume()
-        if (handoffPositionMs > 0) currentPlayer.seekTo(handoffPositionMs)
-        scheduleTrackFade()
+        mainHandler.post(handoverRunnable)
         return true
+    }
+
+    private val handoverRunnable = object : Runnable {
+        override fun run() {
+            val handover = handover ?: return
+            val main = player ?: return
+            if (winder?.winding == true) return cancelCrossfade()
+            val step = handover.next(
+                nowMs = SystemClock.elapsedRealtime(),
+                mainPlays = main.isPlaying,
+                mainMs = main.currentPosition,
+                aheadMs = crossfadePreloader?.takeIf { it.isPlaying }?.currentPosition,
+            )
+            when (step) {
+                CrossfadeHandover.Step.Wait -> Unit
+                is CrossfadeHandover.Step.Seek -> {
+                    seekingForHandover = true
+                    main.seekTo(step.toMs)
+                    seekingForHandover = false
+                }
+                is CrossfadeHandover.Step.Swap -> {
+                    fadeVolume = step.main
+                    preloaderFadeVolume = 1f - step.main
+                    applyVolume()
+                }
+                CrossfadeHandover.Step.Done -> {
+                    releaseCrossfadePreloader()
+                    resetTrackVolume()
+                    // Without the other player this one's own state counts again, playing or still loading.
+                    if (main.isPlaying) scheduleTrackFade() else if (sessionPlaying) soundStopped()
+                    return
+                }
+            }
+            mainHandler.postDelayed(this, HANDOVER_TICK_MS)
+        }
     }
 
     private fun cancelCrossfade() {
@@ -527,6 +639,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun releaseCrossfadePreloader() {
+        handover = null
+        mainHandler.removeCallbacks(handoverRunnable)
         crossfadePreloader?.release()
         crossfadePreloader = null
         crossfadeTargetIndex = -1
@@ -544,7 +658,7 @@ class PlaybackService : MediaSessionService() {
         val downloaded = pending.remoteArtwork?.let(remoteArtworkKeys::get)
         val snapshot = pending.snapshot.copy(artworkCacheKey = pending.snapshot.artworkCacheKey ?: downloaded)
         snapshotStore.write(snapshot)
-        NowPlayingWidget().updateAll(this)
+        NowPlayingWidget.refresh(this)
         sendBroadcast(Intent(AlbumWallpaperService.ACTION_SNAPSHOT_CHANGED).setPackage(packageName))
         val remote = pending.remoteArtwork?.takeIf { snapshot.artworkCacheKey == null && it != failedArtwork } ?: return
         if (artworkDownload?.isActive == true) return
@@ -583,10 +697,8 @@ class PlaybackService : MediaSessionService() {
 
         private const val TAG = "RelayPlayback"
         const val ACTION_DEBUG_SCROBBLE = "dev.relay.music.action.DEBUG_SCROBBLE"
-        const val ACTION_WIDGET_NEXT = "dev.relay.music.action.WIDGET_NEXT"
-        const val ACTION_WIDGET_PLAY_PAUSE = "dev.relay.music.action.WIDGET_PLAY_PAUSE"
-        const val ACTION_WIDGET_PREVIOUS = "dev.relay.music.action.WIDGET_PREVIOUS"
         private const val TRACK_FADE_TICK_MS = 50L
+        private const val HANDOVER_TICK_MS = 20L
         private const val SLEEP_FADE_MS = 10_000L
         private const val REPLAY_GAIN_TAG = "replaygain_track_gain"
     }

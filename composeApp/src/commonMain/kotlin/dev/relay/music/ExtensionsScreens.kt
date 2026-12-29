@@ -306,11 +306,7 @@ internal fun ExtensionCatalogScreen(
         repositoryCatalogs[repository.id].orEmpty().map { entry -> CatalogExtension(repository, entry) }
     }
     val matchingExtensions = catalogExtensions.filter { catalogExtension ->
-        extensionQuery.isBlank() || listOf(
-            catalogExtension.entry.name,
-            catalogExtension.entry.id,
-            catalogExtension.repository.name,
-        ).any { value -> value.contains(extensionQuery.trim(), ignoreCase = true) }
+        Search(extensionQuery).matches(catalogExtension.entry.name, catalogExtension.entry.id, catalogExtension.repository.name)
     }
     val componentUpdates = findComponentUpdates(
         installed = settings.installedExtensions.map(InstalledExtension::asInstalledComponent),
@@ -1252,8 +1248,8 @@ private fun SourcesRootScreen(
         installed = settings.installedExtensions.map(InstalledExtension::asInstalledComponent),
         candidates = catalogExtensions.map(CatalogExtension::asAvailableComponent),
     ).filter { it.installed.identity in sourceComponentIds }
-    val needle = query.trim()
-    fun matches(value: String) = needle.isEmpty() || value.contains(needle, ignoreCase = true)
+    val search = Search(query)
+    fun matches(value: String) = search.matches(value)
     val visibleInstalled = installedSources.filter {
         matches(it.catalogSnapshot?.name ?: it.extensionId)
     }
@@ -1266,7 +1262,7 @@ private fun SourcesRootScreen(
             if (tab == 0) {
                 RelayField("SEARCH SOURCES", query, { query = it }, hint = "search sources", kind = FieldKind.SEARCH, named = false)
 
-                if (componentUpdates.isNotEmpty() && needle.isEmpty()) {
+                if (componentUpdates.isNotEmpty() && search.isEmpty) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1341,7 +1337,7 @@ private fun SourcesRootScreen(
                 )
                 if (visibleInstalled.isEmpty()) {
                     BasicText(
-                        if (needle.isEmpty()) "No source extensions installed yet." else "No installed sources match this search.",
+                        if (search.isEmpty) "No source extensions installed yet." else "No installed sources match this search.",
                         style = RelayType.Metadata.copy(color = RelayColors.Muted),
                         modifier = Modifier.padding(vertical = 12.dp),
                     )
@@ -1499,8 +1495,7 @@ private fun RepositoryBrowseScreen(
     val updateIds = updates.map { it.candidate.payload.entry.id }.toSet()
     val installedIds = installed.filter { it.kind == ExtensionKind.SOURCE }.map { it.extensionId }.toSet()
     val visible = entries.filter {
-        (query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) ||
-            it.id.contains(query.trim(), ignoreCase = true)) &&
+        Search(query).matches(it.name, it.id) &&
             when (filter) {
                 RepositoryBrowseFilter.ALL -> true
                 RepositoryBrowseFilter.INSTALLED -> it.id in installedIds

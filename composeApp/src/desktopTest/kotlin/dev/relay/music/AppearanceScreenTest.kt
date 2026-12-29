@@ -17,7 +17,11 @@ import dev.relay.music.settings.PlayerLayoutChoice
 import dev.relay.music.settings.OWN_PICTURE_PACK
 import dev.relay.music.settings.TintStrength
 import dev.relay.music.settings.VisualizerChoice
+import dev.relay.music.settings.SeekColour
+import dev.relay.music.settings.SeekStyle
+import dev.relay.music.settings.SeekThickness
 import dev.relay.music.settings.WheelStep
+import dev.relay.music.settings.WidgetColour
 import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.applyAppearance
 import kotlin.test.Test
@@ -58,26 +62,30 @@ class AppearanceScreenTest : AppScreens() {
             assertEquals(before.expected(), appearance)
         }
         press(375f, 1141f) { copy(tintStrength = TintStrength.STRONG) }
+        press(70f, 1652f) { copy(seekStyle = SeekStyle.FLAT) }
+        press(430f, 1868f) { copy(seekThickness = SeekThickness.THICK) }
+        press(622f, 2028f) { copy(seekColour = SeekColour.WHITE) }
+        press(434f, 2188f) { copy(widgetColour = WidgetColour.BLACK) }
         // Only a layout with a wheel has steps to set.
-        press(200f, 1813f) { this }
-        press(504f, 1557f) { copy(playerLayout = PlayerLayoutChoice.WHEEL) }
-        press(200f, 1813f) { copy(wheelStep = WheelStep.TWO) }
-        press(120f, 1653f) { copy(playerLayout = PlayerLayoutChoice.CASSETTE) }
+        press(200f, 2603f) { this }
+        press(504f, 2347f) { copy(playerLayout = PlayerLayoutChoice.WHEEL) }
+        press(200f, 2603f) { copy(wheelStep = WheelStep.TWO) }
+        press(120f, 2443f) { copy(playerLayout = PlayerLayoutChoice.CASSETTE) }
         press(147f, 1396f) { copy(accent = AccentChoice.COVER) }
-        press(315f, 1973f) { copy(landscape = LandscapeChoice.COVER_FLOW) }
-        press(447f, 2293f) { copy(lyricsSize = LyricsSize.LARGE) }
-        press(199f, 2453f) { copy(artistPicture = false) }
+        press(315f, 2763f) { copy(landscape = LandscapeChoice.COVER_FLOW) }
+        press(447f, 3083f) { copy(lyricsSize = LyricsSize.LARGE) }
+        press(199f, 3243f) { copy(artistPicture = false) }
         // Without a visualiser there is nothing to place.
-        press(480f, 2903f) { this }
-        press(230f, 2742f) { copy(visualizer = VisualizerChoice.FLOW) }
-        press(480f, 2903f) { copy(visualizerFills = true) }
-        press(62f, 3014f) { copy(titleVisualizer = true) }
-        press(258f, 3144f) { copy(reducedMotion = true) }
-        press(496f, 3323f) { copy(libraryView = LibraryDensity.LIST) }
+        press(480f, 3693f) { this }
+        press(230f, 3532f) { copy(visualizer = VisualizerChoice.FLOW) }
+        press(480f, 3693f) { copy(visualizerFills = true) }
+        press(62f, 3804f) { copy(titleVisualizer = true) }
+        press(258f, 3934f) { copy(reducedMotion = true) }
+        press(496f, 4113f) { copy(libraryView = LibraryDensity.LIST) }
         press(423f, 981f) { copy(background = BackgroundChoice.STILL) }
         // The strength does nothing over a still background, so it can't be pressed.
         press(50f, 1141f) { this }
-        press(740f, 2131f) { copy(textSizePercent = 125) }
+        press(740f, 2921f) { copy(textSizePercent = 125) }
         // Nothing in the preview can be pressed.
         press(400f, 620f) { this }
     }
@@ -136,7 +144,7 @@ class AppearanceScreenTest : AppScreens() {
     fun resetGoesBackToTheThemeAndKeepsThePicture() {
         val name = "0123456789abcdef01234567.jpg"
         val changed = Appearance(BackgroundChoice.STILL, name, TintStrength.LIGHT, AccentChoice.PINK, artistPicture = false, reducedMotion = true, albumMaterials = mapOf("album" to 3))
-        open(changed, "reset", height = TALL) { tap(184f, 3449f) }
+        open(changed, "reset", height = TALL) { tap(184f, 4239f) }
         assertEquals(Appearance(picture = name, albumMaterials = mapOf("album" to 3)), appearance)
     }
 
@@ -165,6 +173,6 @@ class AppearanceScreenTest : AppScreens() {
     private var presses = 0
 
     private companion object {
-        const val TALL = 3_762
+        const val TALL = 4_552
     }
 }

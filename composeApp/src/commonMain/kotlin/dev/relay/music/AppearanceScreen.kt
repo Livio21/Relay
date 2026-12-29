@@ -64,6 +64,10 @@ import dev.relay.music.settings.LibraryDensity
 import dev.relay.music.settings.LyricsSize
 import dev.relay.music.settings.PlayerLayoutChoice
 import dev.relay.music.settings.TEXT_SIZE_PERCENT
+import dev.relay.music.settings.SeekColour
+import dev.relay.music.settings.SeekStyle
+import dev.relay.music.settings.WidgetColour
+import dev.relay.music.settings.SeekThickness
 import dev.relay.music.settings.TintStrength
 import dev.relay.music.settings.VisualizerChoice
 import dev.relay.music.settings.WheelStep
@@ -91,6 +95,7 @@ internal fun AppearanceScreen(
     onChange: (Appearance) -> Unit,
     onPickPicture: (() -> Unit)?,
     onOpenCover: () -> Unit,
+    hasWidget: Boolean = false,
 ) {
     var preview by remember { mutableStateOf(PreviewOf.PLAYER) }
     var turned by remember { mutableIntStateOf(0) }
@@ -103,7 +108,7 @@ internal fun AppearanceScreen(
     val picture: @Composable (Modifier) -> Unit = { AppearancePreview(preview, turned, appearance, player, albums, it) }
     val choices: @Composable (Modifier) -> Unit = {
         Column(it.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-            AppearanceChoices(appearance, ::change, onPickPicture, onOpenCover)
+            AppearanceChoices(appearance, ::change, onPickPicture, onOpenCover, hasWidget)
         }
     }
     if (LocalLandscape.current) {
@@ -129,6 +134,7 @@ private fun AppearanceChoices(
     change: (PreviewOf, Appearance) -> Unit,
     onPickPicture: (() -> Unit)?,
     onOpenCover: () -> Unit,
+    hasWidget: Boolean,
 ) {
     Setting("background") {
         BackgroundChoice.entries.forEach { choice ->
@@ -157,6 +163,19 @@ private fun AppearanceChoices(
             if (color == null) Choice(it.label, appearance.accent == it, onClick = pick)
             else Swatch(it.label, Color(color).readableOn(listOf(RelayColors.Ink, RelayColors.Panel)), appearance.accent == it, pick)
         }
+    }
+    Setting("seek bar") {
+        SeekStyle.entries.forEach { Choice(it.label, appearance.seekStyle == it) { change(PreviewOf.PLAYER, appearance.copy(seekStyle = it)) } }
+    }
+    SeekLine(handle = true, height = 28.dp) { 0.4f }
+    Setting("seek bar thickness") {
+        SeekThickness.entries.forEach { Choice(it.label, appearance.seekThickness == it) { change(PreviewOf.PLAYER, appearance.copy(seekThickness = it)) } }
+    }
+    Setting("seek bar colour") {
+        SeekColour.entries.forEach { Choice(it.label, appearance.seekColour == it) { change(PreviewOf.PLAYER, appearance.copy(seekColour = it)) } }
+    }
+    if (hasWidget) Setting("widget colour") {
+        WidgetColour.entries.forEach { Choice(it.label, appearance.widgetColour == it) { change(PreviewOf.PLAYER, appearance.copy(widgetColour = it)) } }
     }
     Setting("player layout") {
         PlayerLayoutChoice.entries.forEach {

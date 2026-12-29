@@ -1,6 +1,7 @@
 package dev.relay.music.extension
 
 import java.io.ByteArrayOutputStream
+import dev.relay.music.library.bodyLength
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,7 @@ class RepositoryDescriptorClient {
                 require(connection.responseCode == HttpURLConnection.HTTP_OK) {
                     "Repository descriptor returned HTTP ${connection.responseCode}."
                 }
-                require(connection.contentLengthLong !in (MAX_DESCRIPTOR_BYTES + 1L)..Long.MAX_VALUE) {
+                require(connection.bodyLength !in (MAX_DESCRIPTOR_BYTES + 1L)..Long.MAX_VALUE) {
                     "Repository descriptor is too large."
                 }
                 val payload = connection.inputStream.use { input ->

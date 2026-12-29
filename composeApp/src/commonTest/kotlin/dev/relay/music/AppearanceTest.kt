@@ -6,7 +6,11 @@ import dev.relay.music.settings.BackgroundChoice
 import dev.relay.music.settings.CoverMaterial
 import dev.relay.music.settings.CoverTurn
 import dev.relay.music.model.Track
+import dev.relay.music.settings.SeekColour
+import dev.relay.music.settings.SeekStyle
+import dev.relay.music.settings.SeekThickness
 import dev.relay.music.settings.WheelStep
+import dev.relay.music.settings.WidgetColour
 import dev.relay.music.settings.decodeAppearance
 import dev.relay.music.settings.encodeAppearance
 import kotlin.test.Test
@@ -24,6 +28,13 @@ class AppearanceTest {
             decodeAppearance("""{"background":"STILL","accent":"PLAID","somethingNew":3}"""),
         )
         assertNull(decodeAppearance("not json"))
+    }
+
+    @Test
+    fun theSeekBarAndTheWidgetKeepTheirLook() {
+        val chosen = Appearance(seekStyle = SeekStyle.FLAT, seekThickness = SeekThickness.THICK, seekColour = SeekColour.COVER, widgetColour = WidgetColour.BLACK)
+        assertEquals(chosen, decodeAppearance(encodeAppearance(chosen)))
+        assertEquals(Appearance(), decodeAppearance("""{"seekStyle":"DOTS","seekThickness":"HUGE","seekColour":"MINT"}"""))
     }
 
     @Test

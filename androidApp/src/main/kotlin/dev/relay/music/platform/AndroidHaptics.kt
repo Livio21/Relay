@@ -38,7 +38,7 @@ class AndroidHaptics(
             "perform $action pattern=${resolved.pattern} amp=${resolved.amplitude} " +
                 "vibrator=${vibrator != null}",
         )
-        val attributes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val attributes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             VibrationAttributes.createForUsage(VibrationAttributes.USAGE_PHYSICAL_EMULATION)
         } else {
             null
@@ -67,7 +67,7 @@ class AndroidHaptics(
             }
         }
         // 3. Raw waveform.
-        if (vibrator != null && vibrator.hasAmplitudeControl()) {
+        if (vibrator != null && vibrator.canSetStrength()) {
             waveformFor(resolved)?.let { effect ->
                 runCatching { vibrate(vibrator, effect, attributes) }
                     .onFailure { Log.w(TAG, "waveform vibration failed", it) }
@@ -78,7 +78,7 @@ class AndroidHaptics(
         primitive(constantFor(resolved.pattern))
     }
 
-    override val canTapBeats: Boolean by lazy { vibrator()?.let { beatPrimitive(it) != null || it.hasAmplitudeControl() } == true }
+    override val canTapBeats: Boolean by lazy { vibrator()?.let { beatPrimitive(it) != null || it.canSetStrength() } == true }
 
     override fun tapBeat(strength: Float) {
         val vibrator = vibrator() ?: return
@@ -91,13 +91,15 @@ class AndroidHaptics(
         } else {
             return
         }
-        val attributes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val attributes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             VibrationAttributes.createForUsage(VibrationAttributes.USAGE_PHYSICAL_EMULATION)
         } else {
             null
         }
         runCatching { vibrate(vibrator, effect, attributes) }.onFailure { Log.w(TAG, "beat vibration failed", it) }
     }
+
+    private fun Vibrator.canSetStrength() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && hasAmplitudeControl()
 
     /** The softest tap the phone's motor knows. */
     private fun beatPrimitive(vibrator: Vibrator): Int? {
@@ -115,7 +117,7 @@ class AndroidHaptics(
     }
 
     private fun vibrate(vibrator: Vibrator, effect: VibrationEffect, attributes: android.os.VibrationAttributes?) {
-        if (attributes != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (attributes != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             vibrator.vibrate(effect, attributes)
         } else {
             vibrator.vibrate(effect)

@@ -217,8 +217,9 @@ private fun PlayerBar(player: PlayerFunctions, width: Dp, coverX: Dp, coverShown
     }
     Row(Modifier.absoluteOffset(centre - progress / 2 - 54.dp, 53.dp).width(progress + 108.dp).height(20.dp), verticalAlignment = Alignment.CenterVertically) {
         val times = RelayType.Utility.copy(fontSize = 11.sp, color = RelayColors.Muted)
-        TimeNow(player, times, Modifier.width(54.dp))
-        PlayerProgress(player, Modifier.width(progress).fillMaxHeight(), text = false)
+        val hold = rememberSeekHold(player)
+        TimeNow(player, times, Modifier.width(54.dp), hold)
+        PlayerProgress(player, Modifier.width(progress).fillMaxHeight(), text = false, hold = hold)
         BasicText(formatDuration(player.playback.durationMs), style = times, modifier = Modifier.padding(start = 14.dp))
     }
     Row(Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {

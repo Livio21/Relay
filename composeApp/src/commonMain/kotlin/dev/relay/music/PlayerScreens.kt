@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -36,12 +37,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -80,6 +83,7 @@ import kotlin.time.Duration.Companion.milliseconds
 internal fun SmallPlayer(player: PlayerFunctions, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val swipe = with(LocalDensity.current) { 40.dp.toPx() }
     val low = LocalLandscape.current
+    val open by rememberUpdatedState(onOpen)
     var pulled by remember { mutableFloatStateOf(0f) }
     Box(modifier = modifier.fillMaxWidth()) {
         RelayBackdrop(
@@ -96,7 +100,8 @@ internal fun SmallPlayer(player: PlayerFunctions, onOpen: () -> Unit, modifier: 
             ),
         ) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(RelayColors.Line))
-            PlayerProgress(player, Modifier.fillMaxWidth().height(13.dp), text = false)
+            // Only shows how far the song is: seeking so close to the library's tabs would happen by accident.
+            ProgressLine(player, Modifier.fillMaxWidth().height(13.dp).pointerInput(Unit) { detectTapGestures { open() } })
             Row(modifier = Modifier.fillMaxWidth().height(if (low) 48.dp else 64.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     modifier = Modifier

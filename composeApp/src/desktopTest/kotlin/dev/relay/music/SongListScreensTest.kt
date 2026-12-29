@@ -20,8 +20,8 @@ class SongListScreensTest : AppScreens() {
         upright("songs-library", liked, RelayDestination(LIBRARY_VIEW)) { tap(660f, 180f) }
         upright("playlists", liked, RelayDestination(PLAYLISTS_VIEW))
         upright("playlists-new", liked, RelayDestination(PLAYLISTS_VIEW)) { tap(300f, 600f) }
-        upright("playlists-liked", liked, RelayDestination(PLAYLISTS_VIEW, likedOpen = true))
-        sideways("playlists-liked-sideways", liked, RelayDestination(PLAYLISTS_VIEW, likedOpen = true))
+        upright("playlists-liked", liked, RelayDestination(PLAYLISTS_VIEW, autoList = AutoList.LIKED))
+        sideways("playlists-liked-sideways", liked, RelayDestination(PLAYLISTS_VIEW, autoList = AutoList.LIKED))
     }
 
     @Test

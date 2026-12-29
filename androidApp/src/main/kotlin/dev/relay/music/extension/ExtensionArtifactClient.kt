@@ -2,6 +2,7 @@ package dev.relay.music.extension
 
 import android.content.Context
 import java.io.File
+import dev.relay.music.library.bodyLength
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -43,7 +44,7 @@ class ExtensionArtifactClient(context: Context) {
                     require(connection.responseCode == HttpURLConnection.HTTP_OK) {
                         "Extension artifact returned HTTP ${connection.responseCode}."
                     }
-                    require(connection.contentLengthLong < 0 || connection.contentLengthLong == entry.artifactSizeBytes) {
+                    require(connection.bodyLength < 0 || connection.bodyLength == entry.artifactSizeBytes) {
                         "Extension artifact size does not match its catalog."
                     }
                     val digest = MessageDigest.getInstance("SHA-256")

@@ -43,6 +43,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 enum class HostFeature {
     SOUND_EFFECTS, TRACKING, EDIT_DETAILS, FIND_DETAILS, FIND_LYRICS, BACKUP, DOWNLOADS, SOURCES,
 
+    /** Pictures go to a share menu. Without it they are saved as a file. */
+    SHARE_MENU,
+
+    /** Has a widget on the home screen. */
+    WIDGET,
+
     /** The person chooses the folder with the music. Without it Relay has its own, and [RelayAppActions.onChooseStorageRoot] adds songs. */
     MUSIC_FOLDER,
 }
@@ -88,6 +94,8 @@ data class RelayAppState(
     val repositoryImportVersion: Long = 0L,
     /** Bumped when a `relay://add-repo` link arrives, so the UI opens the importer. */
     val openRepositoryImportVersion: Long = 0L,
+    /** Goes up each time something outside the app, such as the widget, asks for now playing. */
+    val openPlayerVersion: Long = 0L,
     val extensionSourceResults: List<ExtensionSourceResults> = emptyList(),
     val extensionSourceMessage: String? = null,
     /** Loaded source preference schemas, keyed by extension ID. */
@@ -246,9 +254,9 @@ data class RelayAppActions(
     val onImportLastFmHistory: () -> Unit = {},
     val onProfileNameChange: (String) -> Unit = {},
     val onUnlinkLastFmHistory: (Boolean) -> Unit = {},
-    val onCreateAlbumChart: (dev.relay.music.model.InsightsRange, Int) -> Unit = { _, _ -> },
     val onRemoveAlbumChart: (String) -> Unit = {},
-    val onExportAlbumChart: (AlbumChartSpec) -> Unit = {},
+    /** Hands a finished JPEG picture to the share menu, or saves it where there is none. */
+    val onSharePicture: (name: String, jpeg: ByteArray) -> Unit = { _, _ -> },
     val onBackActionChanged: ((() -> Unit)?) -> Unit,
     /** What follows the system's back gesture: a share of the page's width, or null when it is let go undone. */
     val onBackPullChanged: (((Float?) -> Unit)?) -> Unit = {},

@@ -199,12 +199,6 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
         controller?.repeatMode = mode.forPlayer()
     }
 
-    private fun RepeatMode.forPlayer() = when (this) {
-        RepeatMode.OFF -> Player.REPEAT_MODE_OFF
-        RepeatMode.ONE -> Player.REPEAT_MODE_ONE
-        RepeatMode.ALL -> Player.REPEAT_MODE_ALL
-    }
-
     override fun setShuffleEnabled(enabled: Boolean) {
         // Relay orders the queue itself (MainActivity.setShuffleEnabled). ExoPlayer's own shuffle
         // would mix that order a second time, so only the flag changes here.
@@ -362,4 +356,10 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
         const val POSITION_REFRESH_MS = 500L
         const val WINDING_REFRESH_MS = 33L
     }
+}
+
+internal fun RepeatMode.forPlayer() = when (this) {
+    RepeatMode.OFF -> Player.REPEAT_MODE_OFF
+    RepeatMode.ONE -> Player.REPEAT_MODE_ONE
+    RepeatMode.ALL -> Player.REPEAT_MODE_ALL
 }

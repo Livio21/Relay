@@ -2,6 +2,22 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Library, insights, widget and seek bar (2026-12-29)
+
+The owner asked for the rest of the map in one build, then a release once it has been tried.
+
+- **Shared:** `library/RememberedSongs` (the library between starts), `LibraryView` (`AutoList`, recent lists), `SearchText`,
+  `model/Calendar` and `model/Insights`, `CollageScreen`, `ui/Picture` (what gets shared) and `SeekBar`, which every layout draws.
+- **`ui/TapsWhenStill`** is the one guard against taps while a page moves. Put it on the moving page, not on buttons.
+- **Seeking:** the bar holds the finger's place and seeks once on release. The small player's line never takes a touch.
+- **Playback:** `CrossfadeHandover` keeps the fading player until the main one sounds. `StreamAddresses` forgets an address that
+  failed, so it is asked for once more. `SavedQueue` is used by the app and by the service, which resumes without the app.
+- **Widget:** Glance keeps a widget composed for a while, so its data is read inside `provideContent`. `WidgetAction` presses go
+  to the service, and Android allows about ten seconds for one.
+- **Bottom tabs:** the upright phone's library page only. The title bar stays at the top.
+
+**Not checked on a phone:** all of it. Listen for the crossfade, and try the widget after Android has closed Relay.
+
 ## Online lyrics and tracking in the shared code (2026-12-29)
 
 The owner asked why the Mac and iPhone apps lag behind. Online lyrics and Last.fm moved from `androidApp` to `composeApp`, and
@@ -32,8 +48,6 @@ The owner picked these from a map of the whole app, in this order. Each is its o
 - **Wallpaper:** it reads Relay's own sound, and `RECORD_AUDIO` is gone from the manifest.
 
 **Not checked on a phone:** all of it. LRCLIB was not reached from the build computer either, so its answers are tested from samples.
-
-**Still open from the map:** insights count days in UTC, so a play just after midnight can land on the wrong day.
 
 ## Relay for iPhone (2026-12-29)
 

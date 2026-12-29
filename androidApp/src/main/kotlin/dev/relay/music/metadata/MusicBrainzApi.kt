@@ -20,6 +20,7 @@ import io.ktor.serialization.kotlinx.json.json
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import dev.relay.music.library.bodyLength
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -559,7 +560,7 @@ object ArtworkCache {
                     readHttps(next, forwardedExtensionHeaders(headers, url, next), redirectsRemaining - 1)
                 }
                 in 200..299 -> {
-                    val length = connection.contentLengthLong
+                    val length = connection.bodyLength
                     require(length <= MAX_BYTES) { "Artwork is too large." }
                     connection.inputStream.use { input ->
                         val output = ByteArrayOutputStream(length.coerceIn(0, MAX_BYTES.toLong()).toInt())

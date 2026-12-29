@@ -1,13 +1,25 @@
 package dev.relay.music.model
 
+import dev.relay.music.host.localDay
 import kotlin.math.abs
 
-/** Time window an insights view covers. `days == null` means every recorded play. */
-enum class InsightsRange(val days: Int?) {
-    WEEK(7),
-    MONTH(30),
-    YEAR(365),
-    ALL(null),
+/** The time an insights page covers, in whole days or months of the listener's own calendar. */
+enum class InsightsRange {
+    WEEK,
+    MONTH,
+
+    /** This month and the eleven before it. */
+    YEAR,
+    ALL,
+    ;
+
+    /** The first day that counts when today is [today], or null when every play does. */
+    internal fun firstDay(today: Long): Long? = when (this) {
+        WEEK -> today - 6
+        MONTH -> today - 29
+        YEAR -> dateOf(today).let { if (it.month == 12) epochDayOf(it.year, 1) else epochDayOf(it.year - 1, it.month + 1) }
+        ALL -> null
+    }
 }
 
 enum class AlbumChartMetric { PLAYS }
@@ -91,9 +103,11 @@ data class InsightEntry(
     val label: String,
     val plays: Int,
     val estimatedMs: Long,
+    /** One of the plays, to find the song, album or artist in the library by. */
+    val play: ListeningEvent,
 )
 
-/** UTC day bucket used for a compact listening calendar without locale-dependent formatting. */
+/** One day on the listener's own calendar, counted from January 1, 1970. */
 data class ListeningDay(
     val epochDay: Long,
     val plays: Int,
@@ -115,40 +129,78 @@ data class Insights(
 const val UNKNOWN_INSIGHT_LABEL = "Unknown"
 
 /**
- * Aggregates plays in a window. Listening time is an estimate: Relay records when a track
+ * Aggregates the plays of a time. Listening time is an estimate: Relay records when a track
  * started, not how long it was heard, so a play counts its full length and only when that
  * length is known. Missing artists and albums group under [UNKNOWN_INSIGHT_LABEL] rather than
  * being dropped, so the totals always add up.
+ *
+ * [songOf] and [albumOf] say which plays belong to the same song and album.
  */
 fun insightsFor(
     events: List<ListeningEvent>,
     range: InsightsRange,
     nowEpochMs: Long,
     limit: Int = 5,
+    dayOf: (Long) -> Long = ::localDay,
+    songOf: (ListeningEvent) -> String = ::songId,
+    albumOf: (ListeningEvent) -> String? = { it.album?.trim()?.lowercase() },
 ): Insights {
-    val cutoff = range.days?.let { nowEpochMs - it * DAY_MS } ?: Long.MIN_VALUE
-    val inRange = events.filter { it.playedAtEpochMs in cutoff..nowEpochMs }
+    val today = dayOf(nowEpochMs)
+    return insightsBetween(events.filter { it.playedAtEpochMs <= nowEpochMs }, (range.firstDay(today) ?: Long.MIN_VALUE)..today, limit, dayOf, songOf, albumOf)
+}
+
+/** [insightsFor] the days from the first of [days] to the last. */
+fun insightsBetween(
+    events: List<ListeningEvent>,
+    days: LongRange,
+    limit: Int = 5,
+    dayOf: (Long) -> Long = ::localDay,
+    songOf: (ListeningEvent) -> String = ::songId,
+    albumOf: (ListeningEvent) -> String? = { it.album?.trim()?.lowercase() },
+): Insights {
+    val plays = events.map { it to dayOf(it.playedAtEpochMs) }.filter { (_, day) -> day in days }
+    val inRange = plays.map { it.first }
     return Insights(
         plays = inRange.size,
         estimatedMs = inRange.sumOf { it.durationMs ?: 0L },
         timedPlays = inRange.count { (it.durationMs ?: 0L) > 0 },
-        topTracks = inRange
-            .groupBy { "${it.sourceId}\u0000${it.trackId}" }
-            .entries
-            .map { (_, plays) -> plays.asEntry(plays.first().trackLabel()) }
-            .ranked(limit),
-        topArtists = inRange.topBy(limit) { it.artist },
-        topAlbums = inRange.topBy(limit) { it.album },
-        listeningDays = inRange
-            .groupingBy { it.playedAtEpochMs / DAY_MS }
+        topTracks = inRange.topBy(limit, { it.trackLabel() }, songOf),
+        topArtists = inRange.topBy(limit, { it.artist }) { it.artist?.trim()?.lowercase() },
+        topAlbums = inRange.topBy(limit, { it.album }, albumOf),
+        listeningDays = plays
+            .groupingBy { (_, day) -> day }
             .eachCount()
-            .map { (day, plays) -> ListeningDay(day, plays) }
+            .map { (day, count) -> ListeningDay(day, count) }
             .sortedBy { it.epochDay },
     )
 }
 
-fun albumChartEntries(events: List<ListeningEvent>, spec: AlbumChartSpec, nowEpochMs: Long): List<InsightEntry> =
-    insightsFor(events, spec.range, nowEpochMs, spec.limit).topAlbums
+/** The plays of one day, month or year, as one bar of a chart. */
+data class PlayBar(val label: String, val plays: Int)
+
+/** Plays over time: days for a week or a month, months for a year, and for everything whichever of the three fits. */
+fun playBars(days: List<ListeningDay>, range: InsightsRange, today: Long): List<PlayBar> {
+    val first = range.firstDay(today) ?: days.firstOrNull()?.epochDay ?: return emptyList()
+    val from = dateOf(first)
+    val until = dateOf(today)
+    val months = (until.year - from.year) * 12 + until.month - from.month + 1
+    fun bars(count: Int, label: (Int) -> String, place: (Long) -> Int): List<PlayBar> {
+        val sums = IntArray(count)
+        days.forEach { day -> place(day.epochDay).let { if (it in sums.indices) sums[it] += day.plays } }
+        return sums.mapIndexed { index, plays -> PlayBar(label(index), plays) }
+    }
+    return when {
+        today - first < 31 -> bars((today - first).toInt() + 1, { index ->
+            if (first + index == today) "today" else dateOf(first + index).let { "${it.monthName} ${it.day}" }
+        }) { (it - first).toInt() }
+        months <= 12 -> bars(months, { index -> CalendarDate(0, (from.month - 1 + index) % 12 + 1, 1).monthName }) { day ->
+            dateOf(day).let { (it.year - from.year) * 12 + it.month - from.month }
+        }
+        else -> bars(until.year - from.year + 1, { "${from.year + it}" }) { dateOf(it).year - from.year }
+    }
+}
+
+private fun songId(event: ListeningEvent): String = "${event.sourceId}\u0000${event.trackId}"
 
 private fun ListeningEvent.trackLabel(): String {
     val trackTitle = title?.trim()?.takeIf(String::isNotEmpty) ?: UNKNOWN_INSIGHT_LABEL
@@ -156,16 +208,19 @@ private fun ListeningEvent.trackLabel(): String {
     return "$trackTitle — $trackArtist"
 }
 
-private fun List<ListeningEvent>.asEntry(label: String) =
-    InsightEntry(label, size, sumOf { it.durationMs ?: 0L })
-
-private fun List<ListeningEvent>.topBy(limit: Int, field: (ListeningEvent) -> String?): List<InsightEntry> =
-    groupBy { field(it)?.trim()?.takeIf(String::isNotEmpty) ?: UNKNOWN_INSIGHT_LABEL }
-        .map { (label, plays) -> plays.asEntry(label) }
+/** Plays without [label] or [group] end up together under [UNKNOWN_INSIGHT_LABEL]. */
+private fun List<ListeningEvent>.topBy(
+    limit: Int,
+    label: (ListeningEvent) -> String?,
+    group: (ListeningEvent) -> String?,
+): List<InsightEntry> =
+    groupBy { group(it).orEmpty() }
+        .map { (key, plays) ->
+            val name = if (key.isEmpty()) null else plays.firstNotNullOfOrNull { label(it)?.trim()?.takeIf(String::isNotEmpty) }
+            InsightEntry(name ?: UNKNOWN_INSIGHT_LABEL, plays.size, plays.sumOf { it.durationMs ?: 0L }, plays.last())
+        }
         .ranked(limit)
 
 /** Most played first; ties resolve alphabetically so the same data always renders the same way. */
 private fun List<InsightEntry>.ranked(limit: Int) =
     sortedWith(compareByDescending<InsightEntry> { it.plays }.thenBy { it.label.lowercase() }).take(limit)
-
-private const val DAY_MS = 24 * 60 * 60 * 1000L

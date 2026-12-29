@@ -96,12 +96,14 @@ class InsightsTest {
     }
 
     @Test
-    fun calendarBucketsPlaysByUtcDay() {
-        val events = listOf(play("A", daysAgo = 0), play("B", daysAgo = 0), play("C", daysAgo = 2))
+    fun calendarCountsAPlayOnTheListenersOwnDay() {
+        // 23:30 and 00:30 in Tirana are 22:30 and 23:30 in UTC, the same UTC day but two days for the listener.
+        val midnight = now - now % day - 60 * 60 * 1000L
+        val events = listOf(-30, 30, 45).map { play("A").copy(playedAtEpochMs = midnight + it * 60_000L) }
 
-        val calendar = insightsFor(events, InsightsRange.MONTH, now).listeningDays
+        val calendar = insightsFor(events, InsightsRange.MONTH, now, dayOf = { (it + 60 * 60 * 1000L).floorDiv(day) }).listeningDays
 
         assertEquals(listOf(1, 2), calendar.map { it.plays })
-        assertEquals(listOf((now / day) - 2, now / day), calendar.map { it.epochDay })
+        assertEquals(listOf(now / day - 1, now / day), calendar.map { it.epochDay })
     }
 }

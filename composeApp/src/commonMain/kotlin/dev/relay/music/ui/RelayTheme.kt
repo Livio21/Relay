@@ -58,6 +58,9 @@ import dev.relay.music.settings.CoverMaterial
 import dev.relay.music.settings.CoverTurn
 import dev.relay.music.settings.LyricsSize
 import dev.relay.music.settings.OWN_PICTURE_PACK
+import dev.relay.music.settings.SeekColour
+import dev.relay.music.settings.SeekStyle
+import dev.relay.music.settings.SeekThickness
 import dev.relay.music.settings.TintStrength
 import dev.relay.music.haptics.HapticPattern
 
@@ -123,6 +126,9 @@ object RelayPresentation {
     var tintStrength by mutableStateOf(TintStrength.SOFT); internal set
     internal var pictureName by mutableStateOf<String?>(null)
     internal var accentChoice by mutableStateOf(AccentChoice.THEME)
+    internal var seekStyle by mutableStateOf(SeekStyle.HANDLE)
+    internal var seekThickness by mutableStateOf(SeekThickness.MEDIUM)
+    internal var seekColour by mutableStateOf(SeekColour.ACCENT)
     /** The strongest colour in the current cover, or null when it has none. */
     internal var coverColor by mutableStateOf<Color?>(null)
     /** True when pages should change without sliding. */
@@ -389,6 +395,9 @@ fun applyAppearance(appearance: Appearance) {
     RelayPresentation.lyricsSize = appearance.lyricsSize.sp
     RelayPresentation.pictureName = appearance.picture
     RelayPresentation.accentChoice = appearance.accent
+    RelayPresentation.seekStyle = appearance.seekStyle
+    RelayPresentation.seekThickness = appearance.seekThickness
+    RelayPresentation.seekColour = appearance.seekColour
     RelayPresentation.reducedMotion = appearance.reducedMotion
     RelayPresentation.coverMaterial = appearance.coverMaterial
     RelayPresentation.coverShine = appearance.coverShinePercent / 100f

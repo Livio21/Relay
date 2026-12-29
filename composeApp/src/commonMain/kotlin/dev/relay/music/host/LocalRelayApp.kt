@@ -28,6 +28,7 @@ class LocalHost(
     val onImportLyrics: () -> Unit,
     val changesVolume: Boolean,
     val deletes: Boolean = true,
+    val onSharePicture: (name: String, jpeg: ByteArray) -> Unit,
 )
 
 /** Relay's screens over the songs in a folder on this device. */
@@ -76,7 +77,7 @@ fun LocalRelayApp(
             localProfile = LocalProfile(store.data.profileName, store.data.createdAtEpochMs, store.data.lastFmUsername),
             listeningEvents = relay.listeningEvents,
             nowEpochMs = now,
-            utcOffsetMs = relay.device.utcOffsetMs(now),
+            utcOffsetMs = utcOffsetMs(now),
             sleepTimer = relay.sleepTimer,
             sleepLeftMs = relay::sleepLeftMs,
         ),
@@ -142,6 +143,7 @@ fun LocalRelayApp(
             onApplyThemePack = { id -> relay.changeSettings(relay.settings.copy(activeThemePackId = id)) },
             onOpenExternalUrl = { url -> if (url.startsWith("https://")) relay.device.openPage(url) },
             onVolumeStep = relay::changeVolume,
+            onSharePicture = host.onSharePicture,
             onAppearanceChange = { relay.changeSettings(relay.settings.copy(appearance = it)) },
         ),
     )

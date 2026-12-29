@@ -6,7 +6,7 @@ import java.io.IOException
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
-import java.util.Base64
+import okio.ByteString.Companion.toByteString
 
 /** The details to put into a song file. Null leaves what the file already says. */
 internal class SongTags(
@@ -231,7 +231,7 @@ internal object SongTagWriter {
             line("DATE", tags.date)
             line("TRACKNUMBER", tags.trackNumber?.toString())
             line("DISCNUMBER", tags.discNumber?.toString())
-            if (coverInside && tags.cover != null) line("METADATA_BLOCK_PICTURE", Base64.getEncoder().encodeToString(picture(tags)))
+            if (coverInside && tags.cover != null) line("METADATA_BLOCK_PICTURE", picture(tags).toByteString().base64())
         }
         val replaced = new.mapTo(hashSetOf()) { it.first }
         if ("METADATA_BLOCK_PICTURE" in replaced) replaced += "COVERART"

@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import coil3.compose.LocalPlatformContext
 import dev.relay.music.settings.AccentChoice
+import dev.relay.music.settings.SeekColour
 import dev.relay.music.wallpaper.CoverSample
 import kotlin.math.sqrt
 
@@ -54,10 +55,16 @@ internal fun CoverSample.strongestColor(): Color? {
     return Color(best[0] / best[3], best[1] / best[3], best[2] / best[3])
 }
 
+/** The cover's colour, dark enough for white text and icons to stand on. */
+fun darkFromCover(cover: CoverSample): Color {
+    val color = cover.strongestColor() ?: Color(cover.average)
+    return (0..STEPS).map { lerp(color, Color.Black, it / STEPS.toFloat()) }.first { contrast(it, Color.White) >= READABLE_CONTRAST }
+}
+
 /** Keeps the accent colour that follows the cover up to date. The old one stays until the next has loaded. */
 @Composable
 internal fun CoverAccent(artworkUri: String?) {
-    val wanted = RelayPresentation.accentChoice == AccentChoice.COVER
+    val wanted = RelayPresentation.accentChoice == AccentChoice.COVER || RelayPresentation.seekColour == SeekColour.COVER
     val context = LocalPlatformContext.current
     LaunchedEffect(wanted, artworkUri) {
         if (wanted) RelayPresentation.coverColor = artworkUri?.let { loadCoverSample(context, it) }?.strongestColor()

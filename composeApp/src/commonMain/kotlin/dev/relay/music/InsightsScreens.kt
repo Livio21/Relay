@@ -1,16 +1,20 @@
 package dev.relay.music
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -21,120 +25,348 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.relay.music.host.localDay
 import dev.relay.music.model.InsightEntry
+import dev.relay.music.model.Insights
 import dev.relay.music.model.InsightsRange
-import dev.relay.music.model.AlbumChartSpec
 import dev.relay.music.model.ListeningDay
 import dev.relay.music.model.ListeningEvent
 import dev.relay.music.model.LocalProfile
-import dev.relay.music.model.albumChartEntries
+import dev.relay.music.model.PlayBar
+import dev.relay.music.model.Track
+import dev.relay.music.model.UNKNOWN_INSIGHT_LABEL
 import dev.relay.music.model.insightsFor
+import dev.relay.music.model.playBars
 import dev.relay.music.ui.ActionKind
+import dev.relay.music.ui.ReactionGround
 import dev.relay.music.ui.RelayColors
+import dev.relay.music.ui.RelayReaction
 import dev.relay.music.ui.RelayType
+
+/** Pages below insights. */
+internal enum class InsightsPage(val title: String) {
+    COLLAGE("collage"),
+    YEAR("your year"),
+    PROFILE("profile"),
+}
+
+/** What was played, and the library it is looked up in. */
+internal class PlayedLibrary(
+    val events: List<ListeningEvent>,
+    val music: PlayedMusic,
+    val nowEpochMs: Long,
+)
+
+/** Where things on the insights page lead. */
+internal class InsightsLinks(
+    val onPage: (InsightsPage) -> Unit,
+    val onAlbum: (AlbumGroup) -> Unit,
+    val onArtist: (ArtistGroup) -> Unit,
+    /** Plays these songs from the one at the index. */
+    val onPlay: (List<Track>, Int) -> Unit,
+)
 
 @Composable
 internal fun InsightsScreen(
-    events: List<ListeningEvent>,
-    nowEpochMs: Long,
-    onImportLastFmHistory: (() -> Unit)? = null,
-    importMessage: String? = null,
-    profile: LocalProfile? = null,
-    onProfileNameChange: (String) -> Unit = {},
-    onUnlinkLastFmHistory: (Boolean) -> Unit = {},
-    chartSpecs: List<AlbumChartSpec> = emptyList(),
-    onCreateAlbumChart: (InsightsRange, Int) -> Unit = { _, _ -> },
-    onRemoveAlbumChart: (String) -> Unit = {},
-    onExportAlbumChart: (AlbumChartSpec) -> Unit = {},
+    played: PlayedLibrary,
+    range: InsightsRange,
+    onRange: (InsightsRange) -> Unit,
+    links: InsightsLinks,
 ) {
-    var range by remember { mutableStateOf(InsightsRange.MONTH) }
-    val insights = remember(events, range, nowEpochMs) { insightsFor(events, range, nowEpochMs) }
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-    ) {
-        profile?.let { localProfile ->
-            LocalProfilePanel(localProfile, onProfileNameChange, onUnlinkLastFmHistory)
-        }
-        onImportLastFmHistory?.let { import ->
-            TransportAction(
-                label = "IMPORT LAST.FM HISTORY",
-                description = "Import the latest 1000 Last.fm scrobbles into this device's local history",
-                enabled = true,
-                onClick = import,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        importMessage?.let { message ->
-            BasicText(
-                message,
-                style = RelayType.Metadata.copy(color = RelayColors.Muted),
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-        RelayTabs(
-            InsightsRange.entries.map { it.label().lowercase() },
-            range.ordinal,
-            { range = InsightsRange.entries[it] },
-            Modifier.padding(top = 8.dp),
-            inset = 0.dp,
-            description = { "Show $it insights" },
-        )
-
+    val today = localDay(played.nowEpochMs)
+    val music = played.music
+    val insights = remember(played.events, music, range, today) { played.insights(range, SHOWN + 1) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        RangeTabs(range, onRange)
         if (insights.plays == 0) {
             BasicText(
                 "No plays recorded in this period. Relay counts a play when a track starts.",
                 style = RelayType.Metadata,
                 modifier = Modifier.padding(top = 16.dp),
             )
-            return@Column
-        }
-
-        Column(modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
-            BasicText(
-                text = "${insights.plays} plays",
-                style = RelayType.SectionTitle.copy(fontSize = 72.sp, lineHeight = 66.sp),
-            )
-            BasicText(
-                text = if (insights.timedPlays > 0) {
-                    "≈ ${formatListeningTime(insights.estimatedMs)} of music"
-                } else {
-                    "Listening time unavailable — no track lengths recorded"
+        } else {
+            val albums = insights.topAlbums.known(SHOWN)
+            val songs = insights.topTracks.known(SHOWN)
+            val artists = insights.topArtists.known(SHOWN)
+            Sides(
+                left = {
+                    albums.firstOrNull()?.let { MostPlayedAlbum(it, music.album(it.play), links.onAlbum) }
+                    if (albums.size > 1) {
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            albums.drop(1).forEach { entry ->
+                                val album = music.album(entry.play)
+                                AlbumSquare(
+                                    entry.label,
+                                    album?.artworkUri,
+                                    Modifier.weight(1f).aspectRatio(1f).opens("Open album ${entry.label}, ${playCount(entry.plays)}", album, links.onAlbum),
+                                )
+                            }
+                            // A cover keeps its size when there are fewer than four.
+                            repeat(SHOWN - albums.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    Totals(insights)
+                    PlayBars(playBars(insights.listeningDays, range, today))
                 },
-                style = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp),
-                modifier = Modifier.padding(top = 4.dp),
+                right = {
+                    val inLibrary = songs.mapNotNull { music.song(it.play) }
+                    Heading("songs", songs.isNotEmpty())
+                    songs.forEach { entry ->
+                        val song = music.song(entry.play)
+                        SongLine(entry, song, song?.let { { links.onPlay(inLibrary, inLibrary.indexOf(it)) } })
+                    }
+                    Heading("artists", artists.isNotEmpty())
+                    artists.forEachIndexed { index, entry -> ArtistLine(entry, index, music.artist(entry.play), links.onArtist) }
+                },
             )
-            BasicText(
-                text = "local playback history",
-                style = RelayType.Kicker,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            if (insights.untimedPlays > 0) {
-                BasicText(
-                    "${insights.untimedPlays} plays have no known length and are counted but not timed.",
-                    style = RelayType.Metadata,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+        }
+        Spacer(Modifier.height(18.dp))
+        if (insights.plays > 0) {
+            LinkRow("cover collage", "Make a collage of the album covers") { links.onPage(InsightsPage.COLLAGE) }
+            if (range == InsightsRange.YEAR) {
+                val year = summaryYear(today)
+                LinkRow("share your $year", "Share your $year as a picture", main = true) { links.onPage(InsightsPage.YEAR) }
             }
         }
+        LinkRow("profile and last.fm", "Open profile, Last.fm history and listening calendar") { links.onPage(InsightsPage.PROFILE) }
+    }
+}
 
-        InsightsSection("TOP TRACKS", insights.topTracks)
-        InsightsSection("TOP ARTISTS", insights.topArtists)
-        InsightsSection("TOP ALBUMS", insights.topAlbums)
-        AlbumCharts(
-            events = events,
-            nowEpochMs = nowEpochMs,
-            range = range,
-            specs = chartSpecs,
-            onCreate = onCreateAlbumChart,
-            onRemove = onRemoveAlbumChart,
-            onExport = onExportAlbumChart,
+/** How many albums, songs and artists the page shows. */
+private const val SHOWN = 5
+
+internal fun PlayedLibrary.insights(range: InsightsRange, limit: Int): Insights =
+    insightsFor(events, range, nowEpochMs, limit, songOf = music::songId, albumOf = music::albumId)
+
+/** The first [limit] that have a name. One more has to be asked for, since the nameless ones count together as one. */
+internal fun List<InsightEntry>.known(limit: Int): List<InsightEntry> = filter { it.label != UNKNOWN_INSIGHT_LABEL }.take(limit)
+
+@Composable
+internal fun RangeTabs(range: InsightsRange, onRange: (InsightsRange) -> Unit) = RelayTabs(
+    InsightsRange.entries.map { it.name.lowercase() },
+    range.ordinal,
+    { onRange(InsightsRange.entries[it]) },
+    inset = 0.dp,
+    description = { "Show $it insights" },
+)
+
+/** Two halves of a page: below each other, or side by side when the screen lies sideways. */
+@Composable
+internal fun Sides(left: @Composable ColumnScope.() -> Unit, right: @Composable ColumnScope.() -> Unit) {
+    if (LocalLandscape.current) {
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column(Modifier.weight(1f), content = left)
+            Column(Modifier.weight(1f), content = right)
+        }
+    } else {
+        Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            left()
+            right()
+        }
+    }
+}
+
+/** Opens [place] when it is tapped. What isn't in the library any more leads nowhere. */
+@Composable
+private fun <T : Any> Modifier.opens(description: String, place: T?, onOpen: (T) -> Unit): Modifier =
+    if (place == null) this else tapAndHold(description, { onOpen(place) })
+
+@Composable
+private fun MostPlayedAlbum(entry: InsightEntry, album: AlbumGroup?, onAlbum: (AlbumGroup) -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(1f).opens("Open album ${entry.label}, most played, ${playCount(entry.plays)}", album, onAlbum),
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        AlbumSquare(null, album?.artworkUri, Modifier.fillMaxSize(), entry.label)
+        // White on a dark edge, so the words can be read on every cover.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
+                .padding(start = 14.dp, end = 14.dp, top = 56.dp, bottom = 14.dp),
+        ) {
+            BasicText("most played album", style = RelayType.Metadata.copy(color = Color.White, fontSize = 14.sp))
+            BasicText(
+                entry.label,
+                style = RelayType.HeroTitle.copy(color = Color.White, fontSize = 30.sp, lineHeight = 33.sp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            BasicText(
+                listOfNotNull(album?.artist ?: entry.play.artist, playCount(entry.plays)).joinToString(", "),
+                style = RelayType.Track.copy(color = Color.White, fontWeight = FontWeight.Normal),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Totals(insights: Insights) {
+    BasicText(
+        grouped(insights.plays),
+        style = RelayType.SectionTitle.copy(fontSize = 72.sp, lineHeight = 66.sp),
+        modifier = Modifier.padding(top = 22.dp),
+    )
+    BasicText(
+        (if (insights.plays == 1) "play" else "plays") +
+            if (insights.timedPlays > 0) ", about ${roughTime(insights.estimatedMs)} of music" else "",
+        style = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp),
+    )
+    if (insights.untimedPlays > 0 && insights.timedPlays > 0) {
+        BasicText(
+            "${grouped(insights.untimedPlays)} of them have no known length, so the time leaves them out.",
+            style = RelayType.Metadata,
+            modifier = Modifier.padding(top = 4.dp),
         )
-        ListeningCalendar(insights.listeningDays, nowEpochMs)
+    }
+}
+
+@Composable
+private fun PlayBars(bars: List<PlayBar>) {
+    val most = bars.maxByOrNull { it.plays }?.takeIf { it.plays > 0 } ?: return
+    Row(
+        Modifier.fillMaxWidth().padding(top = 18.dp).height(90.dp).semantics {
+            contentDescription = "Plays over time, most in ${most.label}: ${most.plays}"
+        },
+        horizontalArrangement = Arrangement.spacedBy(if (bars.size > 12) 2.dp else 4.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        bars.forEach { bar ->
+            Spacer(
+                Modifier
+                    .weight(1f)
+                    // A day without plays keeps a thin line, so the days can still be counted.
+                    .height(if (bar.plays == 0) 1.dp else (90.dp * (bar.plays.toFloat() / most.plays)).coerceAtLeast(3.dp))
+                    .background(if (bar.plays == 0) RelayColors.Line else RelayColors.Signal),
+            )
+        }
+    }
+    if (bars.size > 1) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            BasicText(bars.first().label, style = RelayType.Metadata)
+            BasicText(bars.last().label, style = RelayType.Metadata)
+        }
+    }
+}
+
+@Composable
+internal fun Heading(title: String, shown: Boolean = true) {
+    if (shown) BasicText(
+        title,
+        style = RelayType.SectionTitle.copy(fontSize = 28.sp, lineHeight = 30.sp),
+        modifier = Modifier.padding(top = 24.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun SongLine(entry: InsightEntry, song: Track?, onPlay: (() -> Unit)?) {
+    val title = song?.title ?: entry.play.title.orEmpty()
+    val artist = song?.artist ?: entry.play.artist
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+            .then(if (onPlay == null) Modifier else Modifier.tapAndHold("Play $title, ${playCount(entry.plays)}", onPlay))
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AlbumSquare(song?.album ?: title, song?.artworkUri, Modifier.size(60.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            BasicText(title, style = RelayType.Track, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            artist?.let { BasicText(it, style = RelayType.Metadata, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        BasicText(grouped(entry.plays), style = RelayType.Track.copy(color = RelayColors.Muted))
+    }
+}
+
+/** The most played artist is the largest, and each one after it a little smaller. */
+@Composable
+private fun ArtistLine(entry: InsightEntry, index: Int, artist: ArtistGroup?, onArtist: (ArtistGroup) -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 48.dp).opens("Open artist ${entry.label}, ${playCount(entry.plays)}", artist, onArtist),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    val size = (44 - 6 * index).coerceAtLeast(20)
+    BasicText(
+        artist?.name ?: entry.label,
+        style = RelayType.SectionTitle.copy(fontSize = size.sp, lineHeight = (size + 4).sp),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f).padding(end = 12.dp),
+    )
+    BasicText(grouped(entry.plays), style = RelayType.Track.copy(color = RelayColors.Muted, fontSize = 18.sp, fontWeight = FontWeight.Light))
+}
+
+/** A whole row that leads somewhere. The [main] one of a page is filled with the accent colour. */
+@Composable
+internal fun LinkRow(label: String, description: String, main: Boolean = false, onClick: () -> Unit) {
+    val color = if (main) RelayColors.Ink else RelayColors.Paper
+    val style = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp, color = color, fontWeight = if (main) FontWeight.Medium else FontWeight.Light)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .tapAndHold(description, onClick, reaction = RelayReaction(if (main) ReactionGround.ACCENT else ReactionGround.PAGE))
+            .then(if (main) Modifier.background(RelayColors.Signal).padding(horizontal = 14.dp) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(label, style = style, modifier = Modifier.weight(1f))
+        BasicText("›", style = style)
+    }
+}
+
+internal fun playCount(plays: Int): String = if (plays == 1) "1 play" else "${grouped(plays)} plays"
+
+/** 14892 as 14,892. */
+internal fun grouped(number: Int): String = number.toString().reversed().chunked(3).joinToString(",").reversed()
+
+/** Hours, with minutes only while there are few of them; the time is an estimate. */
+internal fun roughTime(totalMs: Long): String {
+    val minutes = totalMs.coerceAtLeast(0) / 60_000
+    val hours = minutes / 60
+    return when {
+        hours >= 10 -> "${grouped(((minutes + 30) / 60).toInt())} h"
+        hours > 0 -> if (minutes % 60 == 0L) "$hours h" else "$hours h ${minutes % 60} min"
+        else -> "$minutes min"
+    }
+}
+
+/** Who is listening, the history from Last.fm, and which days had music. */
+@Composable
+internal fun InsightsProfilePage(
+    played: PlayedLibrary,
+    profile: LocalProfile?,
+    onProfileNameChange: (String) -> Unit,
+    onUnlinkLastFmHistory: (Boolean) -> Unit,
+    onImportLastFmHistory: (() -> Unit)?,
+    importMessage: String?,
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        PageTitle(InsightsPage.PROFILE.title)
+        profile?.let { LocalProfilePanel(it, onProfileNameChange, onUnlinkLastFmHistory) }
+        onImportLastFmHistory?.let { import ->
+            TransportAction(
+                label = "IMPORT LAST.FM HISTORY",
+                description = "Import the latest 1000 Last.fm scrobbles into this device's local history",
+                enabled = true,
+                onClick = import,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+        }
+        importMessage?.let { message ->
+            BasicText(message, style = RelayType.Metadata.copy(color = RelayColors.Muted), modifier = Modifier.padding(top = 8.dp))
+        }
+        val days = remember(played.events, localDay(played.nowEpochMs)) { played.insights(InsightsRange.MONTH, 1).listeningDays }
+        ListeningCalendar(days, played.nowEpochMs)
     }
 }
 
@@ -229,68 +461,11 @@ private fun LocalProfilePanel(
     }
 }
 
-@Composable
-private fun AlbumCharts(
-    events: List<ListeningEvent>,
-    nowEpochMs: Long,
-    range: InsightsRange,
-    specs: List<AlbumChartSpec>,
-    onCreate: (InsightsRange, Int) -> Unit,
-    onRemove: (String) -> Unit,
-    onExport: (AlbumChartSpec) -> Unit,
-) {
-    var size by remember { mutableStateOf(9) }
-    BasicText("album charts", style = RelayType.SectionTitle.copy(fontSize = 28.sp, lineHeight = 30.sp), modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TransportAction(
-            "SIZE · $size",
-            "Set album chart size",
-            true,
-            { size = when (size) { 4 -> 9; 9 -> 16; else -> 4 } },
-            Modifier.weight(1f),
-        )
-        TransportAction(
-            "SAVE $size-ALBUM CHART",
-            "Save a reproducible album chart for the selected time range",
-            events.isNotEmpty(),
-            { onCreate(range, size) },
-            Modifier.weight(1f),
-        )
-    }
-    specs.forEach { spec ->
-        val entries = remember(events, spec, nowEpochMs) { albumChartEntries(events, spec, nowEpochMs) }
-        Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-            BasicText(
-                "${spec.range.label().lowercase()} · ${spec.limit} albums",
-                style = RelayType.Kicker,
-            )
-            if (entries.isEmpty()) {
-                BasicText("No album data for this chart.", style = RelayType.Metadata, modifier = Modifier.padding(top = 4.dp))
-            } else {
-                entries.forEachIndexed { index, entry ->
-                    BasicText(
-                        "${(index + 1).toString().padStart(2, '0')}  ${entry.label}",
-                        style = RelayType.Track,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-            }
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TransportAction("SHARE", "Create and share this album chart", entries.isNotEmpty(), { onExport(spec) }, Modifier.weight(1f))
-                TransportAction("REMOVE", "Remove this saved album chart", true, { onRemove(spec.id) }, Modifier.weight(1f), kind = ActionKind.DELETE)
-            }
-            Rule()
-        }
-    }
-}
-
-/** A four-week, UTC-aligned activity view; detailed daily counts remain available to TalkBack. */
+/** The last four weeks; detailed daily counts remain available to TalkBack. */
 @Composable
 private fun ListeningCalendar(days: List<ListeningDay>, nowEpochMs: Long) {
     val playsByDay = remember(days) { days.associate { it.epochDay to it.plays } }
-    val today = nowEpochMs / DAY_MS
+    val today = localDay(nowEpochMs)
     val start = today - 27
     val peak = playsByDay.values.maxOrNull()?.coerceAtLeast(1) ?: 1
     BasicText("listening calendar", style = RelayType.SectionTitle.copy(fontSize = 28.sp, lineHeight = 30.sp), modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
@@ -311,57 +486,4 @@ private fun ListeningCalendar(days: List<ListeningDay>, nowEpochMs: Long) {
             }
         }
     }
-}
-
-@Composable
-private fun InsightsSection(title: String, entries: List<InsightEntry>) {
-    if (entries.isEmpty()) return
-    BasicText(
-        title.lowercase(),
-        style = RelayType.SectionTitle.copy(fontSize = 28.sp, lineHeight = 30.sp),
-        modifier = Modifier.padding(top = 24.dp, bottom = 4.dp),
-    )
-    entries.forEachIndexed { index, entry ->
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(horizontal = 0.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BasicText(
-                text = (index + 1).toString().padStart(2, '0'),
-                style = RelayType.Utility.copy(color = RelayColors.Muted),
-                modifier = Modifier.width(32.dp),
-            )
-            BasicText(
-                text = entry.label,
-                style = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            BasicText(
-                text = "${entry.plays}",
-                style = RelayType.Metadata.copy(color = RelayColors.Signal),
-                modifier = Modifier.padding(start = 8.dp),
-            )
-        }
-        if (index != entries.lastIndex) Rule()
-    }
-}
-
-private fun InsightsRange.label(): String = when (this) {
-    InsightsRange.WEEK -> "7 DAYS"
-    InsightsRange.MONTH -> "30 DAYS"
-    InsightsRange.YEAR -> "YEAR"
-    InsightsRange.ALL -> "ALL"
-}
-
-private const val DAY_MS = 24 * 60 * 60 * 1000L
-
-/** Hours and minutes; listening time is an estimate, so seconds would imply false precision. */
-internal fun formatListeningTime(totalMs: Long): String {
-    val minutes = (totalMs.coerceAtLeast(0) / 60_000).toInt()
-    return if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
 }

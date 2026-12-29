@@ -42,15 +42,11 @@ import platform.AVFoundation.stringValue
 import platform.CoreMedia.CMTimeGetSeconds
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSData
-import platform.Foundation.NSDate
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSSearchPathDirectory
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
-import platform.Foundation.NSTimeZone
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDomainMask
-import platform.Foundation.dateWithTimeIntervalSince1970
-import platform.Foundation.localTimeZone
 import platform.UIKit.UIApplication
 import platform.posix.memcpy
 
@@ -131,9 +127,6 @@ internal object PhoneDevice : LocalDevice {
     }
 
     override fun secretPlace(service: String): SecretPlace = PhoneSecret(service)
-
-    override fun utcOffsetMs(epochMs: Long): Long =
-        NSTimeZone.localTimeZone.secondsFromGMTForDate(NSDate.dateWithTimeIntervalSince1970(epochMs / 1000.0)) * 1000L
 
     private fun folder(kind: NSSearchPathDirectory): Path =
         (NSSearchPathForDirectoriesInDomains(kind, NSUserDomainMask, true).first() as String).toPath()
