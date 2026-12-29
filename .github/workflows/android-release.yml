@@ -1,5 +1,7 @@
 name: android-release
 
+# Publishes one release with the Android app and the Mac app.
+
 concurrency:
   group: android-release-${{ github.ref }}
   cancel-in-progress: false
@@ -17,19 +19,12 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
 
       - name: Resolve version
         id: version
@@ -60,6 +55,27 @@ jobs:
             exit 1
           fi
 
+  mac:
+    needs: version
+    uses: ./.github/workflows/macos-app.yml
+
+  release:
+    needs: [version, mac]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Write signing config
         env:
           KEYSTORE_B64: ${{ secrets.RELAY_KEYSTORE_B64 }}
@@ -83,7 +99,7 @@ jobs:
         run: ./gradlew :composeApp:desktopTest :androidApp:testDebugUnitTest
 
       - name: Assemble release APK
-        run: ./gradlew :androidApp:assembleRelease -PRELAY_VERSION=${{ steps.version.outputs.version }}
+        run: ./gradlew :androidApp:assembleRelease -PRELAY_VERSION=$VERSION
 
       - name: Verify APK and checksum
         run: |
@@ -91,16 +107,38 @@ jobs:
           test -f "$APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs "$APK" | head -5
-          cp "$APK" "Relay-${{ steps.version.outputs.version }}.apk"
-          sha256sum "Relay-${{ steps.version.outputs.version }}.apk" > "Relay-${{ steps.version.outputs.version }}.apk.sha256"
+          cp "$APK" "Relay-$VERSION.apk"
+          sha256sum "Relay-$VERSION.apk" > "Relay-$VERSION.apk.sha256"
+
+      - name: Get the Mac app
+        uses: actions/download-artifact@v4
+        with:
+          name: relay-macos
+          path: mac
+
+      - name: Name the Mac app and write the notes
+        run: |
+          mv mac/*.dmg "Relay-$VERSION-mac.dmg"
+          sha256sum "Relay-$VERSION-mac.dmg" > "Relay-$VERSION-mac.dmg.sha256"
+          {
+            echo "**Android:** Relay-$VERSION.apk"
+            echo
+            echo "**Mac (Apple silicon):** Relay-$VERSION-mac.dmg. It has no Apple certificate, so macOS stops it the first time. Open it once, then choose System Settings > Privacy & Security > Open Anyway."
+            echo
+            awk -v start="## [$VERSION]" 'index($0, start) == 1 { on = 1; next } /^## \[/ { on = 0 } on' CHANGELOG.md
+          } > notes.md
+          grep -q '^### ' notes.md
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: Relay ${{ steps.version.outputs.version }}
+          tag_name: v${{ env.VERSION }}
+          name: Relay ${{ env.VERSION }}
           prerelease: true
-          generate_release_notes: true
+          body_path: notes.md
+          fail_on_unmatched_files: true
           files: |
-            Relay-${{ steps.version.outputs.version }}.apk
-            Relay-${{ steps.version.outputs.version }}.apk.sha256
+            Relay-${{ env.VERSION }}.apk
+            Relay-${{ env.VERSION }}.apk.sha256
+            Relay-${{ env.VERSION }}-mac.dmg
+            Relay-${{ env.VERSION }}-mac.dmg.sha256

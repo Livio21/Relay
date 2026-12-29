@@ -13,18 +13,20 @@ Start with [the project guide](docs/PROJECT_GUIDE.md) for the module map, runtim
 
 ## Download
 
-Releases are published on the GitHub Releases page as a signed APK with
-SHA-256 checksums. Download the APK and open it on the device; the system
-installer handles the rest.
+Releases are published on the GitHub Releases page with SHA-256 checksums.
+
+- **Android:** download the signed APK and open it on the device; the system
+  installer handles the rest.
+- **Mac (Apple silicon, macOS 11 or later):** download the dmg and drag Relay
+  to Applications. It has no Apple certificate, so macOS stops it the first
+  time: open it once, then choose System Settings > Privacy & Security > Open
+  Anyway. [docs/MACOS.md](docs/MACOS.md) lists what the Mac app lacks.
 
 For a locally built debug APK:
 
 ```sh
 adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```
-
-A desktop build for macOS exists (`./gradlew :desktopApp:packageDmg`) but is
-not yet part of a stable release. See [docs/MACOS.md](docs/MACOS.md).
 
 ## Contributing
 

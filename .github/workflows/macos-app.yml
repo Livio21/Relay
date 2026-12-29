@@ -3,8 +3,9 @@ name: macos-app
 # Builds Relay for Apple silicon Macs. It isn't signed with an Apple certificate, see docs/MACOS.md.
 on:
   push:
-    branches: [macos-app]
+    branches: [main, macos-app]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

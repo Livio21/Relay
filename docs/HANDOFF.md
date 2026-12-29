@@ -2,9 +2,17 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
-## Buttons and touch reaction (2026-12-28, branch `design/controls`)
+## 1.6.0 (2026-12-29)
 
-The owner chose this as the first of six steps to bring the older controls into the design.
+The owner asked for everything on `main` and a release for Android and Mac. The three sections below are what it holds.
+`android-release` is started by hand with the version. It builds the Mac app through `macos-app` first, then the APK, and
+publishes both in one release. There is no iPhone app; `iosMain` holds only the shared code's platform parts.
+
+**Not checked:** the joined version on a phone.
+
+## Menus, buttons and settings (2026-12-28)
+
+The owner chose touch reaction and buttons first, then the other five steps, to bring the older controls into the design.
 
 - **One reaction:** `RelayReaction` in `ui/RelayControls.kt` draws pressed, pointer over and keyboard focus. `RelayTheme` hands it to
   every `clickable`. Don't pass `indication = null` to a control; only areas that close something by a tap beside it have none.
@@ -13,13 +21,18 @@ The owner chose this as the first of six steps to bring the older controls into 
 - **Tests:** `ControlsScreensTest` presses, points at and tabs to every kind. The small cover on the cassette doesn't tilt under the
   mouse; its test had passed only because the old reaction darkened it.
 
-**Not checked:** a phone or a Mac. Run on Linux only.
+- **Settings:** `SettingControls.kt` holds `SwitchRow`, `PickerRow`, `TickRow` and `StepSlider`. They have no side padding of their own.
+- **Sheet:** `RelaySheet.kt` is the one panel for menus and questions.
+- **Lists that can be put in order:** `OrderedRows.kt`, for the queue and playlists.
+- **Messages:** `RelayMessages` says a line, with an undo where one is possible, or asks a question. Ask only before deleting files or a
+  playlist, removing a source and unpairing.
+- **Text:** `RelayField.kt`.
 
-**Next steps, not started:** rows, switches and sliders; one sheet for all menus; queue and playlists; messages and empty pages; sources.
+**Left out:** names on hover for desktop icons, choosing a cover picture from the device, undo after going back to a file's own details.
 
 ## Relay for Mac (2026-12-28)
 
-The owner asked for a macOS build. It is on branch `macos-app`, from 1.5.0; `docs/MACOS.md` says how it is made and what it lacks.
+The owner asked for a macOS build. `docs/MACOS.md` says how it is made and what it lacks.
 
 - **Shared screens:** `RelayAppState.features` holds what a platform can do, all of it by default, and the screens hide the rest.
   Android passes nothing and shows what it did before.
@@ -27,14 +40,13 @@ The owner asked for a macOS build. It is on branch `macos-app`, from 1.5.0; `doc
   settings and the queue, and has a menu bar and keys (space, Escape, Command with P, O, R and the arrows).
 
 - **Desktop view:** columns, a player bar and a full player, chosen by the owner from mockups on 2026-12-28, the bar along the bottom at the owner's wish the same day; see `docs/MACOS.md`.
-  `design/cover-tilt` (bf2ab92) is merged into this branch for it.
 
 **Not checked on a Mac:** all of it so far. It was run on Linux with the same code; AAC, Apple Lossless and AIFF are read by
 macOS and compile only there.
 
-## Cover tilt and materials (2026-12-28, branch `design/cover-tilt`)
+## Cover tilt and materials (2026-12-28)
 
-The owner asked for a cover that tilts, with a material on it, moved by touch and by the phone. Not released.
+The owner asked for a cover that tilts, with a material on it, moved by touch and by the phone.
 
 - **One place:** `TiltingCover` in `CoverTilt.kt` wraps the cover in `CoverAndPicture`, so every layout has it. It only watches
   touches and never takes them, so taps, holds and slides are handled where they were.

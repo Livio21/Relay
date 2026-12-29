@@ -6,8 +6,11 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-29
+
 ### Added
 
+- **Relay for Mac,** for Apple silicon with macOS 11 or later. It plays the music in a folder you choose, with artists, albums and songs in columns, a player bar along the bottom and a full player that grows from the cover. `docs/MACOS.md` lists what it lacks.
 - **The cover tilts** under a finger or the mouse, and with the phone. The side you press sinks.
 - **Cover materials:** CD case (the default), paper sleeve, foil, brushed metal and worn sleeve, each with its own shine. Android versions before 13 show one soft band of light in place of the material.
 - **Cover page** under Settings → appearance, with a live cover to try things on: material, shine, and tilt and speed for touch and for phone movement, each with its own on and off.
