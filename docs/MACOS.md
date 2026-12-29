@@ -64,7 +64,7 @@ On a Mac with JDK 17 and the Android SDK:
 ./gradlew :desktopApp:packageDmg   # desktopApp/build/compose/binaries/main/dmg
 ```
 
-The `macos-app` workflow does the same on GitHub's Mac for every push to `main`, and `android-release` puts that dmg in the
+The `macos-app` workflow does the same on GitHub's Mac for every push to `main` or `test`, and `android-release` puts that dmg in the
 release beside the APK. The app has no Apple certificate, so macOS stops it the first time:
 open it once, then choose **System Settings > Privacy & Security > Open Anyway**.
 
