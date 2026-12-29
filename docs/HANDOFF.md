@@ -2,11 +2,22 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Relay for iPhone (2026-12-29)
+
+The owner asked for an iPhone app. `docs/IOS.md` says how it is made and what it lacks.
+
+- **Shared with the Mac:** the player, library, saved data and app state moved from `desktopApp` to `composeApp/.../host`, and the
+  sound code to `audio/`. The Mac app keeps its window, menus, file access and JNI bridge.
+- **`HostFeature.MUSIC_FOLDER`** is a folder the person picks. The iPhone lacks it, so the screens offer adding songs instead.
+- **Swift stays small:** `PhoneRelay` takes a `SoundOutput`, which `RelaySound.swift` fills with the C functions, so Kotlin needs no cinterop.
+
+**Not checked:** a real iPhone. See the end of `docs/IOS.md`.
+
 ## 1.6.0 (2026-12-29)
 
 The owner asked for everything on `main` and a release for Android and Mac. The three sections below are what it holds.
 `android-release` is started by hand with the version. It builds the Mac app through `macos-app` first, then the APK, and
-publishes both in one release. There is no iPhone app; `iosMain` holds only the shared code's platform parts.
+publishes both in one release. The iPhone app came after it.
 
 **Not checked:** the joined version on a phone.
 
@@ -55,7 +66,7 @@ The owner asked for a cover that tilts, with a material on it, moved by touch an
   visualiser are drawn on the travelling cover too, so nothing appears after it lands.
 - **Phone movement:** `PhoneMovement` is the only platform part. Android reads the game rotation sensor (no permission), only while
   the player is in view and the app is in front. `PhoneLevel` makes a new way of holding the phone level after a few seconds.
-  Desktop and iOS have no sensor part; there the mouse or a finger tilts the cover.
+  The iPhone reads CoreMotion. Desktop has no sensor part; there the mouse tilts the cover.
 - **Reduced motion** (the phone's or Relay's) keeps the cover flat. The material stays.
 - **Options:** `CoverScreen.kt`, a page of its own behind Settings → appearance. `CoverTurn` holds on, degrees and speed, once for
   touch and once for phone movement. The cover on the page shows each change by moving to its corners once.

@@ -1,16 +1,24 @@
 # Relay for Mac
 
 `desktopApp` is Relay for Apple silicon Macs with macOS 11 or later. It shows the same screens as the Android app, from
-`composeApp`, so a change there reaches both. What only a computer needs is in `desktopApp`:
+`composeApp`, so a change there reaches both. The player, the library and the saved data are shared with the iPhone app.
+What only a computer needs is in `desktopApp`:
 
 | File | What it does |
 | --- | --- |
 | `Main.kt` | The window, the menu bar, and `RelayAppState` and `RelayAppActions` for the shared screens |
-| `DesktopRelay.kt` | Joins the library, the player and what is saved |
-| `DesktopLibrary.kt` | Reads the songs, tags and covers in the music folder |
-| `DesktopPlayerEngine.kt` | The queue, repeat, and going on to the next song |
-| `NativeAudio.kt`, `cpp/relay_audio.c` | The sound: miniaudio for MP3, FLAC and WAV, macOS itself for AAC, Apple Lossless and AIFF |
-| `DesktopStore.kt` | Settings, likes, playlists, lyrics, plays and the queue, in `~/Library/Application Support/Relay/relay.json` |
+| `ComputerDevice.kt` | The files, tags and folders of a computer |
+| `NativeAudio.kt`, `cpp/relay_audio_jni.c` | Hands the shared sound code to Kotlin |
+
+And shared with the iPhone app, see `docs/IOS.md`:
+
+| Place | What it does |
+| --- | --- |
+| `composeApp/.../host/LocalRelay.kt` | Joins the library, the player and what is saved |
+| `composeApp/.../host/LocalLibrary.kt` | Reads the songs, tags and covers in the music folder |
+| `composeApp/.../host/LocalPlayerEngine.kt` | The queue, repeat, and going on to the next song |
+| `composeApp/.../host/Saved.kt` | Settings, likes, playlists, lyrics, plays and the queue, on the Mac in `~/Library/Application Support/Relay/relay.json` |
+| `audio/relay_audio.c` | The sound: miniaudio for MP3, FLAC and WAV, Apple's own code for AAC, Apple Lossless and AIFF |
 
 `RelayAppState.features` says which `HostFeature`s a platform has. The shared screens hide the rest, so a feature that comes
 to the Mac later only has to be added to that set and given its actions.

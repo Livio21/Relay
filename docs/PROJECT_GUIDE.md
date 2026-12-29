@@ -34,8 +34,11 @@ androidApp/MainActivity or desktopApp/Main
 | `androidApp/.../library` | Local SAF folder scanning, Room user-library database, backups, automatic backup worker, and Relay storage directories. |
 | `androidApp/.../metadata`, `lyrics`, `lastfm` | Network integrations and Last.fm persistence/tracking. |
 | `androidApp/.../extension` | Android-only signed catalog fetching, verification, APK source loading, and `ExtensionSourceCoordinator` (search/browse aggregation plus just-in-time stream/download resolution). Source authors: see `docs/SOURCE_API.md`. |
-| `desktopApp/src/main/kotlin` | macOS desktop launcher, `DesktopPlayerEngine`, and native-library loading. |
-| `desktopApp/src/main/cpp` | Narrow miniaudio/JNI bridge. Keep audio-callback work small and allocation-free. |
+| `composeApp/src/commonMain/.../host` | Player, library and saved data of the Mac and iPhone apps. |
+| `desktopApp/src/main/kotlin` | macOS launcher, the computer's files and tags, and native-library loading. |
+| `iosApp`, `composeApp/src/iosMain/.../phone` | iPhone launcher, files and tags, lock screen. See `docs/IOS.md`. |
+| `audio` | The miniaudio code of the Mac and iPhone apps. Keep audio-callback work small and allocation-free. |
+| `desktopApp/src/main/cpp` | JNI bridge to `audio`. |
 | `relay-extension-template` | Standalone desktop source-extension starter repository and static catalog/signing template. |
 | `IMPLEMENTATION_PLAN.md` | Ordered work and phase gates. |
 
@@ -44,7 +47,7 @@ androidApp/MainActivity or desktopApp/Main
 ### Add a playback behavior
 
 1. Add the cross-platform behavior to `composeApp/.../playback/PlayerEngine.kt` only when both platforms need it.
-2. Implement it in `AndroidPlayerEngine` and `DesktopPlayerEngine`.
+2. Implement it in `AndroidPlayerEngine` and `LocalPlayerEngine`.
 3. Add the UI intent to `RelayAppActions` and render it in the shared UI.
 4. Keep Android media-session work in `PlaybackService`.
 
@@ -101,7 +104,7 @@ export JAVA_HOME=/Library/Java/JavaVirtualMachines/amazon-corretto-17.jdk/Conten
 
 - Android is the primary working app.
 - macOS has a first app for local music with the shared screens; `docs/MACOS.md` lists what it lacks.
-- iOS targets exist in shared code, but there is no iOS app launcher yet.
+- The iPhone app plays its own folder only; `docs/IOS.md` lists what it lacks.
 - Remote music sources remain extensions, not a built-in core source.
 
 ## Rules that prevent regressions

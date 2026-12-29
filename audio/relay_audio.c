@@ -1,13 +1,13 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
-#include <jni.h>
+#include "relay_audio.h"
 #include <stdlib.h>
 #include <string.h>
 
 #ifdef __APPLE__
 #include <AudioToolbox/AudioToolbox.h>
 
-/* AAC and Apple Lossless, which miniaudio doesn't read: macOS decodes them from the file kept in memory. */
+/* AAC and Apple Lossless, which miniaudio doesn't read: the system decodes them from the file kept in memory. */
 typedef struct {
     ma_data_source_base base;
     unsigned char* bytes;
@@ -129,7 +129,7 @@ static system_source* source_open(const char* path) {
 /* The last moments of sound, for the pictures of the music. A power of two. */
 #define HEARD_FRAMES 16384
 
-typedef struct {
+struct relay_audio {
     ma_context context;
     ma_bool32 has_context;
     ma_engine engine;
@@ -145,7 +145,7 @@ typedef struct {
 #ifdef __APPLE__
     system_source* source;
 #endif
-} relay_audio;
+};
 
 /* Keeps what is about to sound, then applies Relay's own volume, so the pictures don't shrink with it. */
 static void on_sound(void* data, float* frames, ma_uint64 count) {
@@ -175,12 +175,38 @@ static void unload(relay_audio* audio) {
 #endif
 }
 
-#define CALL(type, name) JNIEXPORT type JNICALL Java_dev_relay_music_desktop_NativeAudio_##name
-#define WITH_SOUND(handle) relay_audio* audio = (relay_audio*)handle; if (audio == NULL || !audio->has_sound)
+#define WITHOUT_SOUND(audio) ((audio) == NULL || !(audio)->has_sound)
 
-CALL(jlong, create)(JNIEnv* env, jobject self) {
+#ifdef MA_APPLE_MOBILE
+/*
+ * On an iPhone the app itself says when Relay takes over the sound, so that opening Relay doesn't stop what another app plays.
+ * miniaudio leaves the audio session alone, and the device runs only while a song does.
+ */
+static ma_result open_context(ma_context* context) {
+    ma_context_config config = ma_context_config_init();
+    config.coreaudio.sessionCategory = ma_ios_session_category_none;
+    config.coreaudio.noAudioSessionActivate = MA_TRUE;
+    config.coreaudio.noAudioSessionDeactivate = MA_TRUE;
+    return ma_context_init(NULL, 0, &config, context);
+}
+
+/* With the screen off, iOS asks for 4096 frames at a time. An audio unit that allows fewer goes silent then. */
+static bool allow_long_slices(ma_engine* engine) {
+    AudioUnit unit = (AudioUnit)ma_engine_get_device(engine)->coreaudio.audioUnitPlayback;
+    UInt32 frames = 0;
+    UInt32 size = sizeof(frames);
+    if (AudioUnitGetProperty(unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &frames, &size) != noErr) return false;
+    if (frames >= 4096) return true;
+    frames = 4096;
+    if (AudioUnitUninitialize(unit) != noErr) return false;
+    OSStatus set = AudioUnitSetProperty(unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &frames, sizeof(frames));
+    return AudioUnitInitialize(unit) == noErr && set == noErr;
+}
+#endif
+
+relay_audio* relay_audio_create(void) {
     relay_audio* audio = calloc(1, sizeof(relay_audio));
-    if (audio == NULL) return 0;
+    if (audio == NULL) return NULL;
     audio->speed = 1;
     audio->heard_volume = 1;
     ma_atomic_float_set(&audio->volume, 1);
@@ -191,18 +217,27 @@ CALL(jlong, create)(JNIEnv* env, jobject self) {
     if (getenv("RELAY_AUDIO_NULL") != NULL) {
         ma_backend none = ma_backend_null;
         audio->has_context = ma_context_init(&none, 1, NULL, &audio->context) == MA_SUCCESS;
-        if (audio->has_context) config.pContext = &audio->context;
     }
+#ifdef MA_APPLE_MOBILE
+    else audio->has_context = open_context(&audio->context) == MA_SUCCESS;
+    config.noAutoStart = MA_TRUE;
+#endif
+    if (audio->has_context) config.pContext = &audio->context;
     if (ma_engine_init(&config, &audio->engine) != MA_SUCCESS) {
         if (audio->has_context) ma_context_uninit(&audio->context);
         free(audio);
-        return 0;
+        return NULL;
     }
-    return (jlong)audio;
+#ifdef MA_APPLE_MOBILE
+    if (audio->context.backend == ma_backend_coreaudio && !allow_long_slices(&audio->engine)) {
+        relay_audio_destroy(audio);
+        return NULL;
+    }
+#endif
+    return audio;
 }
 
-CALL(void, destroy)(JNIEnv* env, jobject self, jlong handle) {
-    relay_audio* audio = (relay_audio*)handle;
+void relay_audio_destroy(relay_audio* audio) {
     if (audio == NULL) return;
     unload(audio);
     ma_engine_uninit(&audio->engine);
@@ -210,87 +245,88 @@ CALL(void, destroy)(JNIEnv* env, jobject self, jlong handle) {
     free(audio);
 }
 
-/* The path comes as UTF-8 with a closing zero, because JNI's own text differs from it for some characters. */
-CALL(jboolean, load)(JNIEnv* env, jobject self, jlong handle, jbyteArray path) {
-    relay_audio* audio = (relay_audio*)handle;
-    if (audio == NULL) return JNI_FALSE;
+bool relay_audio_load(relay_audio* audio, const char* path) {
+    if (audio == NULL || path == NULL) return false;
     unload(audio);
-    jbyte* name = (*env)->GetByteArrayElements(env, path, NULL);
-    if (name == NULL) return JNI_FALSE;
     ma_uint32 flags = MA_SOUND_FLAG_NO_SPATIALIZATION;
-    audio->has_sound = ma_sound_init_from_file(&audio->engine, (const char*)name, flags, NULL, NULL, &audio->sound) == MA_SUCCESS;
+    audio->has_sound = ma_sound_init_from_file(&audio->engine, path, flags, NULL, NULL, &audio->sound) == MA_SUCCESS;
 #ifdef __APPLE__
-    if (!audio->has_sound && (audio->source = source_open((const char*)name)) != NULL) {
+    if (!audio->has_sound && (audio->source = source_open(path)) != NULL) {
         audio->has_sound = ma_sound_init_from_data_source(&audio->engine, audio->source, flags, NULL, &audio->sound) == MA_SUCCESS;
         if (!audio->has_sound) unload(audio);
     }
 #endif
-    (*env)->ReleaseByteArrayElements(env, path, name, JNI_ABORT);
-    if (!audio->has_sound) return JNI_FALSE;
+    if (!audio->has_sound) return false;
     audio->rate = 0;
     audio->length = 0;
     ma_sound_get_data_format(&audio->sound, NULL, NULL, &audio->rate, NULL, 0);
     /* Counted once: for an MP3 this reads through the whole file. */
     ma_sound_get_length_in_pcm_frames(&audio->sound, &audio->length);
-    if (audio->rate == 0) { unload(audio); return JNI_FALSE; }
+    if (audio->rate == 0) { unload(audio); return false; }
     ma_sound_set_pitch(&audio->sound, audio->speed);
-    return JNI_TRUE;
+    return true;
 }
 
-CALL(void, play)(JNIEnv* env, jobject self, jlong handle) { WITH_SOUND(handle) return; ma_sound_start(&audio->sound); }
-CALL(void, pause)(JNIEnv* env, jobject self, jlong handle) { WITH_SOUND(handle) return; ma_sound_stop(&audio->sound); }
+bool relay_audio_play(relay_audio* audio) {
+    if (WITHOUT_SOUND(audio)) return false;
+#ifdef MA_APPLE_MOBILE
+    if (ma_engine_start(&audio->engine) != MA_SUCCESS) return false;
+#endif
+    return ma_sound_start(&audio->sound) == MA_SUCCESS;
+}
 
-CALL(void, seek)(JNIEnv* env, jobject self, jlong handle, jlong ms) {
-    WITH_SOUND(handle) return;
+void relay_audio_pause(relay_audio* audio) {
+    if (audio == NULL) return;
+    if (audio->has_sound) ma_sound_stop(&audio->sound);
+#ifdef MA_APPLE_MOBILE
+    ma_engine_stop(&audio->engine);
+#endif
+}
+
+void relay_audio_seek(relay_audio* audio, int64_t ms) {
+    if (WITHOUT_SOUND(audio)) return;
     ma_sound_seek_to_pcm_frame(&audio->sound, (ma_uint64)ms * audio->rate / 1000);
     /* A sound that reached its end would otherwise start over from the beginning. */
     ma_atomic_exchange_32(&audio->sound.atEnd, MA_FALSE);
 }
 
-CALL(jlong, position)(JNIEnv* env, jobject self, jlong handle) {
+int64_t relay_audio_position(relay_audio* audio) {
     ma_uint64 frame = 0;
-    WITH_SOUND(handle) return 0;
+    if (WITHOUT_SOUND(audio)) return 0;
     ma_sound_get_cursor_in_pcm_frames(&audio->sound, &frame);
-    return (jlong)(frame * 1000 / audio->rate);
+    return (int64_t)(frame * 1000 / audio->rate);
 }
 
-CALL(jlong, duration)(JNIEnv* env, jobject self, jlong handle) {
-    WITH_SOUND(handle) return 0;
-    return (jlong)(audio->length * 1000 / audio->rate);
+int64_t relay_audio_duration(relay_audio* audio) {
+    return WITHOUT_SOUND(audio) ? 0 : (int64_t)(audio->length * 1000 / audio->rate);
 }
 
-CALL(jboolean, ended)(JNIEnv* env, jobject self, jlong handle) {
-    WITH_SOUND(handle) return JNI_FALSE;
-    return ma_sound_at_end(&audio->sound) ? JNI_TRUE : JNI_FALSE;
+bool relay_audio_ended(relay_audio* audio) {
+    return !WITHOUT_SOUND(audio) && ma_sound_at_end(&audio->sound);
 }
 
-CALL(void, speed)(JNIEnv* env, jobject self, jlong handle, jfloat speed) {
-    relay_audio* audio = (relay_audio*)handle;
+void relay_audio_speed(relay_audio* audio, float speed) {
     if (audio == NULL) return;
     audio->speed = speed;
     if (audio->has_sound) ma_sound_set_pitch(&audio->sound, speed);
 }
 
-CALL(void, volume)(JNIEnv* env, jobject self, jlong handle, jfloat volume) {
-    relay_audio* audio = (relay_audio*)handle;
+void relay_audio_volume(relay_audio* audio, float volume) {
     if (audio != NULL) ma_atomic_float_set(&audio->volume, volume);
 }
 
-CALL(jint, soundRate)(JNIEnv* env, jobject self, jlong handle) {
-    relay_audio* audio = (relay_audio*)handle;
-    return audio == NULL ? 0 : (jint)ma_engine_get_sample_rate(&audio->engine);
+int32_t relay_audio_sound_rate(relay_audio* audio) {
+    return audio == NULL ? 0 : (int32_t)ma_engine_get_sample_rate(&audio->engine);
 }
 
-/* Fills [out] with the newest frames, left and right in turn, and answers how many there have been in all. */
-CALL(jlong, sound)(JNIEnv* env, jobject self, jlong handle, jshortArray out) {
-    relay_audio* audio = (relay_audio*)handle;
-    if (audio == NULL) return 0;
+int64_t relay_audio_sound(relay_audio* audio, int16_t* out, int32_t frames) {
+    if (audio == NULL || frames <= 0) return 0;
     ma_uint64 total = ma_atomic_uint64_get(&audio->heard_total);
-    ma_uint64 wanted = (ma_uint64)(*env)->GetArrayLength(env, out) / 2;
+    ma_uint64 wanted = (ma_uint64)frames;
     if (wanted > total || wanted > HEARD_FRAMES / 2) return 0;
     ma_uint64 first = (total - wanted) % HEARD_FRAMES;
     ma_uint64 straight = ma_min(wanted, HEARD_FRAMES - first);
-    (*env)->SetShortArrayRegion(env, out, 0, (jsize)straight * 2, audio->heard + first * 2);
-    if (straight < wanted) (*env)->SetShortArrayRegion(env, out, (jsize)straight * 2, (jsize)(wanted - straight) * 2, audio->heard);
-    return (jlong)total;
+    memcpy(out, audio->heard + first * 2, (size_t)straight * 2 * sizeof(short));
+    if (straight < wanted) memcpy(out + straight * 2, audio->heard, (size_t)(wanted - straight) * 2 * sizeof(short));
+    return (int64_t)total;
 }

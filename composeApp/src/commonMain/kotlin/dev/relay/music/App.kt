@@ -582,7 +582,8 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                 )
 
                 LibraryUiState.Ready -> if (state.tracks.isEmpty()) {
-                    LibraryMessage("No music found in the Relay music folder.", "LOOK AGAIN", actions.onRetry)
+                    if (HostFeature.MUSIC_FOLDER in state.features) LibraryMessage("No music found in the Relay music folder.", "LOOK AGAIN", actions.onRetry)
+                    else LibraryMessage("No songs yet. Add them here, or put them in Relay's folder in the Files app.", "ADD SONGS", actions.onChooseStorageRoot)
                 } else {
                     val openAlbum = page.albumKey?.let { key -> allAlbums.firstOrNull { it.key == key } }
                     val openArtist = page.artistKey?.let { key -> allArtists.firstOrNull { it.key == key } }

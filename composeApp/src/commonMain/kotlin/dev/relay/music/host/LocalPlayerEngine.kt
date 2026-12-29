@@ -1,4 +1,4 @@
-package dev.relay.music.desktop
+package dev.relay.music.host
 
 import dev.relay.music.model.Track
 import dev.relay.music.playback.PlaybackState
@@ -6,8 +6,7 @@ import dev.relay.music.playback.PlayerEngine
 import dev.relay.music.playback.RepeatMode
 import dev.relay.music.playback.SoundMemory
 import dev.relay.music.wallpaper.WallpaperAudioFrame
-import java.io.File
-import java.net.URI
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,16 +16,39 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-internal class DesktopPlayerEngine(
-    audioFactory: () -> DesktopAudio = { NativeAudio() },
-) : PlayerEngine {
-    private val audio: DesktopAudio?
+/** One song at a time, from a file on this device. Its functions may be called from any thread. */
+interface LocalAudio : AutoCloseable {
+    /** Opens the song at a file URI, and answers false when it can't. */
+    fun load(uri: String): Boolean
+    fun play()
+    fun pause()
+    fun seekTo(positionMs: Long)
+    fun positionMs(): Long
+    fun durationMs(): Long
+    fun setPlaybackSpeed(speed: Float)
+    fun ended(): Boolean = durationMs() > 0 && positionMs() >= durationMs()
+
+    /** From 0 to 1, for Relay alone; the device's own volume stays as it is. */
+    fun setVolume(volume: Float) = Unit
+
+    /** Frames per second of what [latestSound] gives. */
+    val soundRate: Int get() = 0
+
+    /** Fills [frames] with the newest sound, left and right in turn, and answers how many frames there have been in all. */
+    fun latestSound(frames: ShortArray): Long = 0
+}
+
+/** Plays a queue of songs that are files on this device, one after the other. */
+class LocalPlayerEngine(audioFactory: () -> LocalAudio) : PlayerEngine {
+    private val audio: LocalAudio?
+    private val lock = newLock()
     private var loaded = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutableState: MutableStateFlow<PlaybackState>
     override val state: StateFlow<PlaybackState>
         get() = mutableState
 
+    private val soundLock = newLock()
     private val sound = SoundMemory(seconds = 2)
     private val newestSound = ShortArray(SOUND_FRAMES * 2)
     private var soundTotal = 0L
@@ -44,7 +66,7 @@ internal class DesktopPlayerEngine(
         val audioResult = runCatching(audioFactory)
         audio = audioResult.getOrNull()
         mutableState = MutableStateFlow(
-            PlaybackState(error = audioResult.exceptionOrNull()?.usefulMessage()?.let { "Desktop audio is unavailable: $it" }),
+            PlaybackState(error = audioResult.exceptionOrNull()?.usefulMessage()?.let { "Sound is unavailable: $it" }),
         )
         scope.launch {
             while (true) {
@@ -54,8 +76,7 @@ internal class DesktopPlayerEngine(
         }
     }
 
-    @Synchronized
-    override fun setQueue(tracks: List<Track>, startIndex: Int, playWhenReady: Boolean, startPositionMs: Long) {
+    override fun setQueue(tracks: List<Track>, startIndex: Int, playWhenReady: Boolean, startPositionMs: Long): Unit = lock.holding {
         val previous = mutableState.value
         if (tracks.isEmpty() || startIndex !in tracks.indices) {
             loaded = false
@@ -64,12 +85,11 @@ internal class DesktopPlayerEngine(
             return
         }
         val backend = audio ?: run {
-            mutableState.value = previous.copy(error = previous.error ?: "Desktop audio is unavailable.")
+            mutableState.value = previous.copy(error = previous.error ?: "Sound is unavailable.")
             return
         }
         val track = tracks[startIndex]
-        val file = runCatching { File(URI(track.playbackUri)) }.getOrNull()?.takeIf(File::isFile)
-        loaded = file != null && backend.load(file)
+        loaded = backend.load(track.playbackUri)
         if (!loaded) {
             backend.pause()
             mutableState.value = previous.copy(
@@ -100,8 +120,7 @@ internal class DesktopPlayerEngine(
     }
 
     /** The queue around the song that is on, which plays on without a gap. */
-    @Synchronized
-    fun rearrangeQueue(tracks: List<Track>, currentIndex: Int) {
+    fun rearrangeQueue(tracks: List<Track>, currentIndex: Int): Unit = lock.holding {
         val current = mutableState.value
         val same = current.currentTrack?.playbackUri
         if (loaded && same != null && tracks.getOrNull(currentIndex)?.playbackUri == same) {
@@ -111,8 +130,7 @@ internal class DesktopPlayerEngine(
         }
     }
 
-    @Synchronized
-    override fun play() {
+    override fun play(): Unit = lock.holding {
         if (mutableState.value.currentTrack == null || audio == null) return
         if (!loaded) return setQueue(mutableState.value.queue, mutableState.value.currentIndex, playWhenReady = true)
         if (mutableState.value.durationMs > 0 && mutableState.value.positionMs >= mutableState.value.durationMs) {
@@ -122,14 +140,12 @@ internal class DesktopPlayerEngine(
         mutableState.value = mutableState.value.copy(isPlaying = true, positionMs = audio.positionMs())
     }
 
-    @Synchronized
-    override fun pause() {
+    override fun pause(): Unit = lock.holding {
         audio?.pause()
         mutableState.value = mutableState.value.copy(isPlaying = false, positionMs = audio?.positionMs() ?: 0)
     }
 
-    @Synchronized
-    override fun seekTo(positionMs: Long) {
+    override fun seekTo(positionMs: Long): Unit = lock.holding {
         val state = mutableState.value
         if (state.currentTrack == null || audio == null) return
         val position = positionMs.coerceIn(0, state.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)
@@ -137,8 +153,7 @@ internal class DesktopPlayerEngine(
         mutableState.value = state.copy(positionMs = position)
     }
 
-    @Synchronized
-    override fun seekToIndex(index: Int) {
+    override fun seekToIndex(index: Int): Unit = lock.holding {
         val current = mutableState.value
         if (index in current.queue.indices) setQueue(current.queue, index, playWhenReady = current.isPlaying)
     }
@@ -146,18 +161,15 @@ internal class DesktopPlayerEngine(
     override fun skipNext() = move(1)
     override fun skipPrevious() = move(-1)
 
-    @Synchronized
-    override fun setRepeatMode(mode: RepeatMode) {
+    override fun setRepeatMode(mode: RepeatMode): Unit = lock.holding {
         mutableState.value = mutableState.value.copy(repeatMode = mode)
     }
 
-    @Synchronized
-    override fun setShuffleEnabled(enabled: Boolean) {
+    override fun setShuffleEnabled(enabled: Boolean): Unit = lock.holding {
         mutableState.value = mutableState.value.copy(shuffleEnabled = enabled)
     }
 
-    @Synchronized
-    override fun setPlaybackSpeed(speed: Float) {
+    override fun setPlaybackSpeed(speed: Float): Unit = lock.holding {
         audio?.setPlaybackSpeed(speed)
     }
 
@@ -171,7 +183,7 @@ internal class DesktopPlayerEngine(
     /** What is sounding now, for the pictures of the music. */
     fun soundFrame(): WallpaperAudioFrame {
         val backend = audio?.takeIf { mutableState.value.isPlaying } ?: return WallpaperAudioFrame.Silent
-        synchronized(sound) {
+        soundLock.holding {
             val rate = backend.soundRate
             val total = backend.latestSound(newestSound)
             if (rate == 0 || total == 0L) return WallpaperAudioFrame.Silent
@@ -185,14 +197,12 @@ internal class DesktopPlayerEngine(
         }
     }
 
-    @Synchronized
-    override fun release() {
+    override fun release(): Unit = lock.holding {
         scope.cancel()
         audio?.close()
     }
 
-    @Synchronized
-    internal fun pollPlayback() {
+    fun pollPlayback(): Unit = lock.holding {
         val backend = audio ?: return
         val current = mutableState.value
         if (!current.isPlaying || current.currentTrack == null) return
@@ -213,15 +223,14 @@ internal class DesktopPlayerEngine(
         }
     }
 
-    @Synchronized
-    private fun move(delta: Int) {
+    private fun move(delta: Int): Unit = lock.holding {
         val current = mutableState.value
         val target = manualMoveTarget(current.currentIndex, current.queue.size, delta, current.repeatMode == RepeatMode.ALL) ?: return
         setQueue(current.queue, target, playWhenReady = current.isPlaying)
     }
 }
 
-internal fun completionTarget(currentIndex: Int, queueSize: Int, repeatMode: RepeatMode): Int? = when {
+fun completionTarget(currentIndex: Int, queueSize: Int, repeatMode: RepeatMode): Int? = when {
     currentIndex !in 0 until queueSize -> null
     repeatMode == RepeatMode.ONE -> currentIndex
     currentIndex + 1 < queueSize -> currentIndex + 1
@@ -229,7 +238,7 @@ internal fun completionTarget(currentIndex: Int, queueSize: Int, repeatMode: Rep
     else -> null
 }
 
-internal fun manualMoveTarget(currentIndex: Int, queueSize: Int, delta: Int, wrap: Boolean): Int? {
+fun manualMoveTarget(currentIndex: Int, queueSize: Int, delta: Int, wrap: Boolean): Int? {
     if (currentIndex !in 0 until queueSize || queueSize == 0) return null
     val target = currentIndex + delta
     if (target in 0 until queueSize) return target

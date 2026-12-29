@@ -31,9 +31,9 @@ class NativeAudioTest {
     @Test
     fun aFileThatIsNoSongIsRefused() {
         val file = File(folder, "words.mp3").apply { writeText("not music") }
-        assertFalse(audio.load(file))
-        assertFalse(audio.load(File(folder, "missing.mp3")))
-        assertTrue(audio.load(song()), "a song still opens after one that didn't")
+        assertFalse(audio.load(file.toURI().toString()))
+        assertFalse(audio.load(File(folder, "missing.mp3").toURI().toString()))
+        assertTrue(audio.load(song().toURI().toString()), "a song still opens after one that didn't")
     }
 
     /** What macOS reads for Relay; afconvert comes with every Mac. */
@@ -50,7 +50,7 @@ class NativeAudioTest {
     }
 
     private fun plays(file: File) {
-        assertTrue(audio.load(file), "${file.name} opens")
+        assertTrue(audio.load(file.toURI().toString()), "${file.name} opens")
         assertTrue(abs(audio.durationMs() - 2_000) < 120, "${file.name} lasts ${audio.durationMs()}")
         assertEquals(0, audio.positionMs())
         audio.play()

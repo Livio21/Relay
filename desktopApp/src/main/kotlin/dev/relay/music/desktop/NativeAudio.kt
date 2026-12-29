@@ -1,32 +1,17 @@
 package dev.relay.music.desktop
 
+import dev.relay.music.host.LocalAudio
 import java.io.File
+import java.net.URI
 
-/** One song at a time, from a file on this computer. */
-internal interface DesktopAudio : AutoCloseable {
-    fun load(file: File): Boolean
-    fun play()
-    fun pause()
-    fun seekTo(positionMs: Long)
-    fun positionMs(): Long
-    fun durationMs(): Long
-    fun setPlaybackSpeed(speed: Float)
-    fun ended(): Boolean = durationMs() > 0 && positionMs() >= durationMs()
-
-    /** From 0 to 1, for Relay alone; the computer's own volume stays as it is. */
-    fun setVolume(volume: Float) = Unit
-
-    /** Frames per second of what [latestSound] gives. */
-    val soundRate: Int get() = 0
-
-    /** Fills [frames] with the newest sound, left and right in turn, and answers how many frames there have been in all. */
-    fun latestSound(frames: ShortArray): Long = 0
-}
-
-internal class NativeAudio : DesktopAudio {
+internal class NativeAudio : LocalAudio {
     private var handle = create().also { check(it != 0L) { "Could not open an audio device." } }
 
-    @Synchronized override fun load(file: File): Boolean = handle != 0L && load(handle, file.absolutePath.toByteArray() + 0)
+    @Synchronized override fun load(uri: String): Boolean {
+        val file = runCatching { File(URI(uri)) }.getOrNull()?.takeIf(File::isFile) ?: return false
+        return handle != 0L && load(handle, file.path.toByteArray() + 0)
+    }
+
     @Synchronized override fun play() { if (handle != 0L) play(handle) }
     @Synchronized override fun pause() { if (handle != 0L) pause(handle) }
     @Synchronized override fun seekTo(positionMs: Long) { if (handle != 0L) seek(handle, positionMs.coerceAtLeast(0)) }

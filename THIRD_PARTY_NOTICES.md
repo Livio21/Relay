@@ -44,7 +44,7 @@ for transport, navigation and section actions. Theme packs cannot supply icons.
 
 | Work | Location | License |
 | --- | --- | --- |
-| miniaudio (single-file C audio library) | `desktopApp/src/main/cpp/miniaudio.h` | Public domain or MIT-0, at the recipient's choice (dual statement embedded in the file header and at the end of the file). |
+| miniaudio (single-file C audio library) | `audio/miniaudio.h` | Public domain or MIT-0, at the recipient's choice (dual statement embedded in the file header and at the end of the file). |
 
 ## Build-time tooling
 

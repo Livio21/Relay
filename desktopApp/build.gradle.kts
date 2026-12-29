@@ -25,7 +25,9 @@ val compileNativeAudio = tasks.register<Exec>("compileNativeAudio") {
     val javaInclude = javaToolchains.launcherFor {
         languageVersion.set(JavaLanguageVersion.of(17))
     }.get().metadata.installationPath.asFile.resolve("include")
-    val sources = fileTree("src/main/cpp")
+    // The sound itself is shared with the iPhone app.
+    val sound = rootProject.file("audio")
+    val sources = files(fileTree("src/main/cpp"), fileTree(sound))
     val output = nativeOutput.get().file(System.mapLibraryName("relay_audio")).asFile
     inputs.files(sources)
     outputs.file(output)
@@ -33,8 +35,8 @@ val compileNativeAudio = tasks.register<Exec>("compileNativeAudio") {
     commandLine(
         if (onMac) listOf("clang", "-dynamiclib", "-arch", "arm64", "-mmacosx-version-min=11.0") else listOf("cc", "-shared", "-fPIC"),
     )
-    args("-O2", "-I$javaInclude", "-I${javaInclude.resolve(if (onMac) "darwin" else "linux")}")
-    args("-o", output, file("src/main/cpp/relay_audio.c"))
+    args("-O2", "-I$sound", "-I$javaInclude", "-I${javaInclude.resolve(if (onMac) "darwin" else "linux")}")
+    args("-o", output, file("src/main/cpp/relay_audio_jni.c"), sound.resolve("relay_audio.c"))
     args(
         if (onMac) listOf("AudioToolbox", "AudioUnit", "CoreAudio", "CoreFoundation").flatMap { listOf("-framework", it) }
         else listOf("-lm", "-lpthread", "-ldl"),

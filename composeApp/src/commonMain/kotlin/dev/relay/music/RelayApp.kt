@@ -39,7 +39,12 @@ import dev.relay.music.ui.applyThemePack
 import androidx.compose.ui.graphics.ImageBitmap
 
 /** Parts of Relay that not every device it runs on has yet. What is missing is left out of the menus. */
-enum class HostFeature { SOUND_EFFECTS, TRACKING, EDIT_DETAILS, FIND_DETAILS, FIND_LYRICS, BACKUP, DOWNLOADS, SOURCES }
+enum class HostFeature {
+    SOUND_EFFECTS, TRACKING, EDIT_DETAILS, FIND_DETAILS, FIND_LYRICS, BACKUP, DOWNLOADS, SOURCES,
+
+    /** The person chooses the folder with the music. Without it Relay has its own, and [RelayAppActions.onChooseStorageRoot] adds songs. */
+    MUSIC_FOLDER,
+}
 
 /** Everything Relay renders. Platform hosts assemble this from their own services and storage. */
 data class RelayAppState(

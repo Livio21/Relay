@@ -26,8 +26,14 @@ kotlin {
             jvmTarget.set(JvmTarget.JVM_17)
         }
     }
-    iosArm64()
-    iosSimulatorArm64()
+    // What the Xcode project in iosApp links, on a Mac.
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.binaries.framework {
+            baseName = "RelayShared"
+            isStatic = true
+            binaryOption("bundleId", "dev.relay.music.shared")
+        }
+    }
     jvmToolchain(17)
 
     sourceSets {
@@ -37,7 +43,8 @@ kotlin {
             implementation(libs.coil.compose)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
-            implementation(libs.okio)
+            // Its file paths are part of what the Mac and iPhone apps hand over.
+            api(libs.okio)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

@@ -217,7 +217,7 @@ internal fun SettingsScreen(
                 MetadataSettings(incompleteTrackCount, metadataFillProgress, onFillMetadata, onReviewIncomplete)
             }
             SettingsSubmenu.STORAGE -> {
-                StorageSettings(settings, settings.storageRootUri != null, onChooseStorageRoot, offlineDownloads, onDeleteDownload, onDeleteAllDownloads, onDownloadLimitChange, onDownloadAutoCleanupChange, onEvictExceededDownloads, songsToFixCount, songFixProgress, onFixSongDetails, HostFeature.DOWNLOADS in features)
+                StorageSettings(settings, settings.storageRootUri != null, onChooseStorageRoot, offlineDownloads, onDeleteDownload, onDeleteAllDownloads, onDownloadLimitChange, onDownloadAutoCleanupChange, onEvictExceededDownloads, songsToFixCount, songFixProgress, onFixSongDetails, HostFeature.DOWNLOADS in features, HostFeature.MUSIC_FOLDER in features)
             }
             SettingsSubmenu.BACKUP -> {
                 BackupSettings(settings, onBackupExport, onBackupImport, onBackupScheduleChange, onAutoBackupExpiryChange)
@@ -1058,6 +1058,7 @@ internal fun StorageSettings(
     songFixProgress: String? = null,
     onFixSongDetails: () -> Unit = {},
     downloadsMusic: Boolean = true,
+    choosesFolder: Boolean = true,
 ) {
     val totalDownloadBytes = downloads.sumOf { it.sizeBytes }
     val limitGb = settings.downloadStorageLimitGb
@@ -1066,13 +1067,14 @@ internal fun StorageSettings(
 
     Column {
         BasicText(
-            if (!downloadsMusic) "Relay lists and plays the music in this folder and the folders inside it."
+            if (!choosesFolder) "Relay plays the songs in its own folder. In the Files app it is under On My iPhone, and songs you put there show up here."
+            else if (!downloadsMusic) "Relay lists and plays the music in this folder and the folders inside it."
             else if (hasStorageRoot) "Relay indexes music and downloads here. Sync and backups remain separate." else "Choose a Relay folder for music, downloads, sync, and backups.",
             style = RelayType.Metadata,
         )
         TransportAction(
-            if (hasStorageRoot) "CHANGE FOLDER" else "CHOOSE FOLDER",
-            "Choose Relay storage folder",
+            if (!choosesFolder) "ADD SONGS" else if (hasStorageRoot) "CHANGE FOLDER" else "CHOOSE FOLDER",
+            if (choosesFolder) "Choose Relay storage folder" else "Add songs to Relay",
             true,
             onChooseStorageRoot,
             Modifier.fillMaxWidth().padding(top = 16.dp),

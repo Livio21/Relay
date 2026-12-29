@@ -1,2 +1,2 @@
 gradlew.bat text eol=crlf
-desktopApp/src/main/cpp/miniaudio.h -whitespace
+audio/miniaudio.h -whitespace

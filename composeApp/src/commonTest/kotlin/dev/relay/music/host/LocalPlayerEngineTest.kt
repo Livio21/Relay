@@ -1,14 +1,13 @@
-package dev.relay.music.desktop
+package dev.relay.music.host
 
 import dev.relay.music.model.Track
 import dev.relay.music.playback.RepeatMode
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class DesktopPlayerEngineTest {
+class LocalPlayerEngineTest {
     @Test
     fun completionAndManualNavigationRespectRepeatModes() {
         assertEquals(1, completionTarget(0, 2, RepeatMode.OFF))
@@ -22,11 +21,8 @@ class DesktopPlayerEngineTest {
     @Test
     fun emptyQueueIsIdleAndSkippingWhilePausedStaysPaused() {
         val audio = FakeAudio()
-        val engine = DesktopPlayerEngine { audio }
-        val files = List(2) { File.createTempFile("relay-desktop-test-$it", ".mp3").apply { deleteOnExit() } }
-        val tracks = files.mapIndexed { index, file ->
-            Track("$index", "desktop-local", file.toURI().toString(), "Track $index", "Artist")
-        }
+        val engine = LocalPlayerEngine { audio }
+        val tracks = songs(2)
         engine.setQueue(tracks, 0, playWhenReady = false)
         engine.skipNext()
         assertEquals(1, engine.state.value.currentIndex)
@@ -42,11 +38,8 @@ class DesktopPlayerEngineTest {
     @Test
     fun completedTrackAdvancesAndRepeatOneRestarts() {
         val audio = FakeAudio()
-        val engine = DesktopPlayerEngine { audio }
-        val files = List(2) { File.createTempFile("relay-desktop-complete-$it", ".mp3").apply { deleteOnExit() } }
-        val tracks = files.mapIndexed { index, file ->
-            Track("$index", "desktop-local", file.toURI().toString(), "Track $index", "Artist")
-        }
+        val engine = LocalPlayerEngine { audio }
+        val tracks = songs(2)
         engine.setQueue(tracks, 0, playWhenReady = true)
         audio.position = audio.duration
         engine.pollPlayback()
@@ -64,7 +57,7 @@ class DesktopPlayerEngineTest {
     @Test
     fun aQueueChangedAroundTheSongLetsItPlayOn() {
         val audio = FakeAudio()
-        val engine = DesktopPlayerEngine { audio }
+        val engine = LocalPlayerEngine { audio }
         val tracks = songs(3)
         engine.setQueue(tracks, 0, playWhenReady = true)
         audio.position = 4_000
@@ -82,10 +75,10 @@ class DesktopPlayerEngineTest {
     @Test
     fun aSongThatCannotBeOpenedIsPassedOver() {
         val audio = FakeAudio()
-        val engine = DesktopPlayerEngine { audio }
+        val engine = LocalPlayerEngine { audio }
         val tracks = songs(3)
         engine.setQueue(tracks, 0, playWhenReady = true)
-        audio.refuses = File(java.net.URI(tracks[1].playbackUri))
+        audio.refuses = tracks[1].playbackUri
         audio.position = audio.duration
         engine.pollPlayback()
         assertEquals(2, engine.state.value.currentIndex)
@@ -101,18 +94,17 @@ class DesktopPlayerEngineTest {
     }
 
     private fun songs(count: Int) = List(count) {
-        val file = File.createTempFile("relay-desktop-songs-$it", ".mp3").apply { deleteOnExit() }
-        Track("$it", "desktop-local", file.toURI().toString(), "Track $it", "Artist")
+        Track("$it", "local", "file:///$it.mp3", "Track $it", "Artist")
     }
 
-    private class FakeAudio : DesktopAudio {
+    private class FakeAudio : LocalAudio {
         var loads = 0
-        var refuses: File? = null
+        var refuses: String? = null
         var duration = 10_000L
         var position = 0L
         var closed = false
 
-        override fun load(file: File): Boolean { position = 0; loads++; return file != refuses }
+        override fun load(uri: String): Boolean { position = 0; loads++; return uri != refuses }
         override fun play() = Unit
         override fun pause() = Unit
         override fun seekTo(positionMs: Long) { position = positionMs }

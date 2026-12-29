@@ -6,6 +6,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Relay for iPhone,** for iOS 16 or later, with the same screens. It plays the songs in its own folder, also in the background, with the lock screen's controls. `docs/IOS.md` lists what it lacks and how it gets onto an iPhone.
+
 ## [1.6.0] - 2026-12-29
 
 ### Added

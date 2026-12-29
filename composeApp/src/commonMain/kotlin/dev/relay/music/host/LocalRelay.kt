@@ -1,4 +1,4 @@
-package dev.relay.music.desktop
+package dev.relay.music.host
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -23,23 +23,57 @@ import dev.relay.music.playback.unshuffledQueue
 import dev.relay.music.settings.RelaySettings
 import dev.relay.music.settings.activeShuffleProfile
 import dev.relay.music.trackKey
-import java.io.File
-import java.net.URI
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okio.FileSystem
+import okio.Path
+import okio.Path.Companion.toPath
 
-/** Relay on a computer: the library, the player and what is saved, joined for the window that shows them. */
-internal class DesktopRelay(
-    folder: File,
+/** What Relay asks of the computer or iPhone it runs on when it plays the songs in a folder there. */
+interface LocalDevice {
+    val files: FileSystem
+    /** For reading and writing files. */
+    val io: CoroutineDispatcher
+    val sourceId: String
+    /** The folder with the songs until the person chooses another; null when there is none. */
+    val musicFolder: Path?
+    /** Endings, in small letters, of the files this device can play. */
+    val playable: Set<String>
+
+    fun uri(path: Path): String
+    fun path(uri: String): Path
+
+    /** What a song is known by from one start to the next. */
+    fun songId(path: Path): String
+
+    /** What the file says about itself. It may throw: the song is then listed under the file's name. */
+    fun tags(path: Path): SongTags
+
+    /** The picture's pixels as ARGB, made small, or null when it can't be read. */
+    fun smallPixels(picture: ByteArray): IntArray?
+
+    /** True where a deleted file goes to a Trash it can be taken out of. */
+    val hasTrash: Boolean
+    fun delete(path: Path): Boolean
+    fun utcOffsetMs(epochMs: Long): Long
+}
+
+/** Relay on a computer or an iPhone: the library, the player and what is saved, joined for the screens. */
+class LocalRelay(
+    folder: Path,
+    val device: LocalDevice,
     private val scope: CoroutineScope,
-    val engine: DesktopPlayerEngine = DesktopPlayerEngine(),
+    val engine: LocalPlayerEngine,
 ) {
-    val store = DesktopStore(folder)
-    private val reader = DesktopLibrary(folder)
+    val store = RelayStore(device.files, folder)
+    private val reader = LocalLibrary(folder, device)
     private val data get() = store.data
 
     var settings by mutableStateOf(data.relaySettings())
@@ -69,10 +103,14 @@ internal class DesktopRelay(
     val playlistTracks by derivedStateOf { data.playlists.associate { it.id to it.songs.mapNotNull(byKey::get) } }
     val flags by derivedStateOf { data.flags.mapValues { it.value.asFlags() } }
     val listeningEvents by derivedStateOf { data.plays.map(SavedPlay::asEvent) }
-    val musicRoot: File? get() = data.musicRoot?.let(::File) ?: File(System.getProperty("user.home"), "Music").takeIf(File::isDirectory)
+    val musicRoot: Path? get() = data.musicRoot?.toPath() ?: device.musicFolder
+
+    init {
+        if (data.musicRoot == null) settings = settings.copy(storageRootUri = device.musicFolder?.let(device::uri))
+    }
 
     fun start() {
-        if (data.createdAtEpochMs == 0L) store.update { copy(createdAtEpochMs = System.currentTimeMillis()) }
+        if (data.createdAtEpochMs == 0L) store.update { copy(createdAtEpochMs = epochMs()) }
         engine.setVolume(data.volume)
         engine.setPlaybackSpeed(settings.playbackSpeed)
         engine.setRepeatMode(data.queue.repeat)
@@ -96,16 +134,16 @@ internal class DesktopRelay(
                     if (restoreQueue) restoreQueue()
                 },
                 onFailure = { error ->
-                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    if (error is CancellationException) throw error
                     library = LibraryUiState.Error(error.message ?: "Could not read the music folder.")
                 },
             )
         }
     }
 
-    fun changeMusicRoot(root: File) {
-        store.update { copy(musicRoot = root.absolutePath) }
-        settings = settings.copy(storageRootUri = root.toURI().toString())
+    fun changeMusicRoot(root: Path) {
+        store.update { copy(musicRoot = root.toString()) }
+        settings = settings.copy(storageRootUri = data.relaySettings().storageRootUri)
         clearQueue()
         found = emptyList()
         readLibrary()
@@ -204,11 +242,11 @@ internal class DesktopRelay(
         if (playback.queue.isNotEmpty()) engine.rearrangeQueue(playback.queue.map { byKey[trackKey(it)] ?: it }, playback.currentIndex)
     }
 
-    /** Moves the files to the Trash, and the songs leave the queue and the playlists. */
-    fun trash(songs: List<Track>, toTrash: (File) -> Boolean) {
+    /** Deletes the files, and the songs leave the queue and the playlists. */
+    fun delete(songs: List<Track>) {
         scope.launch {
-            val gone = withContext(Dispatchers.IO) {
-                songs.filter { track -> runCatching { toTrash(File(URI(track.playbackUri))) }.getOrDefault(false) }.mapTo(hashSetOf(), ::trackKey)
+            val gone = withContext(device.io) {
+                songs.filter { track -> runCatching { device.delete(device.path(track.playbackUri)) }.getOrDefault(false) }.mapTo(hashSetOf(), ::trackKey)
             }
             if (gone.isNotEmpty()) {
                 removeAllFromQueue(playback.queue, playback.currentIndex, gone)?.let { if (it.queue.isEmpty()) clearQueue() else applyQueueEdit(it) }
@@ -216,7 +254,7 @@ internal class DesktopRelay(
                 found = found.filterNot { trackKey(it) in gone }
                 store.update { without(gone) }
             }
-            messages.say(trashMessage(songs.size, gone.size), long = gone.size < songs.size)
+            messages.say(deletedMessage(songs.size, gone.size, device.hasTrash), long = gone.size < songs.size)
         }
     }
 
@@ -233,15 +271,21 @@ internal class DesktopRelay(
         lyricsKey = key
         lyrics = data.lyrics[key]
         if (lyrics == null) scope.launch {
-            val beside = withContext(Dispatchers.IO) {
+            val beside = withContext(device.io) {
                 runCatching {
-                    val song = File(URI(track.playbackUri))
-                    song.resolveSibling("${song.nameWithoutExtension}.lrc").takeIf { it.isFile && it.length() < MAX_LYRICS_BYTES }?.readText()
+                    val song = device.path(track.playbackUri)
+                    readText(song.parent!! / "${song.name.substringBeforeLast('.')}.lrc")
                 }.getOrNull()
             }
             if (lyricsKey == key && lyrics == null) lyrics = beside
         }
     }
+
+    /** What a text file such as lyrics holds, or null when it is missing or far too long for that. */
+    fun readText(file: Path): String? = runCatching {
+        val size = device.files.metadata(file).size ?: 0
+        if (size < MAX_LYRICS_BYTES) device.files.read(file) { readUtf8() } else null
+    }.getOrNull()
 
     fun saveLyrics(track: Track, text: String) {
         val key = trackKey(track)
@@ -251,7 +295,9 @@ internal class DesktopRelay(
         store.update { copy(lyrics = if (clean == null) lyrics - key else lyrics + (key to clean)) }
     }
 
-    // Volume and sleep
+    // Sound and sleep
+
+    fun playPause() = if (playback.isPlaying) engine.pause() else engine.play()
 
     fun changeVolume(by: Int) {
         store.update { copy(volume = (volume + by).coerceIn(0, 100)) }
@@ -263,7 +309,7 @@ internal class DesktopRelay(
         sleepTimer = timer
         engine.stopAfterSong = timer == SleepTimer.END_OF_TRACK
         val wait = timer.durationMs ?: return
-        sleepsAtMs = System.currentTimeMillis() + wait
+        sleepsAtMs = epochMs() + wait
         sleeping = scope.launch {
             delay(wait)
             engine.pause()
@@ -271,7 +317,7 @@ internal class DesktopRelay(
         }
     }
 
-    fun sleepLeftMs(): Long? = if (sleepTimer.durationMs == null) null else (sleepsAtMs - System.currentTimeMillis()).coerceAtLeast(0)
+    fun sleepLeftMs(): Long? = if (sleepTimer.durationMs == null) null else (sleepsAtMs - epochMs()).coerceAtLeast(0)
 
     /** Moves the time on, counts what was listened to, and saves now and then. */
     private suspend fun followSong() {
@@ -279,9 +325,10 @@ internal class DesktopRelay(
         var heard = ScrobbleListenTimer()
         var counted = false
         var step = 0
+        val started = TimeSource.Monotonic.markNow()
         while (true) {
             val state = playback
-            val now = System.nanoTime() / 1_000_000
+            val now = started.elapsedNow().inWholeMilliseconds
             positionMs = engine.livePositionMs()
             if (engine.songsStarted != song) {
                 song = engine.songsStarted
@@ -292,13 +339,13 @@ internal class DesktopRelay(
             val track = state.currentTrack
             if (!counted && track != null && ScrobbleRule.isEligible(state.durationMs, heard.listenedMs(now))) {
                 counted = true
-                store.update { withPlay(track, System.currentTimeMillis(), state.durationMs) }
+                store.update { withPlay(track, epochMs(), state.durationMs) }
             }
             if (sleepTimer == SleepTimer.END_OF_TRACK && !engine.stopAfterSong) sleepTimer = SleepTimer.OFF
             if (++step % SAVE_EVERY == 0) {
                 rememberQueue()
                 val latest = data
-                withContext(Dispatchers.IO) { runCatching { store.write(latest) } }
+                withContext(device.io) { runCatching { store.write(latest) } }
             }
             delay(if (state.isPlaying) FOLLOW_MS else IDLE_FOLLOW_MS)
         }
@@ -311,21 +358,32 @@ internal class DesktopRelay(
         if (queue != data.queue) store.update { copy(queue = queue) }
     }
 
-    fun close() {
+    fun save() {
         rememberQueue()
         runCatching { store.write() }
+    }
+
+    fun close() {
+        save()
         engine.release()
     }
 }
 
-internal fun trashMessage(asked: Int, moved: Int): String = when {
-    moved == 0 -> "The computer wouldn't let Relay move ${if (asked == 1) "this file" else "these files"} to the Trash."
-    moved < asked -> "Moved $moved of $asked songs to the Trash. The computer wouldn't let Relay move the others."
-    moved == 1 -> "Moved 1 song to the Trash."
-    else -> "Moved $moved songs to the Trash."
+fun deletedMessage(asked: Int, gone: Int, toTrash: Boolean): String {
+    val refused = "Relay wasn't allowed to ${if (toTrash) "move" else "delete"}"
+    val end = if (toTrash) " to the Trash." else "."
+    val did = if (toTrash) "Moved" else "Deleted"
+    return when {
+        gone == 0 -> "$refused ${if (asked == 1) "this file" else "these files"}$end"
+        gone < asked -> "$did $gone of $asked songs$end $refused the others."
+        gone == 1 -> "$did 1 song$end"
+        else -> "$did $gone songs$end"
+    }
 }
+
+internal fun epochMs(): Long = Clock.System.now().toEpochMilliseconds()
 
 private const val FOLLOW_MS = 100L
 private const val IDLE_FOLLOW_MS = 200L
 private const val SAVE_EVERY = 20
-private const val MAX_LYRICS_BYTES = 256 * 1024
+private const val MAX_LYRICS_BYTES = 256 * 1024L
