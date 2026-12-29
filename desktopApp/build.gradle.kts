@@ -62,7 +62,8 @@ compose.desktop {
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg)
             packageName = "Relay"
             description = "Relay music player"
-            modules("jdk.unsupported")
+            // The last two are for going online, which the packaged Java leaves out otherwise.
+            modules("jdk.unsupported", "java.net.http", "jdk.crypto.ec")
             // Mirrors RELAY_VERSION's numeric triple (see gradle.properties).
             packageVersion = providers.gradleProperty("RELAY_VERSION").get().removeSuffix("-SNAPSHOT")
             macOS {

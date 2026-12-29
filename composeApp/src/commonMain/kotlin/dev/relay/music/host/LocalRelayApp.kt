@@ -11,7 +11,6 @@ import dev.relay.music.HostFeature
 import dev.relay.music.RelayApp
 import dev.relay.music.RelayAppActions
 import dev.relay.music.RelayAppState
-import dev.relay.music.lastfm.LastFmConnectionState
 import dev.relay.music.model.LocalProfile
 import dev.relay.music.playback.appendToQueue
 import dev.relay.music.playback.insertInQueue
@@ -27,7 +26,6 @@ class LocalHost(
     /** Chooses the folder with the songs, or adds songs to Relay's own folder where [HostFeature.MUSIC_FOLDER] is missing. */
     val onChooseMusic: () -> Unit,
     val onImportLyrics: () -> Unit,
-    val onOpenUrl: (String) -> Unit,
     val changesVolume: Boolean,
     val deletes: Boolean = true,
 )
@@ -64,16 +62,18 @@ fun LocalRelayApp(
             playlists = relay.playlists,
             playlistTracks = relay.playlistTracks,
             metadataIgnoredTrackKeys = emptySet(),
-            lyricsText = relay.lyrics,
-            lyricsTrackKey = relay.lyricsKey,
-            lyricsMessage = null,
-            lastFmConnectionState = LastFmConnectionState.SETUP_REQUIRED,
-            lastFmErrorMessage = null,
+            lyricsText = relay.lyrics.text,
+            lyricsTrackKey = relay.lyrics.trackKey,
+            lyricsMessage = relay.lyrics.message,
+            lastFmConnectionState = relay.tracking.lastFm.connectionState,
+            lastFmErrorMessage = relay.tracking.lastFm.errorMessage,
+            lastFmHistoryImportMessage = relay.tracking.lastFm.historyImportMessage,
+            listenBrainz = relay.tracking.listenBrainz.state,
             repositoryCatalogs = emptyMap(),
             repositoryMessages = emptyMap(),
             volume = store.data.volume.takeIf { host.changesVolume },
             window = window,
-            localProfile = LocalProfile(store.data.profileName, store.data.createdAtEpochMs),
+            localProfile = LocalProfile(store.data.profileName, store.data.createdAtEpochMs, store.data.lastFmUsername),
             listeningEvents = relay.listeningEvents,
             nowEpochMs = now,
             utcOffsetMs = relay.device.utcOffsetMs(now),
@@ -113,12 +113,16 @@ fun LocalRelayApp(
             onDeleteTracks = relay::delete.takeIf { host.deletes },
             onSearchMetadata = { _, _, _ -> },
             onMetadataReviewIgnored = {},
-            onLoadLyrics = relay::loadLyrics,
-            onSaveLyrics = relay::saveLyrics,
-            onFetchLyrics = {},
+            onLoadLyrics = relay.lyrics::load,
+            onSaveLyrics = relay.lyrics::save,
+            onFetchLyrics = relay.lyrics::fetch,
             onImportLyricsFile = host.onImportLyrics,
             onSelectSleepTimer = relay::sleep,
-            onLastFmAction = {},
+            onLastFmAction = relay.tracking.lastFm::handleAction,
+            onImportLastFmHistory = relay.tracking.lastFm::importHistory,
+            onUnlinkLastFmHistory = relay.tracking.lastFm::unlink,
+            onConnectListenBrainz = relay.tracking.listenBrainz::connect,
+            onDisconnectListenBrainz = relay.tracking.listenBrainz::disconnect,
             onProfileNameChange = { name -> store.update { copy(profileName = name.trim().take(40)) } },
             onBackActionChanged = onBack,
             onAudioSettingsChange = relay::changeSettings,
@@ -136,7 +140,7 @@ fun LocalRelayApp(
             onEnqueue = { songs -> relay.applyQueueEdit(appendToQueue(playback.queue, playback.currentIndex, songs)) },
             onInsertInQueue = { songs, at -> relay.applyQueueEdit(insertInQueue(playback.queue, playback.currentIndex, at, songs)) },
             onApplyThemePack = { id -> relay.changeSettings(relay.settings.copy(activeThemePackId = id)) },
-            onOpenExternalUrl = { url -> if (url.startsWith("https://")) host.onOpenUrl(url) },
+            onOpenExternalUrl = { url -> if (url.startsWith("https://")) relay.device.openPage(url) },
             onVolumeStep = relay::changeVolume,
             onAppearanceChange = { relay.changeSettings(relay.settings.copy(appearance = it)) },
         ),

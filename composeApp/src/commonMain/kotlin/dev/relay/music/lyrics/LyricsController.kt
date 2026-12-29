@@ -5,23 +5,28 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.relay.music.model.Track
 import dev.relay.music.model.parseLrc
-import dev.relay.music.platform.UserMessenger
+import dev.relay.music.trackKey
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+
+/** Where a device keeps the words of a song. */
+interface LyricsStore {
+    suspend fun read(track: Track): String?
+
+    /** An empty [text] means that the words were taken out. */
+    suspend fun save(track: Track, text: String)
+}
 
 /**
- * Owns the lyrics state for the currently displayed track: local load, manual save,
- * and network fetch. File import/export stay with the host (they need launchers);
- * they hand their content to [save].
+ * The words of the song on screen: what is saved, what was typed or read from a file, and what is
+ * found online. Files are read and written by the app around it, which hands their text to [save].
  */
 class LyricsController(
     private val scope: CoroutineScope,
-    private val dao: dev.relay.music.library.UserLibraryDao,
-    private val lyricsApi: LyricsApi,
-    private val messenger: UserMessenger,
-    private val trackKeyOf: (Track) -> String,
+    private val store: LyricsStore,
+    private val find: suspend (Track) -> Result<FoundLyrics>,
+    private val say: (String) -> Unit,
+    private val onFailed: (Throwable) -> Unit = {},
 ) {
     var text by mutableStateOf<String?>(null)
         private set
@@ -31,44 +36,35 @@ class LyricsController(
         private set
 
     fun load(track: Track) {
-        val key = trackKeyOf(track)
+        val key = trackKey(track)
         if (trackKey == key) return
         trackKey = key
         text = null
         message = null
         scope.launch {
-            text = withContext(Dispatchers.IO) { dao.lyrics(track.sourceId, track.id)?.content }
+            val kept = store.read(track)
+            // Another song, or words saved in the meantime, are not written over.
+            if (trackKey == key && text == null) text = kept
         }
     }
 
     fun save(track: Track, content: String) {
-        val key = trackKeyOf(track)
-        trackKey = key
+        trackKey = trackKey(track)
         text = content.trim().takeIf { it.isNotEmpty() }
         message = null
-        scope.launch(Dispatchers.IO) {
-            dao.saveLyrics(
-                dev.relay.music.library.TrackLyricsEntity(
-                    track.sourceId,
-                    track.id,
-                    content.trim(),
-                    "local",
-                    System.currentTimeMillis(),
-                ),
-            )
-        }
+        scope.launch { store.save(track, content.trim()) }
     }
 
     fun fetch(track: Track) {
         if (track.title.isBlank() || track.artist.isBlank()) return
-        val key = trackKeyOf(track)
+        val key = trackKey(track)
         trackKey = key
         message = "Fetching lyrics…"
         scope.launch {
-            lyricsApi.fetch(track).fold(
+            find(track).fold(
                 onSuccess = { found ->
                     if (trackKey != key) return@fold
-                    val kept = withContext(Dispatchers.IO) { dao.lyrics(track.sourceId, track.id)?.content }
+                    val kept = store.read(track)
                     if (trackKey != key) return@fold
                     // Words that are saved already only make way for ones that scroll with the song.
                     if (kept.isNullOrBlank() || (found.timed && parseLrc(kept) == null)) {
@@ -77,14 +73,14 @@ class LyricsController(
                     } else {
                         message = if (parseLrc(kept) != null) "This song already has synced lyrics." else "No synced lyrics found. Yours are kept."
                     }
-                    messenger.info(message.orEmpty())
+                    say(message.orEmpty())
                 },
                 onFailure = { error ->
                     if (trackKey == key) {
                         message = error.message ?: "Could not fetch lyrics."
-                        messenger.info(message.orEmpty())
+                        say(message.orEmpty())
                     }
-                    messenger.quietError("Lyrics fetch failed", error)
+                    onFailed(error)
                 },
             )
         }

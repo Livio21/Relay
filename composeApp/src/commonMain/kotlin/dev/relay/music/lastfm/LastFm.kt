@@ -1,5 +1,6 @@
 package dev.relay.music.lastfm
 
+import kotlinx.serialization.Serializable
 import okio.ByteString.Companion.encodeUtf8
 
 enum class LastFmConnectionState {
@@ -10,6 +11,7 @@ enum class LastFmConnectionState {
     ERROR,
 }
 
+@Serializable
 data class PendingScrobble(
     val id: String,
     val artist: String,

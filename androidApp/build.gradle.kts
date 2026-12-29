@@ -1,12 +1,5 @@
 import java.util.Properties
 
-val localProperties = Properties().apply {
-    rootProject.file("local.properties")
-        .takeIf { it.isFile }
-        ?.inputStream()
-        ?.use(::load)
-}
-
 // Version single source: RELAY_VERSION in gradle.properties (see IMPLEMENTATION_PLAN.md Phase 10).
 val relayVersion = providers.gradleProperty("RELAY_VERSION").get()
 val relayVersionParts = relayVersion.removeSuffix("-SNAPSHOT").split('.').map { it.toInt() }
@@ -21,8 +14,6 @@ val keystoreProperties = Properties().apply {
         ?.inputStream()
         ?.use(::load)
 }
-
-fun buildConfigString(value: String): String = "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
 plugins {
     alias(libs.plugins.android.application)
@@ -40,16 +31,6 @@ android {
         targetSdk = 36
         versionCode = relayVersionCode
         versionName = relayVersion
-        buildConfigField(
-            "String",
-            "LASTFM_API_KEY",
-            buildConfigString(localProperties.getProperty("LASTFM_API_KEY").orEmpty()),
-        )
-        buildConfigField(
-            "String",
-            "LASTFM_SHARED_SECRET",
-            buildConfigString(localProperties.getProperty("LASTFM_SHARED_SECRET").orEmpty()),
-        )
     }
 
     signingConfigs {

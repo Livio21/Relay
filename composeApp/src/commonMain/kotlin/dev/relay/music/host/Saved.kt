@@ -4,7 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.relay.music.extension.builtInThemePacks
+import dev.relay.music.lastfm.PendingScrobble
 import dev.relay.music.model.ListeningEvent
+import dev.relay.music.model.ListeningOrigin
 import dev.relay.music.model.MetadataOverride
 import dev.relay.music.model.Track
 import dev.relay.music.model.TrackFlags
@@ -38,6 +40,10 @@ data class SavedData(
     val details: Map<String, SavedDetails> = emptyMap(),
     val queue: SavedQueue = SavedQueue(),
     val plays: List<SavedPlay> = emptyList(),
+    /** Whose history was brought in from Last.fm. The sign-in itself is with the device's own secrets, never here. */
+    val lastFmUsername: String? = null,
+    /** What was heard but has not reached a tracking service yet, by the service's name. */
+    val waitingListens: Map<String, List<PendingScrobble>> = emptyMap(),
 )
 
 /** The part of [RelaySettings] this version of Relay uses. */
@@ -101,8 +107,10 @@ data class SavedPlay(
     val artist: String? = null,
     val album: String? = null,
     val durationMs: Long? = null,
+    val origin: ListeningOrigin = ListeningOrigin.LOCAL,
+    val fingerprint: String? = null,
 ) {
-    fun asEvent() = ListeningEvent(sourceId, trackId, at, title, artist, album, durationMs)
+    fun asEvent() = ListeningEvent(sourceId, trackId, at, title, artist, album, durationMs, origin, fingerprint)
 }
 
 fun RelaySettings.toSaved() = SavedSettings(
@@ -187,6 +195,18 @@ fun SavedPlaylist.moving(from: Int, to: Int, exists: (String) -> Boolean): Saved
 fun SavedData.withPlay(track: Track, atEpochMs: Long, durationMs: Long) = copy(
     plays = (plays + SavedPlay(track.sourceId, track.id, atEpochMs, track.title, track.artist, track.album, durationMs)).takeLast(MAX_PLAYS),
 )
+
+/** Puts what another service remembers between Relay's own plays. The oldest go first when there are too many. */
+fun SavedData.withImportedPlays(events: List<ListeningEvent>) = copy(
+    plays = (plays + events.map { SavedPlay(it.sourceId, it.trackId, it.playedAtEpochMs, it.title, it.artist, it.album, it.durationMs, it.origin, it.identityFingerprint) })
+        .sortedBy(SavedPlay::at)
+        .takeLast(MAX_PLAYS),
+)
+
+fun SavedData.changeWaitingListens(service: String, change: (List<PendingScrobble>) -> List<PendingScrobble>): SavedData {
+    val left = change(waitingListens[service].orEmpty())
+    return copy(waitingListens = if (left.isEmpty()) waitingListens - service else waitingListens + (service to left))
+}
 
 /** Keeps [SavedData] in one readable file. Call it from the app's main thread; [write] may run on any. */
 class RelayStore(private val files: FileSystem, private val folder: Path) {

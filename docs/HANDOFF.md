@@ -2,6 +2,23 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Online lyrics and tracking in the shared code (2026-12-29)
+
+The owner asked why the Mac and iPhone apps lag behind. Online lyrics and Last.fm moved from `androidApp` to `composeApp`, and
+ListenBrainz came beside Last.fm.
+
+- **`online/OnlineClient`** is the one HTTP client, on ktor: OkHttp on Android, Java's own on the Mac, Darwin on the iPhone.
+- **`tracking/`** holds `ListenTracker`, which decides what counts as a listen, and `TrackingService`, one per service. A new
+  service needs a `TrackingApi` and an `AccountStore`.
+- **Hosts:** Android keeps Room and Keystore behind small stores. The Mac and iPhone share `host/LocalTracking`, with waiting
+  plays in `relay.json` and the secret in the Keychain, never in that file.
+- **Changed:** a play waits only for services connected at that time. Before, plays also waited for a Last.fm that wasn't connected.
+- **Keys:** `writeBuildKeys` reads `LASTFM_API_KEY` and `LASTFM_SHARED_SECRET` from `local.properties` or the environment.
+  GitHub's builds had none until now, which is why the tracking page had no button. The owner still has to add the secrets.
+
+**Not checked:** a phone, a Mac or an iPhone, and the real services. LRCLIB and ListenBrainz can't be reached from the build
+computer, so their answers are tested from samples.
+
 ## Repairs, synced lyrics and the beat (2026-12-29)
 
 The owner picked these from a map of the whole app, in this order. Each is its own commit.
@@ -485,7 +502,7 @@ download verification is still pending.
 - Manual smoke test for the lazy-resolution path: add an FMA track to a playlist → force-stop Relay → reopen → play the playlist. It must stream without re-searching (the placeholder resolves in the service).
 - Soulseek device checks to add: install Soulseek from AVAILABLE, enter account in its settings, search returns ranked audio, a track plays, DOWNLOAD saves a file, denied/queued peers surface a readable message, and force-stop does not strand the loopback port.
 - If a new FMA release is needed: bump version in `relay-extensions`, follow the publish pipeline above (tag `fma-vX.Y.Z`). Publishing to GitHub requires the user's OK per action.
-- Last.fm needs `LASTFM_API_KEY`/`LASTFM_SHARED_SECRET` in untracked `local.properties`.
+- Last.fm needs `LASTFM_API_KEY`/`LASTFM_SHARED_SECRET` in untracked `local.properties`, or in the environment.
 
 **Source UX implementation (2026-11-17):** Phase 1 plus repository browse is implemented: repository-first Sources root (search, local library, installed sources, inline updates with per-source/update-all, repositories, add repository, global search/refresh), a searchable repository browse sub-screen with all/installed/updates/available filters, a source-detail review layout with one primary action and signed-by/access summary, and removal of the duplicate Settings repository form. No tabs. Updates stay user-initiated; automatic checks are not wired yet. The full owner brief remains in `docs/SOURCE_UX_PLAN.md`.
 

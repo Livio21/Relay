@@ -1,7 +1,6 @@
 package dev.relay.music.library
 
 import dev.relay.music.model.ListeningEvent
-import dev.relay.music.model.ListeningOrigin
 import dev.relay.music.model.newListeningEventsForImport
 import java.io.InputStream
 import java.io.OutputStream
@@ -194,18 +193,6 @@ private fun uniqueSyncPlaylistName(original: String, usedNames: MutableSet<Strin
         suffix++
     }
 }
-
-private fun ListeningHistoryEntity.asListeningEvent() = ListeningEvent(
-    sourceId = sourceId,
-    trackId = trackId,
-    playedAtEpochMs = playedAtEpochMs,
-    title = title,
-    artist = artist,
-    album = album,
-    durationMs = durationMs,
-    origin = ListeningOrigin.entries.firstOrNull { it.name == origin } ?: ListeningOrigin.LOCAL,
-    identityFingerprint = identityFingerprint,
-)
 
 private fun ListeningEvent.asHistoryEntity() = ListeningHistoryEntity(
     sourceId = sourceId,

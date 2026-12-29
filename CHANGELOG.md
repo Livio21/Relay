@@ -10,6 +10,8 @@ versioning follows [SemVer](https://semver.org/).
 
 - **Relay for iPhone,** for iOS 16 or later, with the same screens. It plays the songs in its own folder, also in the background, with the lock screen's controls. `docs/IOS.md` lists what it lacks and how it gets onto an iPhone.
 - **Online lyrics that scroll with the song,** where LRCLIB has them for a song of the same length. A song with plain lyrics has a button to look for them.
+- **ListenBrainz,** beside Last.fm or without it. Paste your user token under Settings → tracking.
+- **Online lyrics, Last.fm and ListenBrainz on the Mac and the iPhone.**
 - **Tap along with low notes,** and **HDR shine follows low notes,** two switches with one strength under Settings → appearance. Both are off by default, work only while now playing is open and wait while the phone lies flat.
 
 ### Changed
@@ -19,6 +21,7 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- The tracking page says why Last.fm can't connect in a copy of Relay built without a Last.fm key.
 - Music pauses when headphones disconnect.
 - A song that can't play is skipped with a message. After ten in a row the music stops.
 - Backups up to 64 MB can be restored, including older ones that were refused.

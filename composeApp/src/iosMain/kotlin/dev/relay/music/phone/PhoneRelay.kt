@@ -16,8 +16,6 @@ import dev.relay.music.host.LocalRelayApp
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import platform.Foundation.NSURL
-import platform.UIKit.UIApplication
 import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIViewController
 import platform.UniformTypeIdentifiers.UTType
@@ -38,12 +36,9 @@ class PhoneRelay(output: () -> SoundOutput) {
 
     val screen: UIViewController by lazy {
         val host = LocalHost(
-            features = setOf(HostFeature.EDIT_DETAILS),
+            features = setOf(HostFeature.EDIT_DETAILS, HostFeature.FIND_LYRICS, HostFeature.TRACKING),
             onChooseMusic = ::addSongs,
             onImportLyrics = ::importLyrics,
-            onOpenUrl = { url ->
-                NSURL.URLWithString(url)?.let { UIApplication.sharedApplication.openURL(it, options = emptyMap<Any?, Any>(), completionHandler = null) }
-            },
             // The buttons on the side set the volume of everything, and Apple asks players to leave it at that.
             changesVolume = false,
         )
@@ -96,7 +91,7 @@ class PhoneRelay(output: () -> SoundOutput) {
         val track = relay.engine.state.value.currentTrack ?: return
         files.choose(listOfNotNull(UTTypePlainText, UTType.typeWithFilenameExtension("lrc")), several = false) { chosen ->
             val text = chosen.firstOrNull()?.let(relay::readText)
-            if (text == null) relay.messages.say("Relay couldn't read this file.") else relay.saveLyrics(track, text)
+            if (text == null) relay.messages.say("Relay couldn't read this file.") else relay.lyrics.save(track, text)
         }
     }
 }

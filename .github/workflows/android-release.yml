@@ -58,12 +58,16 @@ jobs:
   mac:
     needs: version
     uses: ./.github/workflows/macos-app.yml
+    secrets: inherit
 
   release:
     needs: [version, mac]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      # Without these two, Relay is built all the same and only Last.fm can't connect.
+      LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+      LASTFM_SHARED_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
     steps:
       - uses: actions/checkout@v4
 

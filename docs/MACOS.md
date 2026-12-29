@@ -44,8 +44,8 @@ Details you edit are kept in Relay's own file and leave the song file as it is. 
 
 ## Not on the Mac yet
 
-- Looking up song details, writing them into the song file, and fetching lyrics online
-- Last.fm, backups, and playing together with other devices
+- Looking up song details and writing them into the song file
+- Backups, and playing together with other devices
 - Sources and downloads
 - Equaliser, bass, fades and crossfade
 - Importing theme packs, an own background picture

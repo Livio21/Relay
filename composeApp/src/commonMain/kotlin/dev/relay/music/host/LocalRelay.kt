@@ -9,6 +9,9 @@ import dev.relay.music.LibraryUiState
 import dev.relay.music.RelayMessages
 import dev.relay.music.lastfm.ScrobbleListenTimer
 import dev.relay.music.lastfm.ScrobbleRule
+import dev.relay.music.lyrics.LyricsApi
+import dev.relay.music.lyrics.LyricsController
+import dev.relay.music.lyrics.LyricsStore
 import dev.relay.music.model.MetadataOverride
 import dev.relay.music.model.Playlist
 import dev.relay.music.model.SleepTimer
@@ -23,6 +26,7 @@ import dev.relay.music.playback.unshuffledQueue
 import dev.relay.music.settings.RelaySettings
 import dev.relay.music.settings.activeShuffleProfile
 import dev.relay.music.trackKey
+import dev.relay.music.tracking.SecretPlace
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.TimeSource
@@ -63,6 +67,12 @@ interface LocalDevice {
     val hasTrash: Boolean
     fun delete(path: Path): Boolean
     fun utcOffsetMs(epochMs: Long): Long
+
+    /** Opens a web page in the browser. False when that is impossible. */
+    fun openPage(url: String): Boolean
+
+    /** Where the sign-in to [service] is kept. */
+    fun secretPlace(service: String): SecretPlace
 }
 
 /** Relay on a computer or an iPhone: the library, the player and what is saved, joined for the screens. */
@@ -84,6 +94,9 @@ class LocalRelay(
     /** The songs in the folder, with what was typed over their details. */
     val tracks by derivedStateOf { found.map { track -> details[trackKey(track)]?.let { track.withMetadataOverride(it.asOverride()) } ?: track } }
     val messages = RelayMessages()
+    val tracking = LocalTracking(store, device, scope)
+    private val started = TimeSource.Monotonic.markNow()
+    private fun clockMs() = started.elapsedNow().inWholeMilliseconds
     var library by mutableStateOf<LibraryUiState>(LibraryUiState.Ready)
         private set
     var positionMs by mutableLongStateOf(0L)
@@ -116,6 +129,7 @@ class LocalRelay(
         engine.setRepeatMode(data.queue.repeat)
         engine.setShuffleEnabled(data.queue.shuffle)
         readLibrary(restoreQueue = settings.resumeQueue)
+        tracking.start()
         scope.launch { followSong() }
     }
 
@@ -260,24 +274,20 @@ class LocalRelay(
 
     // Lyrics: what was saved here, otherwise the .lrc file beside the song.
 
-    var lyricsKey by mutableStateOf<String?>(null)
-        private set
-    var lyrics by mutableStateOf<String?>(null)
-        private set
+    private val lyricsApi = LyricsApi()
+    val lyrics = LyricsController(scope, SavedLyrics(), lyricsApi::fetch, say = { messages.say(it) })
 
-    fun loadLyrics(track: Track) {
-        val key = trackKey(track)
-        if (key == lyricsKey) return
-        lyricsKey = key
-        lyrics = data.lyrics[key]
-        if (lyrics == null) scope.launch {
-            val beside = withContext(device.io) {
-                runCatching {
-                    val song = device.path(track.playbackUri)
-                    readText(song.parent!! / "${song.name.substringBeforeLast('.')}.lrc")
-                }.getOrNull()
-            }
-            if (lyricsKey == key && lyrics == null) lyrics = beside
+    private inner class SavedLyrics : LyricsStore {
+        override suspend fun read(track: Track): String? = data.lyrics[trackKey(track)] ?: withContext(device.io) {
+            runCatching {
+                val song = device.path(track.playbackUri)
+                readText(song.parent!! / "${song.name.substringBeforeLast('.')}.lrc")
+            }.getOrNull()
+        }
+
+        override suspend fun save(track: Track, text: String) {
+            val key = trackKey(track)
+            store.update { copy(lyrics = if (text.isEmpty()) lyrics - key else lyrics + (key to text)) }
         }
     }
 
@@ -286,14 +296,6 @@ class LocalRelay(
         val size = device.files.metadata(file).size ?: 0
         if (size < MAX_LYRICS_BYTES) device.files.read(file) { readUtf8() } else null
     }.getOrNull()
-
-    fun saveLyrics(track: Track, text: String) {
-        val key = trackKey(track)
-        val clean = text.trim().takeIf { it.isNotEmpty() }
-        lyricsKey = key
-        lyrics = clean
-        store.update { copy(lyrics = if (clean == null) lyrics - key else lyrics + (key to clean)) }
-    }
 
     // Sound and sleep
 
@@ -324,11 +326,11 @@ class LocalRelay(
         var song = -1
         var heard = ScrobbleListenTimer()
         var counted = false
+        var trackedSong = -1
         var step = 0
-        val started = TimeSource.Monotonic.markNow()
         while (true) {
             val state = playback
-            val now = started.elapsedNow().inWholeMilliseconds
+            val now = clockMs()
             positionMs = engine.livePositionMs()
             if (engine.songsStarted != song) {
                 song = engine.songsStarted
@@ -337,6 +339,8 @@ class LocalRelay(
             }
             heard.setPlaying(state.isPlaying, now)
             val track = state.currentTrack
+            if (trackedSong != song && tracking.songIs(track, now)) trackedSong = song
+            tracking.playing(state.isPlaying, state.durationMs, now)
             if (!counted && track != null && ScrobbleRule.isEligible(state.durationMs, heard.listenedMs(now))) {
                 counted = true
                 store.update { withPlay(track, epochMs(), state.durationMs) }
@@ -364,6 +368,8 @@ class LocalRelay(
     }
 
     fun close() {
+        tracking.close(clockMs())
+        lyricsApi.close()
         save()
         engine.release()
     }

@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Without these two, Relay is built all the same and only Last.fm can't connect.
+  LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+  LASTFM_SHARED_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
+
 jobs:
   build:
     runs-on: macos-15

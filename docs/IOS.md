@@ -27,8 +27,8 @@ Songs in Apple's Music app can't be read as files, so Relay doesn't show them. S
 
 ## Not on the iPhone yet
 
-- Looking up song details, writing them into the song file, and fetching lyrics online
-- Last.fm, backups, and playing together with other devices
+- Looking up song details and writing them into the song file
+- Backups, and playing together with other devices
 - Sources and downloads
 - Equaliser, bass, fades and crossfade
 - Importing theme packs, an own background picture

@@ -1,4 +1,4 @@
-package dev.relay.music.lastfm
+package dev.relay.music.tracking
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -58,51 +58,55 @@ abstract class LastFmDatabase : RoomDatabase() {
     abstract fun pendingScrobbleDao(): PendingScrobbleDao
 }
 
-object LastFmStore {
-    @Volatile
-    private var database: LastFmDatabase? = null
+/** Which service, and where its waiting listens and its account are kept. The names of Last.fm's are from before there was another. */
+enum class TrackingPlace(val database: String, val preferences: String, val keyAlias: String) {
+    LAST_FM("lastfm.db", "lastfm_session", "relay.lastfm.session"),
+    LISTENBRAINZ("listenbrainz.db", "listenbrainz_session", "relay.listenbrainz.session"),
+}
 
-    fun database(context: Context): LastFmDatabase = database ?: synchronized(this) {
-        database ?: Room.databaseBuilder(
-            context.applicationContext,
-            LastFmDatabase::class.java,
-            "lastfm.db",
-        ).build().also { database = it }
+class AndroidPendingListens(context: Context, private val place: TrackingPlace) : PendingListens {
+    private val appContext = context.applicationContext
+    private val dao get() = database(appContext, place).pendingScrobbleDao()
+
+    override suspend fun add(listen: PendingScrobble) = dao.insert(
+        PendingScrobbleEntity(listen.id, listen.artist, listen.track, listen.album, listen.durationMs, listen.startedAtEpochSeconds),
+    )
+
+    override suspend fun waiting() = dao.pending().map { it.asPendingScrobble() }
+    override suspend fun remove(id: String) = dao.delete(id)
+
+    private companion object {
+        private val databases = mutableMapOf<TrackingPlace, LastFmDatabase>()
+
+        fun database(context: Context, place: TrackingPlace): LastFmDatabase = synchronized(databases) {
+            databases.getOrPut(place) { Room.databaseBuilder(context, LastFmDatabase::class.java, place.database).build() }
+        }
     }
 }
 
-class SessionKeyStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences(
-        PREFERENCES_NAME,
-        Context.MODE_PRIVATE,
-    )
+/** Keeps an account encrypted with a key that never leaves the phone's own key store. */
+class AndroidAccountStore(context: Context, private val place: TrackingPlace) : AccountStore {
+    private val preferences = context.applicationContext.getSharedPreferences(place.preferences, Context.MODE_PRIVATE)
 
-    fun read(): LastFmSession? {
-        val username = decrypt(preferences.getString(USERNAME, null))
-        val key = decrypt(preferences.getString(SESSION_KEY, null))
-        return if (username == null || key == null) {
-            clear()
-            null
-        } else {
-            LastFmSession(username, key)
-        }
+    override fun read(): TrackingAccount? {
+        val username = decrypt(preferences.getString(USERNAME, null) ?: return null) ?: return null
+        val key = decrypt(preferences.getString(SESSION_KEY, null) ?: return null) ?: return null
+        return TrackingAccount(username, key)
     }
 
-    fun save(session: LastFmSession) {
+    override fun save(account: TrackingAccount): Boolean = runCatching {
+        val username = encrypt(account.username)
+        val key = encrypt(account.key)
         preferences.edit {
-            putString(USERNAME, encrypt(session.username))
-            putString(SESSION_KEY, encrypt(session.key))
+            putString(USERNAME, username)
+            putString(SESSION_KEY, key)
         }
-    }
+    }.isSuccess
 
-    fun clear() {
-        preferences.edit { clear() }
-    }
+    override fun clear() = preferences.edit { clear() }
 
-    fun observeChanges(onChanged: () -> Unit): AutoCloseable {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key == USERNAME || key == SESSION_KEY) onChanged()
-        }
+    override fun observeChanges(onChanged: () -> Unit): AutoCloseable {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> onChanged() }
         preferences.registerOnSharedPreferenceChangeListener(listener)
         return AutoCloseable { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
@@ -115,7 +119,7 @@ class SessionKeyStore(context: Context) {
         return Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
     }
 
-    private fun decrypt(value: String?): String? = runCatching {
+    private fun decrypt(value: String): String? = runCatching {
         val payload = Base64.decode(value, Base64.NO_WRAP)
         if (payload.size <= GCM_IV_SIZE_BYTES) return null
         val cipher = Cipher.getInstance(TRANSFORMATION).apply {
@@ -130,11 +134,11 @@ class SessionKeyStore(context: Context) {
 
     private fun secretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey?.let { return it }
+        (keyStore.getEntry(place.keyAlias, null) as? KeyStore.SecretKeyEntry)?.secretKey?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE).run {
             init(
                 KeyGenParameterSpec.Builder(
-                    KEY_ALIAS,
+                    place.keyAlias,
                     KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
                 )
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -149,8 +153,6 @@ class SessionKeyStore(context: Context) {
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val GCM_IV_SIZE_BYTES = 12
         const val GCM_TAG_SIZE_BITS = 128
-        const val KEY_ALIAS = "relay.lastfm.session"
-        const val PREFERENCES_NAME = "lastfm_session"
         const val SESSION_KEY = "session_key"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val USERNAME = "username"

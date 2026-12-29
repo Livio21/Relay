@@ -41,7 +41,6 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.desktop.QuitStrategy
 import java.io.File
-import java.net.URI
 import javax.imageio.ImageIO
 import javax.swing.JFileChooser
 import kotlinx.coroutines.delay
@@ -121,10 +120,9 @@ fun main() {
             RelayMenu(relay, desktop)
             val host = remember {
                 LocalHost(
-                    features = setOf(HostFeature.EDIT_DETAILS, HostFeature.MUSIC_FOLDER),
+                    features = setOf(HostFeature.EDIT_DETAILS, HostFeature.MUSIC_FOLDER, HostFeature.FIND_LYRICS, HostFeature.TRACKING),
                     onChooseMusic = { chooseFolder(this@Window.window, relay) },
                     onImportLyrics = { importLyrics(this@Window.window, relay) },
-                    onOpenUrl = { url -> runCatching { Desktop.getDesktop().browse(URI(url)) } },
                     changesVolume = true,
                     deletes = canTrash,
                 )
@@ -226,7 +224,7 @@ private fun chooseFolder(window: Frame, relay: LocalRelay) {
 private fun importLyrics(window: Frame, relay: LocalRelay) {
     val track = relay.engine.state.value.currentTrack ?: return
     val file = chooseFile(window, "Choose a lyrics file", relay.musicRoot?.toFile()) { it.endsWith(".lrc", true) || it.endsWith(".txt", true) } ?: return
-    relay.readText(file.toOkioPath())?.let { relay.saveLyrics(track, it) }
+    relay.readText(file.toOkioPath())?.let { relay.lyrics.save(track, it) }
 }
 
 private fun chooseFile(window: Frame, title: String, start: File?, accepts: (String) -> Boolean = { true }): File? {

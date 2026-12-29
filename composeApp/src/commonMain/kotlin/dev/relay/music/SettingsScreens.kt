@@ -60,6 +60,8 @@ import dev.relay.music.extension.ThemeBackground
 import dev.relay.music.extension.repositoryDescriptorUrl
 import dev.relay.music.extension.validate
 import dev.relay.music.lastfm.LastFmConnectionState
+import dev.relay.music.tracking.ListenBrainzState
+import androidx.compose.ui.platform.LocalUriHandler
 import dev.relay.music.playback.ShuffleGrouping
 import dev.relay.music.playback.MissingShuffleValue
 import dev.relay.music.playback.ShuffleProfile
@@ -131,6 +133,9 @@ internal fun SettingsScreen(
     errorMessage: String?,
     onDebugScrobble: (() -> Unit)?,
     onLastFmAction: () -> Unit,
+    listenBrainz: ListenBrainzState,
+    onConnectListenBrainz: (String) -> Unit,
+    onDisconnectListenBrainz: () -> Unit,
     onAddTrustedRepository: (RepositoryDescriptor) -> Unit,
     onImportRepository: (String) -> Unit,
     onRemoveTrustedRepository: (String) -> Unit,
@@ -210,7 +215,10 @@ internal fun SettingsScreen(
                 AudioSettings(settings, onAudioSettingsChange, supportsAudioQuality)
             }
             SettingsSubmenu.TRACKING -> {
-                TrackingSettings(connectionState, errorMessage, onDebugScrobble, onLastFmAction)
+                TrackingSettings(
+                    connectionState, errorMessage, listenBrainz, onDebugScrobble,
+                    onLastFmAction, onConnectListenBrainz, onDisconnectListenBrainz,
+                )
             }
             SettingsSubmenu.METADATA -> {
                 MetadataSettings(incompleteTrackCount, metadataFillProgress, onFillMetadata, onReviewIncomplete)
@@ -1340,9 +1348,13 @@ internal fun Int.label(): String = when (this) {
 internal fun TrackingSettings(
     connectionState: LastFmConnectionState,
     errorMessage: String?,
+    listenBrainz: ListenBrainzState,
     onDebugScrobble: (() -> Unit)?,
     onLastFmAction: () -> Unit,
+    onConnectListenBrainz: (String) -> Unit,
+    onDisconnectListenBrainz: () -> Unit,
 ) {
+    val pages = LocalUriHandler.current
     val action = when (connectionState) {
         LastFmConnectionState.SETUP_REQUIRED -> null
         LastFmConnectionState.DISCONNECTED -> "CONNECT LAST.FM"
@@ -1351,12 +1363,54 @@ internal fun TrackingSettings(
         LastFmConnectionState.ERROR -> "RETRY LAST.FM"
     }
     Column {
-        BasicText("LAST.FM ${if (connectionState == LastFmConnectionState.CONNECTED) "CONNECTED" else "NOT CONNECTED"}", style = RelayType.Metadata)
+        SettingsHeading("Last.fm")
+        BasicText(
+            when (connectionState) {
+                LastFmConnectionState.SETUP_REQUIRED ->
+                    "This copy of Relay was built without a Last.fm key, so it can't connect. ListenBrainz works without one."
+                LastFmConnectionState.AUTHORIZING -> "Allow Relay on the Last.fm page that opened, then come back here and finish."
+                LastFmConnectionState.CONNECTED -> "Connected. Songs you listen to are sent to Last.fm."
+                else -> "Not connected."
+            },
+            style = RelayType.Metadata,
+        )
         action?.let { TransportAction(it, it.lowercase(), true, onLastFmAction, Modifier.fillMaxWidth().padding(top = 16.dp)) }
         onDebugScrobble?.let { TransportAction("DEBUG SCROBBLE", "Send debug scrobble", true, it, Modifier.fillMaxWidth().padding(top = 8.dp)) }
-        errorMessage?.let { BasicText(it, style = RelayType.Metadata.copy(color = RelayColors.Danger), modifier = Modifier.padding(top = 12.dp)) }
+        errorMessage?.let { TrackingProblem(it) }
+
+        SettingsHeading("ListenBrainz", top = 32.dp)
+        if (listenBrainz.username != null) {
+            BasicText("Connected as ${listenBrainz.username}. Songs you listen to are sent to ListenBrainz.", style = RelayType.Metadata)
+            TransportAction("DISCONNECT LISTENBRAINZ", "disconnect listenbrainz", true, onDisconnectListenBrainz, Modifier.fillMaxWidth().padding(top = 16.dp))
+        } else {
+            var token by remember { mutableStateOf("") }
+            BasicText(
+                "Free and open. Copy your user token from the settings page of your ListenBrainz account and paste it here.",
+                style = RelayType.Metadata,
+            )
+            RelayField("user token", token, { token = it }, kind = FieldKind.ADDRESS)
+            TransportAction(
+                if (listenBrainz.checking) "CHECKING…" else "CONNECT LISTENBRAINZ",
+                "connect listenbrainz",
+                token.isNotBlank() && !listenBrainz.checking,
+                { onConnectListenBrainz(token) },
+                Modifier.fillMaxWidth().padding(top = 16.dp),
+            )
+            TransportAction(
+                "OPEN LISTENBRAINZ SETTINGS",
+                "open listenbrainz settings",
+                true,
+                { runCatching { pages.openUri("https://listenbrainz.org/settings/") } },
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+        }
+        listenBrainz.message?.let { TrackingProblem(it) }
     }
 }
+
+@Composable
+private fun TrackingProblem(text: String) =
+    BasicText(text, style = RelayType.Metadata.copy(color = RelayColors.Danger), modifier = Modifier.padding(top = 12.dp))
 
 @Composable
 internal fun MetadataSettings(incompleteTracks: Int, fillProgress: String?, onFill: (() -> Unit)?, onReview: () -> Unit) {

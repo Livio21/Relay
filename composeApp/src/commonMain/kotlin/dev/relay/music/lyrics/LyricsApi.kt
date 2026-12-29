@@ -2,23 +2,15 @@ package dev.relay.music.lyrics
 
 import dev.relay.music.model.Track
 import dev.relay.music.model.parseLrc
-import io.ktor.client.HttpClient
+import dev.relay.music.online.attempt
+import dev.relay.music.online.onlineClient
 import io.ktor.client.call.body
-import io.ktor.client.engine.android.Android
-import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.get
-import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.url
-import io.ktor.http.HttpHeaders
 import io.ktor.http.appendPathSegments
 import io.ktor.http.isSuccess
-import io.ktor.serialization.kotlinx.json.json
 import kotlin.math.abs
-import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -43,11 +35,7 @@ internal data class LrclibSong(
 
 /** Asks LRCLIB first, which has words with times for many songs, and Lyrics.ovh when it has none. */
 class LyricsApi : AutoCloseable {
-    private val client = HttpClient(Android) {
-        install(HttpTimeout) { requestTimeoutMillis = 15_000L }
-        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
-        defaultRequest { header(HttpHeaders.UserAgent, "Relay/0.1 (personal music player)") }
-    }
+    private val client = onlineClient()
 
     suspend fun fetch(track: Track): Result<FoundLyrics> {
         val first = attempt { fromLrclib(track) }
@@ -116,14 +104,6 @@ private fun alike(found: String?, wanted: String): Boolean {
 private fun String.words() = lowercase().map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("").trim().replace(SPACES, " ")
 
 private fun usable(text: String?): String? = text?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_LYRICS_LENGTH }
-
-private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
-    Result.success(block())
-} catch (error: CancellationException) {
-    throw error
-} catch (error: Exception) {
-    Result.failure(error)
-}
 
 private val SPACES = Regex(" +")
 private val IN_BRACKETS = Regex("""\s*[(\[][^)\]]*[)\]]""")

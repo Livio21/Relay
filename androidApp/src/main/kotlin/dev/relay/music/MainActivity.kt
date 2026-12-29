@@ -103,8 +103,6 @@ import dev.relay.music.wallpaper.withSoundReactive
 import dev.relay.music.lastfm.LastFmApi
 import dev.relay.music.lastfm.LastFmConnectionState
 import dev.relay.music.lastfm.LastFmAccountController
-import dev.relay.music.lastfm.SessionKeyStore
-import dev.relay.music.lastfm.asListeningEvent
 import dev.relay.music.haptics.LocalRelayHaptics
 import dev.relay.music.haptics.resolveHaptic
 import dev.relay.music.metadata.ArtistPictures
@@ -118,7 +116,14 @@ import dev.relay.music.playback.insertInQueue
 import dev.relay.music.metadata.MusicBrainzApi
 import dev.relay.music.model.ArtistPicture
 import dev.relay.music.metadata.AppleSearchApi
+import dev.relay.music.library.AndroidImportedHistory
+import dev.relay.music.library.asListeningEvent
+import dev.relay.music.lyrics.AndroidLyricsStore
 import dev.relay.music.lyrics.LyricsApi
+import dev.relay.music.tracking.AndroidAccountStore
+import dev.relay.music.tracking.ListenBrainzAccountController
+import dev.relay.music.tracking.ListenBrainzApi
+import dev.relay.music.tracking.TrackingPlace
 import dev.relay.music.lyrics.LyricsController
 import dev.relay.music.library.MetadataOverrideEntity
 import dev.relay.music.library.TrackFlagsEntity
@@ -235,16 +240,21 @@ class MainActivity : ComponentActivity() {
     private val activityScope = MainScope()
     private val localMusicSource by lazy { LocalMusicSource(this) { relaySettings.storageRootUri?.toUri() } }
     private val playerEngine by lazy { AndroidPlayerEngine(this) }
-    private val lastFmApi by lazy { LastFmApi(BuildConfig.LASTFM_API_KEY, BuildConfig.LASTFM_SHARED_SECRET) }
-    private val sessionKeyStore by lazy { SessionKeyStore(this) }
+    private val lastFmApi by lazy { LastFmApi(BuildKeys.LASTFM_API_KEY, BuildKeys.LASTFM_SHARED_SECRET) }
+    private val lastFmStore by lazy { AndroidAccountStore(this, TrackingPlace.LAST_FM) }
     private val lastFmAccount by lazy {
         LastFmAccountController(
             scope = activityScope,
+            io = Dispatchers.IO,
             api = lastFmApi,
-            sessionKeyStore = sessionKeyStore,
-            dao = userLibraryDao,
-            openAuthorizationPage = { url -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }.isSuccess },
+            accounts = lastFmStore,
+            history = AndroidImportedHistory(userLibraryDao),
+            openPage = { url -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }.isSuccess },
         )
+    }
+    private val listenBrainzApi by lazy { ListenBrainzApi() }
+    private val listenBrainzAccount by lazy {
+        ListenBrainzAccountController(activityScope, Dispatchers.IO, AndroidAccountStore(this, TrackingPlace.LISTENBRAINZ), listenBrainzApi::account)
     }
     private val musicBrainzApi by lazy { MusicBrainzApi() }
     private val appleSearchApi by lazy { AppleSearchApi() }
@@ -284,7 +294,6 @@ class MainActivity : ComponentActivity() {
     private var sourceSearchJob: Job? = null
     private var tracks by mutableStateOf(emptyList<Track>())
     private var libraryState by mutableStateOf<LibraryUiState>(LibraryUiState.StorageRequired)
-    private var lastFmSessionObserver: AutoCloseable? = null
     private var favoriteTrackKeys by mutableStateOf(emptySet<String>())
     private var trackFlags by mutableStateOf(emptyMap<String, TrackFlags>())
     private var relaySettings by mutableStateOf(RelaySettings())
@@ -351,8 +360,8 @@ class MainActivity : ComponentActivity() {
                     settingsStore.load()
                     relaySettings = settingsStore.settings.value
                     if (trackersRequiringReconnect.isNotEmpty()) {
-                        sessionKeyStore.clear()
-                        lastFmAccount.refreshInitialState()
+                        lastFmStore.clear()
+                        lastFmAccount.refresh()
                     }
                     AutomaticBackupScheduler.update(this@MainActivity, restoredSchedule)
                     refreshLibrary()
@@ -418,7 +427,13 @@ class MainActivity : ComponentActivity() {
         AndroidHaptics(window.decorView) { action -> resolveHaptic(action, null, relaySettings.hapticIntensity) }
     }
     private val lyricsController by lazy {
-        LyricsController(activityScope, userLibraryDao, lyricsApi, messenger) { it.key() }
+        LyricsController(
+            scope = activityScope,
+            store = AndroidLyricsStore(userLibraryDao),
+            find = lyricsApi::fetch,
+            say = { messenger.info(it) },
+            onFailed = { messenger.quietError("Lyrics fetch failed", it) },
+        )
     }
     private val downloadsController by lazy {
         DownloadsController(
@@ -780,10 +795,8 @@ class MainActivity : ComponentActivity() {
         AutomaticBackupFailureStore.consume(this)?.let { message ->
             messenger.info(message, longLength = true)
         }
-        lastFmAccount.refreshInitialState()
-        lastFmSessionObserver = sessionKeyStore.observeChanges {
-            runOnUiThread { lastFmAccount.onSessionKeyRemoved() }
-        }
+        lastFmAccount.refresh()
+        listenBrainzAccount.refresh()
         registerExtensionInstallReceiver()
         observeLibraryPersistence()
         refreshPairedDevices()
@@ -876,6 +889,7 @@ class MainActivity : ComponentActivity() {
                     lastFmConnectionState = lastFmAccount.connectionState,
                     lastFmErrorMessage = lastFmAccount.errorMessage,
                     lastFmHistoryImportMessage = lastFmAccount.historyImportMessage,
+                    listenBrainz = listenBrainzAccount.state,
                     repositoryCatalogs = repositoryCatalogs,
                     repositoryMessages = repositoryMessages,
                     importedRepository = importedRepository,
@@ -974,8 +988,10 @@ class MainActivity : ComponentActivity() {
                     onImportLyricsFile = { lyricsImportLauncher.launch(arrayOf("text/plain", "application/octet-stream")) },
                     onExportLyricsFile = ::launchLyricsExport,
                     onLastFmAction = lastFmAccount::handleAction,
+                    onConnectListenBrainz = listenBrainzAccount::connect,
+                    onDisconnectListenBrainz = listenBrainzAccount::disconnect,
                     onImportLastFmHistory = lastFmAccount::importHistory,
-                    onProfileNameChange = lastFmAccount::saveProfileName,
+                    onProfileNameChange = ::saveProfileName,
                     onUnlinkLastFmHistory = lastFmAccount::unlink,
                     onCreateAlbumChart = ::createAlbumChart,
                     onRemoveAlbumChart = ::removeAlbumChart,
@@ -1119,7 +1135,10 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         loadJob?.cancel()
         activityScope.cancel()
+        lastFmAccount.close()
         lastFmApi.close()
+        listenBrainzAccount.close()
+        listenBrainzApi.close()
         musicBrainzApi.close()
         appleSearchApi.close()
         lyricsApi.close()
@@ -1128,8 +1147,6 @@ class MainActivity : ComponentActivity() {
         lanAdvertiser.unregister()
         lanBrowser.stop()
         lanPairingQr = null
-        lastFmSessionObserver?.close()
-        lastFmSessionObserver = null
         super.onDestroy()
     }
 
@@ -2894,6 +2911,15 @@ class MainActivity : ComponentActivity() {
         activityScope.launch {
             metadataRepair.suppressReview(track)
             metadataIgnoredTrackKeys = metadataIgnoredTrackKeys + track.key()
+        }
+    }
+
+    private fun saveProfileName(name: String) {
+        val displayName = name.trim().take(64)
+        if (displayName.isBlank()) return
+        activityScope.launch(Dispatchers.IO) {
+            userLibraryDao.ensureLocalProfile("Relay", System.currentTimeMillis())
+            userLibraryDao.localProfile()?.let { userLibraryDao.saveLocalProfile(it.copy(displayName = displayName)) }
         }
     }
 

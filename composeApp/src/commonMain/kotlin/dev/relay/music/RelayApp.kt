@@ -15,6 +15,7 @@ import dev.relay.music.extension.SourceSettingDefinition
 import dev.relay.music.extension.SourceAccountUi
 import dev.relay.music.extension.RepositoryDescriptor
 import dev.relay.music.lastfm.LastFmConnectionState
+import dev.relay.music.tracking.ListenBrainzState
 import dev.relay.music.model.DetailChoice
 import dev.relay.music.model.MetadataFind
 import dev.relay.music.model.MetadataOverride
@@ -79,6 +80,7 @@ data class RelayAppState(
     val lastFmErrorMessage: String?,
     /** Result of the explicit local-history import; never a tracker/session status. */
     val lastFmHistoryImportMessage: String? = null,
+    val listenBrainz: ListenBrainzState = ListenBrainzState(),
     val repositoryCatalogs: Map<String, List<ExtensionCatalogEntry>>,
     val repositoryMessages: Map<String, String>,
     val importedRepository: RepositoryDescriptor? = null,
@@ -239,6 +241,8 @@ data class RelayAppActions(
     val onExportLyricsFile: (() -> Unit)? = null,
     val onSelectSleepTimer: ((SleepTimer) -> Unit)? = null,
     val onLastFmAction: () -> Unit,
+    val onConnectListenBrainz: (token: String) -> Unit = {},
+    val onDisconnectListenBrainz: () -> Unit = {},
     val onImportLastFmHistory: () -> Unit = {},
     val onProfileNameChange: (String) -> Unit = {},
     val onUnlinkLastFmHistory: (Boolean) -> Unit = {},

@@ -32,10 +32,7 @@ import dev.relay.music.extension.ExtensionMediaHeaders
 import dev.relay.music.extension.ExtensionStreamResolver
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
-import dev.relay.music.lastfm.LastFmApi
-import dev.relay.music.lastfm.LastFmStore
-import dev.relay.music.lastfm.LastFmTracker
-import dev.relay.music.lastfm.SessionKeyStore
+import dev.relay.music.tracking.PlayerListenTracker
 import dev.relay.music.library.LocalArtworkCache
 import dev.relay.music.library.RelayArtwork
 import dev.relay.music.library.RoomNowPlayingSnapshotStore
@@ -73,7 +70,7 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var audioEffects: NativeAudioEffects? = null
     private var audioSettings = RelaySettings()
-    private var lastFmTracker: LastFmTracker? = null
+    private var listenTracker: PlayerListenTracker? = null
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val snapshotScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val snapshotWrites = Channel<PendingSnapshot>(Channel.CONFLATED)
@@ -151,15 +148,11 @@ class PlaybackService : MediaSessionService() {
         mainScope.launch { deviceVolume.trim.collect { applyVolume() } }
         mainScope.launch { LivePlayback.sleep.collectLatest(::runSleepTimer) }
         observePlaybackSettings()
-        lastFmTracker = LastFmTracker(
-            api = LastFmApi(BuildConfig.LASTFM_API_KEY, BuildConfig.LASTFM_SHARED_SECRET),
-            sessionKeyStore = SessionKeyStore(this),
-            database = LastFmStore.database(this),
-        )
+        listenTracker = PlayerListenTracker(this)
         player?.addListener(
             object : androidx.media3.common.Player.Listener {
                 override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
-                    lastFmTracker?.onPlayerEvent(player)
+                    listenTracker?.onPlayerEvent(player)
                     writeNowPlayingSnapshot(
                         player,
                         force = events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
@@ -169,7 +162,7 @@ class PlaybackService : MediaSessionService() {
                 }
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    this@PlaybackService.player?.let { lastFmTracker?.onMediaItemTransition(it, mediaItem) }
+                    this@PlaybackService.player?.let { listenTracker?.onMediaItemTransition(it, mediaItem) }
                     playCounter.songIs(mediaItem?.mediaId, startsOver = reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
                     if (this@PlaybackService.player?.isPlaying == true) countPlay()
                     winder?.abandon()
@@ -238,7 +231,7 @@ class PlaybackService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_DEBUG_SCROBBLE -> if (BuildConfig.DEBUG) {
-                player?.let { currentPlayer -> lastFmTracker?.debugScrobble(currentPlayer) }
+                listenTracker?.sendNow()
             }
             ACTION_WIDGET_PREVIOUS -> player?.seekToPreviousMediaItem()
             ACTION_WIDGET_PLAY_PAUSE -> player?.let { if (it.isPlaying) it.pause() else it.playOrTryAgain() }
@@ -258,7 +251,7 @@ class PlaybackService : MediaSessionService() {
         mainHandler.removeCallbacksAndMessages(null)
         releaseCrossfadePreloader()
         mediaSession?.release()
-        lastFmTracker?.release()
+        listenTracker?.release()
         snapshotWrites.close()
         snapshotScope.cancel()
         audioEffects?.release()
@@ -267,7 +260,7 @@ class PlaybackService : MediaSessionService() {
         player?.release()
         mediaSession = null
         player = null
-        lastFmTracker = null
+        listenTracker = null
         super.onDestroy()
     }
 

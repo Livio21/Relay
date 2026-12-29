@@ -80,16 +80,20 @@ Install the debug APK with:
 adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```
 
-## Last.fm
+## Last.fm and ListenBrainz
 
-Create a Last.fm API application, then add its credentials to the untracked `local.properties` file:
+Both work on Android, the Mac and the iPhone, one beside the other. ListenBrainz needs no key in the app: paste your user token from your ListenBrainz settings page into Settings, tracking.
+
+Last.fm needs a key in the build. Since December 2026 a new key needs a paid Last.fm Pro account; older keys go on sending plays, but only a Pro key can read history, which importing older plays needs. Create a Last.fm API application, then add its credentials to the untracked `local.properties` file:
 
 ```properties
 LASTFM_API_KEY=your_api_key
 LASTFM_SHARED_SECRET=your_shared_secret
 ```
 
-Use `CONNECT LAST.FM` in Relay, approve access in the browser, then select `FINISH CONNECTION` in the app. The session key is encrypted with Android Keystore; pending scrobbles stay in the local database until Last.fm accepts them.
+For GitHub's builds, save the same two names as repository secrets. A build without them works, and its tracking page says why Last.fm can't connect.
+
+Use `CONNECT LAST.FM` in Relay, approve access in the browser, then select `FINISH CONNECTION` in the app. The session key and the token are encrypted with Android Keystore, and kept in the Keychain on the Mac and the iPhone. Plays wait on the device until the service accepts them.
 
 ## Privacy
 

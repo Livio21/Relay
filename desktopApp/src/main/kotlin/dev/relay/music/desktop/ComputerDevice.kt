@@ -6,6 +6,7 @@ import dev.relay.music.host.tagNumber
 import java.awt.Desktop
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
+import dev.relay.music.tracking.SecretPlace
 import java.io.File
 import java.net.URI
 import java.util.TimeZone
@@ -68,6 +69,10 @@ internal object ComputerDevice : LocalDevice {
     override val hasTrash = true
     override fun delete(path: Path) = Desktop.getDesktop().moveToTrash(path.toFile())
     override fun utcOffsetMs(epochMs: Long) = TimeZone.getDefault().getOffset(epochMs).toLong()
+
+    override fun openPage(url: String) = runCatching { Desktop.getDesktop().browse(URI(url)) }.isSuccess
+    override fun secretPlace(service: String): SecretPlace =
+        if (isMac) KeychainSecret(service) else FileSecret(File(relayFolder(), "accounts/$service"))
 
     /** The tag reader writes a line for every step; held here, since Java forgets what a logger nobody holds was told. */
     private val tagReaderLog: Logger = Logger.getLogger("org.jaudiotagger").apply { level = Level.OFF }

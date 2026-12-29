@@ -13,6 +13,9 @@ permissions:
 env:
   # The version this Kotlin release was tested with.
   DEVELOPER_DIR: /Applications/Xcode_26.4.1.app/Contents/Developer
+  # Without these two, Relay is built all the same and only Last.fm can't connect.
+  LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+  LASTFM_SHARED_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
 
 jobs:
   build:

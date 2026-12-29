@@ -7,6 +7,7 @@ import dev.relay.music.host.LocalDevice
 import dev.relay.music.host.SongTags
 import dev.relay.music.host.flacTags
 import dev.relay.music.host.tagNumber
+import dev.relay.music.tracking.SecretPlace
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.autoreleasepool
@@ -50,6 +51,7 @@ import platform.Foundation.NSURL
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.Foundation.localTimeZone
+import platform.UIKit.UIApplication
 import platform.posix.memcpy
 
 /** An iPhone. The songs are the files in Relay's own folder, which the Files app and the Finder show too. */
@@ -121,6 +123,14 @@ internal object PhoneDevice : LocalDevice {
         files.delete(path, mustExist = true)
         return true
     }
+
+    override fun openPage(url: String): Boolean {
+        val page = NSURL.URLWithString(url) ?: return false
+        UIApplication.sharedApplication.openURL(page, options = emptyMap<Any?, Any>(), completionHandler = null)
+        return true
+    }
+
+    override fun secretPlace(service: String): SecretPlace = PhoneSecret(service)
 
     override fun utcOffsetMs(epochMs: Long): Long =
         NSTimeZone.localTimeZone.secondsFromGMTForDate(NSDate.dateWithTimeIntervalSince1970(epochMs / 1000.0)) * 1000L
