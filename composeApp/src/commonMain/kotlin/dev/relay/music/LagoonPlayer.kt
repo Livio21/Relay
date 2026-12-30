@@ -203,7 +203,8 @@ private fun MusicWindow(player: PlayerFunctions, u: Dp, switch: Boolean) = BoxWi
 private val VisualizerChoice.windowName get() = if (this == VisualizerChoice.OFF) "Album art" else label.replaceFirstChar(Char::uppercase)
 
 /** The picture [by] places further on, round and round. */
-internal fun VisualizerChoice.next(by: Int): VisualizerChoice = VisualizerChoice.entries.let { it[(ordinal + by).mod(it.size)] }
+internal fun VisualizerChoice.next(by: Int): VisualizerChoice =
+    (listOf(VisualizerChoice.OFF) + shownVisualizers).let { it[(it.indexOf(this) + by).mod(it.size)] }
 
 /** Steps through the pictures of the music, with the name of the one that shows. */
 @Composable

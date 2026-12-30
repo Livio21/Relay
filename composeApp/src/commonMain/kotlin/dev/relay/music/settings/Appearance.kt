@@ -37,9 +37,6 @@ enum class SeekColour(val label: String) { ACCENT("Accent"), COVER("From the cov
 /** The home screen widget's background. */
 enum class WidgetColour(val label: String) { COVER("From the cover"), BLACK("Black") }
 
-/** What moves with the music on now playing. */
-enum class VisualizerChoice(val label: String) { OFF("off"), FLOW("flow"), BARS("bars"), WAVE("wave") }
-
 /** What lies on the cover on now playing. [number] is its place in the shader. */
 enum class CoverMaterial(val number: Int, val label: String) {
     NONE(0, "None"),
@@ -103,6 +100,14 @@ data class Appearance(
     val visualizerFills: Boolean = false,
     /** A quiet line of bars behind the page title. */
     val titleVisualizer: Boolean = false,
+    /** One for each visualizer that was changed. */
+    val looks: List<VisualizerLook> = emptyList(),
+    /** Looks the user named and kept. */
+    val savedLooks: List<VisualizerLook> = emptyList(),
+    /** Packs that were added, without the ones that come with Relay. */
+    val visualizerPacks: List<VisualizerPack> = emptyList(),
+    val visualizerChange: VisualizerChange = VisualizerChange.OFF,
+    val visualizerDetail: VisualizerDetail = VisualizerDetail.AUTO,
     val seekStyle: SeekStyle = SeekStyle.HANDLE,
     val seekThickness: SeekThickness = SeekThickness.MEDIUM,
     val seekColour: SeekColour = SeekColour.ACCENT,
@@ -182,6 +187,9 @@ private fun Appearance.checked() = copy(
         .filter { (album, material) -> album.length <= MAX_ALBUM_KEY_CHARS && CoverMaterial.entries.any { it.number == material } }
         .takeLast(MAX_ALBUM_MATERIALS).associate { it.key to it.value },
     albumDepths = albumDepths.entries.filter { it.key.length <= MAX_ALBUM_KEY_CHARS }.takeLast(MAX_ALBUM_MATERIALS).associate { it.key to it.value },
+    looks = looks.checkedLooks(VisualizerChoice.entries.size).associateBy { it.visualizer }.values.toList(),
+    savedLooks = savedLooks.checkedLooks(MAX_SAVED_LOOKS),
+    visualizerPacks = visualizerPacks.checkedPacks(),
     coverShinePercent = coverShinePercent.coerceIn(COVER_SHINE_PERCENT),
     coverWearPercent = coverWearPercent.coerceIn(COVER_WEAR_PERCENT),
     coverHdrPercent = coverHdrPercent.coerceIn(COVER_HDR_PERCENT),

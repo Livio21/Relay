@@ -333,6 +333,8 @@ data class RelayAppActions(
     /** Asks for a picture to shuffle from, for the profile with this id or for one of its own. */
     val onPickShuffleSeed: ((String?) -> Unit)? = null,
     val onImportThemePack: (() -> Unit)? = null,
+    /** Asks for the file of a visualizer pack. */
+    val onImportVisualizerPack: (() -> Unit)? = null,
     val onApplyThemePack: (String?) -> Unit = {},
     val onRemoveThemePack: (String) -> Unit = {},
     /** Android hosts open an image picker; the validated copy lands in Relay-owned storage. */

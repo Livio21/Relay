@@ -38,6 +38,9 @@ versioning follows [SemVer](https://semver.org/).
 - **More than one music folder,** in the setup and under Settings → storage. The songs of added folders join the library. Downloads, backups and sync stay in the main folder.
 - **Lagoon,** a player layout like the computer media players of around 2001: a blue and silver frame with round buttons, a black window for the visualizer, your queue beside or under it, and a volume slider. The arrows step through the visualizers and the album art. It works upright and sideways.
 - **Lagoon theme,** which uses that player and gives the other screens dark blue colours.
+- **Eight visualisers:** flow, bars, strings, tunnel, halo, hills, kaleidoscope and sparks. They follow the beat, and quiet songs move them as much as loud ones. Phones below Android 13 get flow, bars, strings and halo.
+- **The visualiser on the whole screen,** from the options on now playing or Settings → appearance → light and beat. Swipe sideways for the next one and down to leave. Each has its own colours, reaction, speed and beat, and you can keep your own looks.
+- **Visualiser packs** with ready-made looks. Three come with Relay, and more can be added from a file or an extension repository. A pack holds settings only, never code.
 
 ### Changed
 

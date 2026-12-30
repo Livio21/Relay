@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Paint
@@ -65,6 +66,8 @@ import dev.relay.music.settings.SeekStyle
 import dev.relay.music.settings.SeekThickness
 import dev.relay.music.settings.TintStrength
 import dev.relay.music.settings.TitleCase
+import dev.relay.music.settings.VisualizerDetail
+import dev.relay.music.settings.VisualizerLook
 import dev.relay.music.haptics.HapticPattern
 
 /**
@@ -147,6 +150,11 @@ object RelayPresentation {
     internal var seekColour by mutableStateOf(SeekColour.ACCENT)
     /** The strongest colour in the current cover, or null when it has none. */
     internal var coverColor by mutableStateOf<Color?>(null)
+    /** The cover as a small square, while a visualizer that uses it is chosen. */
+    internal var coverPicture by mutableStateOf<ImageBitmap?>(null)
+    /** How every visualizer looks, and how finely it is drawn. */
+    internal var looks by mutableStateOf<List<VisualizerLook>>(emptyList())
+    internal var visualizerDetail by mutableStateOf(VisualizerDetail.AUTO)
     /** True when pages should change without sliding. */
     var reducedMotion by mutableStateOf(false); internal set
     internal var coverMaterial by mutableStateOf(CoverMaterial.CD_CASE)
@@ -433,6 +441,8 @@ fun applyAppearance(appearance: Appearance) {
     RelayPresentation.seekThickness = appearance.seekThickness
     RelayPresentation.seekColour = appearance.seekColour
     RelayPresentation.reducedMotion = appearance.reducedMotion
+    RelayPresentation.looks = appearance.looks
+    RelayPresentation.visualizerDetail = appearance.visualizerDetail
     RelayPresentation.coverMaterial = appearance.coverMaterial
     RelayPresentation.coverShine = appearance.coverShinePercent / 100f
     RelayPresentation.coverWear = appearance.coverWearPercent / 100f

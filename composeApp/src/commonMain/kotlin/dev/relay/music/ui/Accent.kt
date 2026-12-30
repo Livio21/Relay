@@ -8,6 +8,8 @@ import androidx.compose.ui.graphics.luminance
 import coil3.compose.LocalPlatformContext
 import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.SeekColour
+import dev.relay.music.settings.VisualizerChoice
+import dev.relay.music.settings.VisualizerColours
 import dev.relay.music.wallpaper.CoverSample
 import kotlin.math.sqrt
 
@@ -61,13 +63,18 @@ fun darkFromCover(cover: CoverSample): Color {
     return (0..STEPS).map { lerp(color, Color.Black, it / STEPS.toFloat()) }.first { contrast(it, Color.White) >= READABLE_CONTRAST }
 }
 
-/** Keeps the accent colour that follows the cover up to date. The old one stays until the next has loaded. */
+/** Keeps what follows the cover up to date: the accent colour, and what the shown [visualizer] takes from it. The old ones stay until the next have loaded. */
 @Composable
-internal fun CoverAccent(artworkUri: String?) {
-    val wanted = RelayPresentation.accentChoice == AccentChoice.COVER || RelayPresentation.seekColour == SeekColour.COVER
+internal fun CoverAccent(artworkUri: String?, visualizer: VisualizerChoice = VisualizerChoice.OFF) {
+    val wanted = RelayPresentation.accentChoice == AccentChoice.COVER || RelayPresentation.seekColour == SeekColour.COVER ||
+        RelayPresentation.looks.any { it.visualizer == visualizer && it.colours == VisualizerColours.COVER }
+    val picture = visualizer == VisualizerChoice.KALEIDO || visualizer == VisualizerChoice.HALO
     val context = LocalPlatformContext.current
     LaunchedEffect(wanted, artworkUri) {
         if (wanted) RelayPresentation.coverColor = artworkUri?.let { loadCoverSample(context, it) }?.strongestColor()
+    }
+    LaunchedEffect(picture, artworkUri) {
+        RelayPresentation.coverPicture = if (picture) artworkUri?.let { loadCoverPicture(context, it) } else null
     }
 }
 

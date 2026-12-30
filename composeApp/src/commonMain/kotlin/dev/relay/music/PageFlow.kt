@@ -220,7 +220,7 @@ internal class PageFlow(start: Int, private val scope: CoroutineScope) {
                 if (position > top + 1) position = (top + 1).toFloat()
             }
         }
-        if (still || before.last().wallpaperEditorOpen || after.last().wallpaperEditorOpen) appear(top) else settle(top)
+        if (still || before.last().fillsScreen || after.last().fillsScreen) appear(top) else settle(top)
     }
 
     /** Runs to page [index] from wherever the strip is now. */

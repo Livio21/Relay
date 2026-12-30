@@ -307,7 +307,10 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
     }
     // A repository link handed to Relay from outside opens the importer, but never trusts it:
     // the descriptor and its signing key still have to be reviewed and accepted by hand.
-    CoverAccent(state.playback.currentTrack?.artworkUri)
+    val shownVisualizer = state.settings.appearance.let {
+        rememberShownVisualizer(it.visualizer, it.visualizerChange, state.playback.currentTrack?.id, state.playback.isPlaying)
+    }
+    CoverAccent(state.playback.currentTrack?.artworkUri, shownVisualizer)
     val wantedPicture = state.playback.currentTrack?.artistPictureKey().takeIf { state.settings.appearance.artistPicture }
     LaunchedEffect(wantedPicture) { wantedPicture?.let(actions.onFindArtistPicture) }
     LaunchedEffect(state.openRepositoryImportVersion) {
@@ -332,7 +335,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
         val menuOpen = sectionMenu.open
         val alreadyBack = flow.swipedBack || flow.spent
         val canGoBack = navigation.canGoBack || alreadyBack
-        val pullsBack = closeNewest == null && !menuOpen && swipesBack && depth > 0 && !reduceMotion && !destination.wallpaperEditorOpen && !state.setupOpen
+        val pullsBack = closeNewest == null && !menuOpen && swipesBack && depth > 0 && !reduceMotion && !destination.fillsScreen && !state.setupOpen
         SideEffect {
             actions.onBackActionChanged(
                 when {
@@ -379,7 +382,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                 state.depthAddOn?.installed == true && state.settings.appearance.depthSource == DepthSource.DEPTH_ANYTHING
             },
         ) {
-            BeatEffects(state.settings.appearance, shown = destination.showsPlayer && !destination.wallpaperEditorOpen && !state.setupOpen)
+            BeatEffects(state.settings.appearance, shown = destination.showsPlayer && !destination.fillsScreen && !state.setupOpen)
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         if (state.setupOpen) {
             SetupScreen(state, actions)
@@ -401,6 +404,25 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                 onCancel = { goBack() },
                 modifier = Modifier.fillMaxSize(),
             )
+            return@BoxWithConstraints
+        }
+        if (destination.visualizerOpen) {
+            VisualizerPage(
+                appearance = state.settings.appearance,
+                shown = shownVisualizer,
+                song = state.playback.currentTrack?.title.orEmpty(),
+                artist = state.playback.currentTrack?.artist.orEmpty(),
+                packs = VisualizerPacks(
+                    offered = offeredPacks(state.settings.trustedRepositories, state.repositoryCatalogs),
+                    onGet = { actions.onInstallExtension(it.repository, it.entry) },
+                    busy = state.extensionDownload != null,
+                    onAddFile = actions.onImportVisualizerPack,
+                ),
+                onChange = actions.onAppearanceChange,
+                onBack = { goBack() },
+            )
+            MessageLine(messages, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+            MessageQuestion(messages)
             return@BoxWithConstraints
         }
         val density = LocalDensity.current
@@ -501,7 +523,8 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     onClearQueue = actions.onClearQueue,
                     onRemoveFromQueue = actions.onRemoveQueueIndex,
                     songs = songActionsOn(page),
-                    visualizer = settings.appearance.visualizer,
+                    visualizer = shownVisualizer,
+                    onOpenVisualizer = { navigateTo(destination.copy(playerSheet = null, visualizerOpen = true)) },
                     onVisualizer = { actions.onAppearanceChange(settings.appearance.copy(visualizer = it)) },
                     visualizerFills = settings.appearance.visualizerFills,
                     onVisualizerFills = { actions.onAppearanceChange(settings.appearance.copy(visualizerFills = it)) },
@@ -1174,7 +1197,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                 ask = messages::ask,
                 behindPlayer = { shown ->
                     val ownWindow = RelayPresentation.layout.portrait.parts.any { it.part == PlayerPart.LAGOON }
-                    if (state.settings.appearance.visualizerFills && !ownWindow && state.playback.currentTrack != null) PictureBehindPlayer(state.settings.appearance.visualizer, shown)
+                    if (state.settings.appearance.visualizerFills && !ownWindow && state.playback.currentTrack != null) PictureBehindPlayer(shownVisualizer, shown)
                 },
             ) { toRoot ->
                 if (showsColumns) LibraryColumns(
@@ -1210,7 +1233,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
         val layoutHasCover = layoutParts.any { it.part == PlayerPart.COVER }
         // Lagoon has a window for the picture and covers the rest of the page.
         if (state.playback.currentTrack != null && layoutParts.none { it.part == PlayerPart.LAGOON } && (state.settings.appearance.visualizerFills || !layoutHasCover)) {
-            PictureBehindPlayer(state.settings.appearance.visualizer) {
+            PictureBehindPlayer(shownVisualizer) {
                 flow.blend { index ->
                     if (index == 0) pagerState.blend { if (it % PAGE_TITLES.size == NOW_PLAYING_VIEW) 1f else 0f }
                     else if (flow.shown.getOrNull(index)?.showsPlayer == true) 1f else 0f

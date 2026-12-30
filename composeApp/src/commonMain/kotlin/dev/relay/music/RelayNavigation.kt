@@ -53,6 +53,8 @@ internal data class RelayDestination(
     val lyricsOpen: Boolean = false,
     val lyricsEditorOpen: Boolean = false,
     val wallpaperEditorOpen: Boolean = false,
+    /** The visualizer on the whole screen. */
+    val visualizerOpen: Boolean = false,
     /** Sideways, the player can show the covers instead. Null leaves it to the setting. */
     val coversOpen: Boolean? = null,
 ) {
@@ -63,7 +65,10 @@ internal data class RelayDestination(
             (view == PLAYLISTS_VIEW && (selectedPlaylistId != null || autoList != null)) ||
             (view == INSIGHTS_VIEW && insightsPage != null) ||
             settingsSubmenu != null || extensionsSubmenu != null || queueOpen || playerFrom != null ||
-            lyricsOpen || lyricsEditorOpen || wallpaperEditorOpen
+            lyricsOpen || lyricsEditorOpen || wallpaperEditorOpen || visualizerOpen
+
+    /** Covers the whole screen, without the strip and its titles. */
+    val fillsScreen: Boolean get() = wallpaperEditorOpen || visualizerOpen
 
     /** Shows the now playing layout, as its own section or over another page. */
     val showsPlayer: Boolean
@@ -76,6 +81,7 @@ internal data class RelayDestination(
     /** Fallback name for a page whose own title is not on screen. */
     val name: String
         get() = when {
+            visualizerOpen -> "visualiser"
             lyricsEditorOpen -> "edit lyrics"
             lyricsOpen -> "lyrics"
             queueOpen -> "queue"
@@ -114,6 +120,7 @@ internal fun RelayDestination.pageIdentity(): List<Any?> = listOf(
     lyricsOpen,
     lyricsEditorOpen,
     wallpaperEditorOpen,
+    visualizerOpen,
 )
 
 private const val MAX_RELAY_BACK_STACK = 64

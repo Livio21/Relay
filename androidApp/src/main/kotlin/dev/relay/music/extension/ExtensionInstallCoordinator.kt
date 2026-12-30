@@ -42,8 +42,8 @@ class ExtensionInstallCoordinator(
 
     fun isBusy(): Boolean = downloadProgress != null
 
-    /** Downloads the verified artifact and stages it; theme packs are handed back whole. */
-    fun downloadAndStage(repository: RepositoryDescriptor, entry: ExtensionCatalogEntry, onThemePackReady: (File) -> Unit) {
+    /** Downloads the verified artifact and stages it; packs are handed back whole. */
+    fun downloadAndStage(repository: RepositoryDescriptor, entry: ExtensionCatalogEntry, onPackReady: (File) -> Unit) {
         if (isBusy() || !isTrusted(repository, entry)) return
         scope.launch {
             downloadProgress = ExtensionDownloadProgress(entry.id, entry.name, 0, entry.artifactSizeBytes)
@@ -53,7 +53,7 @@ class ExtensionInstallCoordinator(
                 is ArtifactDownloadResult.Failure ->
                     messenger.error(download.message)
                 is ArtifactDownloadResult.Success -> when (entry.kind) {
-                    ExtensionKind.THEME_PACK -> onThemePackReady(download.file)
+                    ExtensionKind.THEME_PACK, ExtensionKind.VISUALIZER_PACK -> onPackReady(download.file)
                     ExtensionKind.SOURCE -> when (val request = installer.stage(entry, download.file)) {
                         is ExtensionInstallRequest.Refused -> messenger.error(request.reason)
                         is ExtensionInstallRequest.Ready -> commit(request.sessionId, repository, entry)

@@ -98,8 +98,8 @@ class AppearanceScreenTest : AppScreens() {
     fun everyLightChoiceIsKeptAndShown() = pressing(SettingsSubmenu.LIGHT) { press ->
         // Where it shows can only be set once there is a visualiser.
         press(216f, 980f) { copy(visualizer = VisualizerChoice.FLOW) }
-        press(475f, 1140f) { copy(visualizerFills = true) }
-        press(694f, 1252f) { copy(titleVisualizer = true) }
+        press(475f, 1333f) { copy(visualizerFills = true) }
+        press(700f, 1443f) { copy(titleVisualizer = true) }
     }
 
     @Test

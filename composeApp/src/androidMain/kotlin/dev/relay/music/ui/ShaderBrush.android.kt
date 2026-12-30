@@ -1,9 +1,14 @@
 package dev.relay.music.ui
 
+import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.asAndroidBitmap
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -27,3 +32,23 @@ internal actual fun shaderBrush(source: String): ((FloatArray) -> Brush)? {
         brush
     }
 }
+
+internal actual fun soundBrush(source: String): ((FloatArray, ImageBitmap, ImageBitmap) -> Brush)? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+    val shader = runCatching { RuntimeShader(source) }.getOrNull() ?: return null
+    val brush = ShaderBrush(shader)
+    var shownCover: ImageBitmap? = null
+    return { numbers, sound, cover ->
+        shader.setFloatUniform("v", numbers)
+        shader.setInputShader("sound", smooth(sound))
+        if (shownCover !== cover) {
+            shader.setInputShader("cover", smooth(cover))
+            shownCover = cover
+        }
+        brush
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun smooth(picture: ImageBitmap) = BitmapShader(picture.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    .apply { filterMode = BitmapShader.FILTER_MODE_LINEAR }

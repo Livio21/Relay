@@ -38,6 +38,19 @@ The owner asked for this, because GitHub often has no free Mac and that failed n
 
 **Not checked on a phone:** all of it. Whether the screen still jumps, and whether a phone uses more power with the HDR window on other pages.
 
+## Eight visualisers with options and packs (unreleased, 2026-12-30)
+
+- **`settings/Visualizers.kt`** holds the choices, a `VisualizerLook` for each (own option, colours, reaction, speed, beat), saved looks and packs.
+  The strings are still saved as `WAVE`, their old name.
+- **`SoundMemory.kt`** measures every band against how loud the song has been and finds the beats. It hands the last two seconds to the shaders as
+  one 64 by 64 grey picture. **`VisualizerShaders.kt`** has the shaders, `VisualizerPicture.kt` draws them. With automatic detail, `DrawingPace`
+  makes the picture coarser when the phone can't keep up.
+- **`VisualizerPage.kt`** is the visualiser on the whole screen: swipe sideways for the next one, down to leave, tap for the buttons.
+- **Packs** hold settings only, never shaders: `docs/VISUALIZER_PACKS.md`. They live in the appearance settings.
+- **Older phones:** shaders need Android 13. Below it only flow, bars, strings and halo are offered, in a plainer drawing.
+
+**Not checked on a phone:** all of it, above all how smooth it is, how it follows real songs, and the battery.
+
 ## First setup and several music folders (unreleased, 2026-12-30)
 
 - **`SetupScreen.kt`** has the five pages. `setupOpen` in `RelayAppState` shows them over everything; `setupSeen` in the settings keeps them from

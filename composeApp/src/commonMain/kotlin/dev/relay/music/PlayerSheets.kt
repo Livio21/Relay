@@ -53,6 +53,7 @@ internal class HeldOptions(
     /** Null where the visualiser can't run. */
     val onVisualizer: ((VisualizerChoice) -> Unit)? = null,
     val visualizer: VisualizerChoice = VisualizerChoice.OFF,
+    val onOpenVisualizer: (() -> Unit)? = null,
     val onVisualizerFills: (Boolean) -> Unit = {},
     val visualizerFills: Boolean = false,
     /** What this album has instead of the material for every album. */
@@ -165,13 +166,14 @@ internal fun HeldSheet(player: PlayerFunctions, sheet: PlayerSheet) {
 private fun CoverRows(player: PlayerFunctions) = SheetRows {
     val held = player.held
     held.onVisualizer?.let { choose ->
-        PickerRow("visualiser", VisualizerChoice.entries, held.visualizer, "Change the visualiser", name = { it.label }, onSelect = choose)
+        PickerRow("visualiser", listOf(VisualizerChoice.OFF) + shownVisualizers, held.visualizer, "Change the visualiser", name = { it.label }, onSelect = choose)
         if (held.visualizer != VisualizerChoice.OFF) SwitchRow(
             "fill the screen",
             held.visualizerFills,
             "Show the visualiser behind the whole player",
             onChange = held.onVisualizerFills,
         )
+        held.onOpenVisualizer?.let { OptionRow("visualiser on the whole screen", "Open the visualiser, its options and packs", it) }
     }
     if (held.onAlbumMaterial != null) OptionRow(
         "material for this album",

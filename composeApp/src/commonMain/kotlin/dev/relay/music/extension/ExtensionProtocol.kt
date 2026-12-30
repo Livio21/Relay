@@ -9,7 +9,8 @@ const val SOURCE_API_ACCOUNT_VERSION = 3
 const val SOURCE_API_DEVICE_ACCOUNT_VERSION = 4
 const val SOURCE_API_MAX_VERSION = SOURCE_API_DEVICE_ACCOUNT_VERSION
 
-enum class ExtensionKind { SOURCE, THEME_PACK }
+/** The packs only hold data. */
+enum class ExtensionKind { SOURCE, THEME_PACK, VISUALIZER_PACK }
 
 enum class ExtensionPermission { NETWORK, PLAYBACK_EVENTS, METADATA_LOOKUP }
 

@@ -11,6 +11,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.size.Precision
 import androidx.compose.ui.graphics.ImageBitmap
+import dev.relay.music.VISUALIZER_COVER_SIDE
 import dev.relay.music.wallpaper.CoverSample
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -36,6 +37,25 @@ internal suspend fun loadCoverSample(context: PlatformContext, uri: String): Cov
     val request = ImageRequest.Builder(context).data(uri).size(COVER_SAMPLE_SIZE).precision(Precision.EXACT).readablePixels().build()
     val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: return null
     return image.argbPixels()?.let { CoverSample(image.width, image.height, it) }
+}
+
+/** The middle of the cover as a small square, for a shader. */
+internal suspend fun loadCoverPicture(context: PlatformContext, uri: String): ImageBitmap? {
+    val request = ImageRequest.Builder(context).data(uri).size(VISUALIZER_COVER_SIDE).precision(Precision.INEXACT).readablePixels().build()
+    val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: return null
+    return withContext(Dispatchers.Default) {
+        image.argbPixels()?.let { greyPicture(middleSquare(it, image.width, image.height, VISUALIZER_COVER_SIDE), VISUALIZER_COVER_SIDE) }
+    }
+}
+
+/** The middle of a picture, [side] by [side] and without see-through parts. */
+internal fun middleSquare(argb: IntArray, width: Int, height: Int, side: Int): IntArray {
+    val shortest = minOf(width, height)
+    return IntArray(side * side) { at ->
+        val x = (width - shortest) / 2 + at % side * shortest / side
+        val y = (height - shortest) / 2 + at / side * shortest / side
+        (0xFF shl 24) or argb[y * width + x]
+    }
 }
 
 /**

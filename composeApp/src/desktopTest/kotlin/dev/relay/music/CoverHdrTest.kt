@@ -83,7 +83,7 @@ class CoverHdrTest : AppScreens() {
     @Test
     fun theFlowsThreadsGoAboveWhite() {
         val brightest = screenValue(2f)
-        val numbers = floatArrayOf(side.toFloat(), side.toFloat(), 24f, 0.6f, 0.4f, 0.3f, 0.9f, 0.4f, 0.2f, 0.3f, 0.5f, 0.9f, 0.5f, 0.9f, 0.4f, 0f, 0f, 0f, brightest, 1f)
+        val numbers = floatArrayOf(side.toFloat(), side.toFloat(), 24f, 0.6f, 0.4f, 0.3f, 0.9f, 0.4f, 0.2f, 0.3f, 0.5f, 0.9f, 0.5f, 0.9f, 0.4f, 0f, 0f, 0f, brightest, 1f, 1f).copyOf(FLOW_NUMBERS)
         val pixels = draw(FLOW_SHADER, numbers, name = "hdr-flow.png")
         val above = pixels.count { it > 1.01f } / pixels.size.toFloat()
         println("HDR flow max ${pixels.max()} above white $above")

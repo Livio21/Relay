@@ -169,7 +169,7 @@ internal fun pocketRows(spot: PocketSpot, player: PlayerFunctions): List<PocketR
                 PocketRow("shuffle", if (player.playback.shuffleEnabled) "on" else "off") { player.press(PressPoint.SHUFFLE) },
                 PocketRow("repeat", player.playback.repeatMode.pocketName) { player.press(PressPoint.REPEAT) },
                 PocketRow("visualiser", visualizer.label) {
-                    player.held.onVisualizer?.invoke(VisualizerChoice.entries[(visualizer.ordinal + 1) % VisualizerChoice.entries.size])
+                    player.held.onVisualizer?.invoke((listOf(VisualizerChoice.OFF) + shownVisualizers).let { it[(it.indexOf(visualizer) + 1) % it.size] })
                 }.takeIf { player.held.onVisualizer != null },
                 PocketRow("sleep timer", player.options.sleepValue) { player.showSheet(PlayerSheet.SLEEP) }
                     .takeIf { player.heldSheet(PressPoint.PLAY_PAUSE) != null },

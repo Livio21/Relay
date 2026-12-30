@@ -120,7 +120,7 @@ internal fun AppearanceScreen(
             when (page) {
                 SettingsSubmenu.COLOURS -> ColourChoices(appearance, ::change, onPickPicture, hasWidget)
                 SettingsSubmenu.PLAYER -> PlayerChoices(appearance, ::change)
-                SettingsSubmenu.LIGHT -> LightChoices(appearance, ::change, hasHdr)
+                SettingsSubmenu.LIGHT -> LightChoices(appearance, ::change, hasHdr, player.held.onOpenVisualizer)
                 SettingsSubmenu.PAGES -> PageChoices(appearance, ::change)
                 else -> AppearanceGroups(appearance, ::change, onOpen)
             }
@@ -165,7 +165,7 @@ private fun AppearanceGroups(appearance: Appearance, change: (PreviewOf, Appeara
         Rule()
     }
     // The picture stays stored, so choosing it again needs no new pick. What was picked for single albums stays too.
-    Choice("Reset to theme", null) { change(PreviewOf.PLAYER, Appearance(picture = appearance.picture, albumMaterials = appearance.albumMaterials, albumDepths = appearance.albumDepths)) }
+    Choice("Reset to theme", null) { change(PreviewOf.PLAYER, Appearance(picture = appearance.picture, albumMaterials = appearance.albumMaterials, albumDepths = appearance.albumDepths, savedLooks = appearance.savedLooks, visualizerPacks = appearance.visualizerPacks)) }
 }
 
 private val SettingsSubmenu.holds
@@ -243,7 +243,7 @@ private fun PlayerChoices(appearance: Appearance, change: (PreviewOf, Appearance
 
 /** All that shines or moves with the music. What needs HDR switches it on. */
 @Composable
-internal fun LightChoices(appearance: Appearance, change: (PreviewOf, Appearance) -> Unit, hasHdr: Boolean) {
+internal fun LightChoices(appearance: Appearance, change: (PreviewOf, Appearance) -> Unit, hasHdr: Boolean, onOpenVisualizer: (() -> Unit)? = null) {
     if (hasHdr) {
         SwitchRow("HDR", appearance.coverHdr) { change(PreviewOf.PLAYER, appearance.copy(coverHdr = it)) }
         Note("Makes the shine on the cover and the flow visualiser brighter than white on now playing. The rest of the screen may look darker.")
@@ -264,7 +264,7 @@ internal fun LightChoices(appearance: Appearance, change: (PreviewOf, Appearance
         Note("Only while now playing is open, and not while the phone lies flat.")
     }
     Setting("visualiser on now playing") {
-        VisualizerChoice.entries.forEach {
+        (listOf(VisualizerChoice.OFF) + shownVisualizers).forEach {
             Choice(it.label.replaceFirstChar(Char::uppercase), appearance.visualizer == it) { change(PreviewOf.PLAYER, appearance.copy(visualizer = it)) }
         }
     }
@@ -274,6 +274,7 @@ internal fun LightChoices(appearance: Appearance, change: (PreviewOf, Appearance
         }
     }
     SwitchRow("visualiser behind page titles", appearance.titleVisualizer) { change(PreviewOf.TITLE, appearance.copy(titleVisualizer = it)) }
+    onOpenVisualizer?.let { SettingRow("visualiser on the whole screen", "options and packs", "Open the visualiser, its options and packs", onClick = it) }
 }
 
 @Composable

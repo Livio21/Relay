@@ -199,6 +199,10 @@ import dev.relay.music.model.MetadataHealth
 import dev.relay.music.model.metadataHealth
 import dev.relay.music.model.resolveEffectiveMetadata
 import dev.relay.music.settings.Appearance
+import dev.relay.music.settings.MAX_PACK_BYTES
+import dev.relay.music.settings.VisualizerPack
+import dev.relay.music.settings.readVisualizerPack
+import dev.relay.music.settings.withPack
 import dev.relay.music.settings.BackgroundChoice
 import dev.relay.music.settings.RelaySettings
 import dev.relay.music.settings.withActiveShuffleProfile
@@ -667,6 +671,20 @@ class MainActivity : ComponentActivity() {
                     )
                     messenger.info("Theme \"${pack.name}\" imported and applied.", longLength = true)
                 }
+            }
+        }
+    }
+
+    private val visualizerPackLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        uri ?: return@registerForActivityResult
+        activityScope.launch {
+            addVisualizerPack {
+                val raw = runCatching {
+                    contentResolver.openInputStream(uri)?.use { it.readBounded(MAX_PACK_BYTES).toString(Charsets.UTF_8) }
+                }.getOrNull()
+                readVisualizerPack(requireNotNull(raw) { "This file is too large or can't be opened." })
             }
         }
     }
@@ -1147,6 +1165,7 @@ class MainActivity : ComponentActivity() {
                     onPlayNext = ::playNext,
                     onEnqueue = ::enqueue,
                     onImportThemePack = { themePackLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                    onImportVisualizerPack = { visualizerPackLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                     onApplyThemePack = ::applyThemePackId,
                     onRemoveThemePack = ::removeThemePack,
                     onImportThemeBackground = ::launchThemeBackgroundImport,
@@ -1721,7 +1740,7 @@ class MainActivity : ComponentActivity() {
                 messenger.info("Remove the copy from ${conflict.repositoryId} before installing this one.", longLength = true)
                 return
             }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+        } else if (entry.kind == ExtensionKind.SOURCE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
             relayMessages.ask(
                 RelayQuestion(
                     "Allow extension installs",
@@ -1743,7 +1762,13 @@ class MainActivity : ComponentActivity() {
             installed.androidSigningCertificateSha256 != entry.androidSigningCertificateSha256
         val summary = buildList {
             add("Repository: ${repository.name}")
-            add("Type: ${if (entry.kind == ExtensionKind.THEME_PACK) "data-only theme pack" else "Android source extension"}")
+            add(
+                "Type: " + when (entry.kind) {
+                    ExtensionKind.THEME_PACK -> "data-only theme pack"
+                    ExtensionKind.VISUALIZER_PACK -> "visualiser pack, settings and colours only"
+                    ExtensionKind.SOURCE -> "Android source extension"
+                },
+            )
             add("Version: ${entry.version}")
             add("Permissions: ${entry.permissions.joinToString { it.name.replace('_', ' ') }.ifBlank { "NONE" }}")
             if (addedPermissions.isNotEmpty()) add("New permissions: ${addedPermissions.joinToString { it.name.replace('_', ' ') }}")
@@ -1753,6 +1778,7 @@ class MainActivity : ComponentActivity() {
         relayMessages.ask(
             RelayQuestion(
                 when {
+                    entry.kind == ExtensionKind.VISUALIZER_PACK -> "Get visualiser pack?"
                     entry.kind == ExtensionKind.THEME_PACK && installed == null -> "Install theme pack?"
                     entry.kind == ExtensionKind.THEME_PACK -> "Update theme pack?"
                     installed == null -> "Install extension?"
@@ -1762,7 +1788,10 @@ class MainActivity : ComponentActivity() {
                 yes = if (installed == null) "INSTALL" else "UPDATE",
             ) {
                 extensionInstallCoordinator.downloadAndStage(repository, entry) { file ->
-                    activityScope.launch { installThemePack(repository, entry, file) }
+                    activityScope.launch {
+                        if (entry.kind == ExtensionKind.VISUALIZER_PACK) installVisualizerPack(repository, entry, file)
+                        else installThemePack(repository, entry, file)
+                    }
                 }
             },
         )
@@ -1830,6 +1859,27 @@ class MainActivity : ComponentActivity() {
         }.fold(
             onSuccess = { messenger.info("Theme \"${it.name}\" installed and applied.", longLength = true) },
             onFailure = { messenger.info(it.message ?: "Theme pack installation failed.", longLength = true) },
+        )
+    }
+
+    private suspend fun installVisualizerPack(repository: RepositoryDescriptor, entry: ExtensionCatalogEntry, artifact: File) =
+        addVisualizerPack {
+            require(isCurrentTrustedEntry(repository, entry)) { "The signed catalog changed. Look at this pack again." }
+            val pack = readVisualizerPack(artifact.readText(Charsets.UTF_8))
+            require(pack.id == entry.id && pack.version.toString() == entry.version) { "This pack doesn't match what the repository offers." }
+            pack
+        }
+
+    /** [read] fails with words for the user. */
+    private suspend fun addVisualizerPack(read: () -> VisualizerPack) {
+        runCatching { withContext(Dispatchers.IO) { read() } }.fold(
+            onSuccess = {
+                saveAppearance(relaySettings.appearance.withPack(it))
+                messenger.info("Added \"${it.name}\". It is under packs.", longLength = true)
+            },
+            onFailure = {
+                messenger.info((it as? IllegalArgumentException)?.message ?: "Could not read that visualiser pack.", longLength = true)
+            },
         )
     }
 

@@ -1,5 +1,7 @@
 package dev.relay.music.extension
 
+import dev.relay.music.settings.MAX_PACK_BYTES
+
 data class RepositoryDescriptor(
     val id: String,
     val name: String,
@@ -95,6 +97,9 @@ fun ExtensionCatalogEntry.validate(): String? = when {
     kind == ExtensionKind.THEME_PACK && artifactSizeBytes > THEME_PACK_MAX_BYTES -> "Theme pack artifact is too large."
     kind == ExtensionKind.THEME_PACK && permissions.isNotEmpty() -> "Theme packs cannot request permissions."
     kind == ExtensionKind.THEME_PACK && androidPackageName != null -> "Theme packs cannot contain an Android package."
+    kind == ExtensionKind.VISUALIZER_PACK && artifactSizeBytes > MAX_PACK_BYTES -> "Visualizer pack artifact is too large."
+    kind == ExtensionKind.VISUALIZER_PACK && permissions.isNotEmpty() -> "Visualizer packs cannot request permissions."
+    kind == ExtensionKind.VISUALIZER_PACK && androidPackageName != null -> "Visualizer packs cannot contain an Android package."
     (androidPackageName == null) != (androidSigningCertificateSha256 == null) -> "Android extension package identity is incomplete."
     androidPackageName != null && !androidPackageName.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")) -> "Android extension package name is invalid."
     androidSigningCertificateSha256 != null && !androidSigningCertificateSha256.matches(Regex("[0-9a-f]{64}")) -> "Android extension signer is invalid."
@@ -105,7 +110,7 @@ fun ExtensionCatalogEntry.validate(): String? = when {
 val ExtensionCatalogEntry.isCompatible: Boolean
     get() = when (kind) {
         ExtensionKind.SOURCE -> api.overlaps(SOURCE_API_MIN_VERSION, SOURCE_API_MAX_VERSION)
-        ExtensionKind.THEME_PACK -> api.accepts(EXTENSION_API_VERSION)
+        ExtensionKind.THEME_PACK, ExtensionKind.VISUALIZER_PACK -> api.accepts(EXTENSION_API_VERSION)
     }
 
 /** Human label for the API versions this host accepts for this kind of extension. */
@@ -118,7 +123,7 @@ val ExtensionCatalogEntry.hostApiSupportLabel: String
 
 /** iOS may import bounded data packs, but never a downloaded executable source. */
 val ExtensionCatalogEntry.isSupportedOnIos: Boolean
-    get() = validate() == null && isCompatible && kind == ExtensionKind.THEME_PACK
+    get() = validate() == null && isCompatible && kind != ExtensionKind.SOURCE
 
 fun ExtensionCatalogEntry.asInstalled(repositoryId: String, disabledReason: String? = null) = InstalledExtension(
     repositoryId = repositoryId,

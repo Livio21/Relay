@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import dev.relay.music.settings.VisualizerChoice
+import dev.relay.music.settings.VisualizerDetail
+import dev.relay.music.settings.VisualizerLook
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.rememberRelayReduceMotion
@@ -59,6 +61,7 @@ internal val LocalSound = staticCompositionLocalOf { Sound(playing = false, fram
  */
 internal class SoundMotion {
     val sound = WallpaperVisualizerMotion()
+    val memory = SoundMemory()
     /** Seconds of flow, and how far the whole picture has turned. */
     var flow = START_AT; private set
     var bass = 0f; private set
@@ -68,13 +71,15 @@ internal class SoundMotion {
     var tick by mutableIntStateOf(0); private set
 
     /** Moves on by [elapsedMs]. Returns false once everything has come to rest. */
-    fun step(target: WallpaperAudioFrame, elapsedMs: Long, playing: Boolean, calm: Boolean): Boolean {
-        val moving = sound.step(if (playing && !calm) target else WallpaperAudioFrame.Silent, elapsedMs)
-        val third = sound.bands.size / 3
+    fun step(target: WallpaperAudioFrame, elapsedMs: Long, playing: Boolean, calm: Boolean, look: VisualizerLook = USUAL_LOOK): Boolean {
+        val heard = if (playing && !calm) target else WallpaperAudioFrame.Silent
+        var moving = sound.step(heard, elapsedMs)
+        moving = memory.step(heard.bands, elapsedMs.coerceIn(0, 200) / 1000f, look.reaction / 100f, look.beat / 100f) || moving
+        val third = memory.levels.size / 3
         bass = average(0, third)
         middle = average(third, 2 * third)
-        treble = average(2 * third, sound.bands.size)
-        val pace = if (calm) 0.35f else 0.55f + 1.1f * bass + 0.5f * middle
+        treble = average(2 * third, memory.levels.size)
+        val pace = (if (calm) 0.35f else 0.55f + 1.1f * bass + 0.5f * middle) * look.speed / 100f
         if (playing) flow += pace * elapsedMs.coerceIn(0, 100) / 1000f
         tick++
         return playing || moving
@@ -82,24 +87,32 @@ internal class SoundMotion {
 
     private fun average(from: Int, until: Int): Float {
         var sum = 0f
-        for (index in from until until) sum += sound.bands[index]
+        for (index in from until until) sum += memory.levels[index]
         return sum / (until - from)
     }
 }
 
-/** Runs a [SoundMotion] while music plays and the app is in view, about 30 times a second. */
+/** Runs a [SoundMotion] while music plays and the app is in view, about 30 times a second, or 60 when [smooth]. */
 @Composable
-internal fun rememberSoundMotion(calm: Boolean = rememberRelayReduceMotion() || RelayPresentation.reducedMotion): SoundMotion {
+internal fun rememberSoundMotion(
+    look: VisualizerLook = USUAL_LOOK,
+    smooth: Boolean = false,
+    onDrawn: (tookMs: Long, wantedMs: Long) -> Unit = { _, _ -> },
+    calm: Boolean = rememberRelayReduceMotion() || RelayPresentation.reducedMotion,
+): SoundMotion {
     val source by rememberUpdatedState(LocalSound.current)
     val playing = source.playing
     val motion = remember { SoundMotion() }
-    LaunchedEffect(playing, calm) {
+    val shownLook by rememberUpdatedState(look)
+    val drawn by rememberUpdatedState(onDrawn)
+    LaunchedEffect(playing, calm, smooth) {
         var last = withFrameMillis { it }
         do {
-            delay(FRAME_MS)
+            delay(if (smooth) SMOOTH_FRAME_MS else FRAME_MS)
             // No frames come while the app is out of view, so it costs nothing there.
             val now = withFrameMillis { it }
-            val moving = motion.step(source.frame?.invoke() ?: WallpaperAudioFrame.Silent, now - last, playing, calm)
+            val moving = motion.step(source.frame?.invoke() ?: WallpaperAudioFrame.Silent, now - last, playing, calm, shownLook)
+            drawn(now - last, if (smooth) 17 else 33)
             last = now
         } while (moving)
     }
@@ -137,30 +150,39 @@ internal fun PictureBehindPlayer(choice: VisualizerChoice, shown: () -> Float) {
 @Composable
 internal fun SoundPicture(choice: VisualizerChoice, modifier: Modifier = Modifier, overCover: Boolean = false, strength: () -> Float = { 1f }) {
     if (choice == VisualizerChoice.OFF) return
-    val motion = rememberSoundMotion()
-    val accent = RelayColors.Signal
-    val ground = RelayColors.Ink
-    if (choice == VisualizerChoice.FLOW) {
-        val brush = remember { shaderBrush(FLOW_SHADER) }
-        val colours = remember(accent, RelayPresentation.coverColor) { flowColours(accent, RelayPresentation.coverColor) }
-        val dark = if (overCover) Color.Black else ground
-        val light: GraphicsLayerScope.() -> Unit = {
-            alpha = strength() * if (overCover) LIGHT_ON_COVER else 1f
-            if (overCover) blendMode = BlendMode.Screen
-        }
-        if (brush != null) {
-            FlowPicture(brush, motion, colours, dark, modifier, light)
-            val brighter by remember { derivedStateOf { RelayPresentation.coverBrightest > 1f } }
-            if (overCover && brighter) BrightFlow(motion, colours, modifier, strength)
-        } else RibbonPicture(motion, colours, dark, modifier.graphicsLayer(light))
+    // One that takes the place of another fades in. The first one fades with its place.
+    val first = remember { choice }
+    val arrived = remember(choice) { Animatable(if (choice == first) 1f else 0f) }
+    LaunchedEffect(arrived) { arrived.animateTo(1f, tween(PICTURE_FADE_MS)) }
+    PictureIn(if (overCover) VisualizerPlace.COVER else VisualizerPlace.BEHIND, choice, modifier) { strength() * arrived.value }
+}
+
+/** Where a visualizer is: on the cover, behind the player, or alone on the whole screen. */
+internal enum class VisualizerPlace { COVER, BEHIND, WHOLE }
+
+@Composable
+internal fun PictureIn(place: VisualizerPlace, choice: VisualizerChoice, modifier: Modifier, finger: Finger = NoFinger, strength: () -> Float) {
+    if (choice != VisualizerChoice.FLOW) {
+        VisualizerPicture(choice, place, modifier, finger, strength)
         return
     }
-    Canvas(modifier.graphicsLayer { alpha = strength() }.clipToBounds()) {
-        motion.tick
-        drawRect(ground.copy(alpha = 0.62f))
-        if (choice == VisualizerChoice.BARS) bars(motion.sound.bands, accent, size.height * 0.8f)
-        else wave(motion.sound.wave, accent, size.height * 0.36f, size.minDimension * 0.008f)
+    val overCover = place == VisualizerPlace.COVER
+    val look = lookOf(choice)
+    val motion = rememberSoundMotion(look, smooth = place == VisualizerPlace.WHOLE && RelayPresentation.visualizerDetail != VisualizerDetail.BATTERY)
+    val accent = RelayColors.Signal
+    val ground = RelayColors.Ink
+    val brush = remember { shaderBrush(FLOW_SHADER) }
+    val colours = remember(look, accent, RelayPresentation.coverColor) { look.flowPalette(accent, RelayPresentation.coverColor) }
+    val dark = if (place == VisualizerPlace.BEHIND) ground else Color.Black
+    val light: GraphicsLayerScope.() -> Unit = {
+        alpha = strength() * if (overCover) LIGHT_ON_COVER else 1f
+        if (overCover) blendMode = BlendMode.Screen
     }
+    if (brush != null) {
+        FlowPicture(brush, motion, colours, dark, look.shownAmount, finger, modifier, light)
+        val brighter by remember { derivedStateOf { RelayPresentation.coverBrightest > 1f } }
+        if (overCover && brighter) BrightFlow(motion, colours, look.shownAmount, modifier, strength)
+    } else RibbonPicture(motion, colours, dark, modifier.graphicsLayer(light))
 }
 
 /** Low bars behind a page's title: plain, in the theme's colour, and faint enough to read over. */
@@ -174,7 +196,7 @@ internal fun TitleSoundPicture(modifier: Modifier = Modifier) {
     }
 }
 
-private fun DrawScope.bars(bands: FloatArray, color: Color, tallest: Float, floor: Float = (size.height + tallest) / 2f) {
+internal fun DrawScope.bars(bands: FloatArray, color: Color, tallest: Float, floor: Float = (size.height + tallest) / 2f) {
     val gap = size.width / (bands.size * 4 + 1)
     bands.forEachIndexed { index, band ->
         val height = tallest * band.coerceIn(0f, 1f)
@@ -182,65 +204,45 @@ private fun DrawScope.bars(bands: FloatArray, color: Color, tallest: Float, floo
     }
 }
 
-private fun DrawScope.wave(wave: FloatArray, color: Color, reach: Float, thickness: Float) {
-    val path = Path()
-    val step = size.width / (wave.size - 1)
-    fun height(index: Int): Float {
-        val across = index / (wave.size - 1f)
-        // Held at both edges, so the line enters and leaves level.
-        return center.y - wave[index] * reach * sin(across * PI.toFloat())
-    }
-    path.moveTo(0f, height(0))
-    for (index in 1 until wave.size) {
-        val middle = (height(index - 1) + height(index)) / 2f
-        path.quadraticTo(step * (index - 1), height(index - 1), step * (index - 0.5f), middle)
-    }
-    path.lineTo(size.width, height(wave.size - 1))
-    drawPath(path, color.copy(alpha = 0.25f), style = Stroke(thickness * 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawPath(path, color, style = Stroke(thickness, cap = StrokeCap.Round, join = StrokeJoin.Round))
-}
-
 /**
  * The shader is worked out for one in nine of the screen's pixels and then enlarged. The picture
  * has no sharp edges to lose, and the phone does a ninth of the work.
  */
 @Composable
-private fun FlowPicture(brush: (FloatArray) -> Brush, motion: SoundMotion, colours: List<Color>, ground: Color, modifier: Modifier, light: GraphicsLayerScope.() -> Unit) {
-    val numbers = remember { FloatArray(20) }
-    Canvas(
-        modifier.clipToBounds().layout { measurable, constraints ->
-            val small = measurable.measure(
-                Constraints.fixed(constraints.maxWidth / FLOW_SCALE + 1, constraints.maxHeight / FLOW_SCALE + 1),
-            )
-            layout(constraints.maxWidth, constraints.maxHeight) {
-                // One small layer does it all: a second one of the whole screen would cost more than the shader.
-                small.placeWithLayer(0, 0) {
-                    light()
-                    transformOrigin = TransformOrigin(0f, 0f)
-                    scaleX = FLOW_SCALE.toFloat()
-                    scaleY = FLOW_SCALE.toFloat()
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }
-            }
-        },
-    ) {
-        drawFlow(brush, numbers, motion, colours + ground)
-    }
+private fun FlowPicture(brush: (FloatArray) -> Brush, motion: SoundMotion, colours: List<Color>, ground: Color, own: Int, finger: Finger, modifier: Modifier, light: GraphicsLayerScope.() -> Unit) {
+    val numbers = remember { FloatArray(FLOW_NUMBERS) }
+    Canvas(modifier.enlarged(FLOW_SCALE, light)) { drawFlow(brush, numbers, motion, colours + ground, own, finger) }
 }
+
+/** Draws what follows [times] smaller and then enlarges it. */
+internal fun Modifier.enlarged(times: Int, light: GraphicsLayerScope.() -> Unit): Modifier =
+    clipToBounds().layout { measurable, constraints ->
+        val small = measurable.measure(Constraints.fixed(constraints.maxWidth / times + 1, constraints.maxHeight / times + 1))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            // One small layer does it all: a second one of the whole screen would cost more than the shader.
+            small.placeWithLayer(0, 0) {
+                light()
+                transformOrigin = TransformOrigin(0f, 0f)
+                scaleX = times.toFloat()
+                scaleY = times.toFloat()
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+        }
+    }
 
 /** The brightest threads of the flow once more, brighter than normal white. Not kept as a small picture, see [MaterialOnCover]. */
 @Composable
-private fun BrightFlow(motion: SoundMotion, colours: List<Color>, modifier: Modifier, strength: () -> Float) {
+private fun BrightFlow(motion: SoundMotion, colours: List<Color>, own: Int, modifier: Modifier, strength: () -> Float) {
     val brush = remember { shaderBrush(FLOW_SHADER) } ?: return
-    val numbers = remember { FloatArray(20) }
+    val numbers = remember { FloatArray(FLOW_NUMBERS) }
     Canvas(modifier.clipToBounds()) {
         numbers[18] = RelayPresentation.coverBrightest
         numbers[19] = strength()
-        drawFlow(brush, numbers, motion, colours + Color.Black)
+        drawFlow(brush, numbers, motion, colours + Color.Black, own)
     }
 }
 
-private fun DrawScope.drawFlow(brush: (FloatArray) -> Brush, numbers: FloatArray, motion: SoundMotion, colours: List<Color>) {
+private fun DrawScope.drawFlow(brush: (FloatArray) -> Brush, numbers: FloatArray, motion: SoundMotion, colours: List<Color>, own: Int, finger: Finger = NoFinger) {
     motion.tick
     numbers[0] = size.width
     numbers[1] = size.height
@@ -248,6 +250,10 @@ private fun DrawScope.drawFlow(brush: (FloatArray) -> Brush, numbers: FloatArray
     numbers[3] = motion.bass
     numbers[4] = motion.middle
     numbers[5] = motion.treble
+    // The usual four folds bend it as much as it always did.
+    numbers[20] = 0.4f + 0.15f * own
+    numbers[21] = motion.memory.kick
+    finger.into(numbers, 22, center, size.minDimension / 2f, up = false)
     colours.forEachIndexed { index, color ->
         numbers[6 + index * 3] = color.red
         numbers[7 + index * 3] = color.green
@@ -292,7 +298,7 @@ private fun distance(one: Color, other: Color) =
     abs(one.red - other.red) + abs(one.green - other.green) + abs(one.blue - other.blue)
 
 /** The same strength of colour, [by] of the way around the colour circle. */
-private fun turnHue(color: Color, by: Float): Color {
+internal fun turnHue(color: Color, by: Float): Color {
     val high = max(color.red, max(color.green, color.blue))
     val low = min(color.red, min(color.green, color.blue))
     val range = high - low
@@ -306,8 +312,11 @@ private fun turnHue(color: Color, by: Float): Color {
     return Color.hsv((hue + by * 360f) % 360f, if (high == 0f) 0.6f else max(range / high, 0.45f), max(high, 0.7f))
 }
 
+private val USUAL_LOOK = VisualizerLook()
 private val FRAME_MS = 26.milliseconds
+private val SMOOTH_FRAME_MS = 9.milliseconds
 private const val FLOW_SCALE = 3
+internal const val FLOW_NUMBERS = 25
 /** Enough to glow, and the cover can still be made out everywhere. */
 private const val LIGHT_ON_COVER = 0.6f
 private const val PICTURE_FADE_MS = 700
@@ -321,8 +330,10 @@ private const val RIBBON_POINTS = 48
  * middle, middle notes loosen the folds and high notes sharpen the threads.
  */
 internal const val FLOW_SHADER = """
-uniform float v[20];
+uniform float v[25];
 // 18 is above 1 when only the brightest threads are wanted, and says how bright they get. 19 is their strength.
+// 20 is how far the folds bend it, and 21 jumps up on a beat.
+// 22 and 23 are where a finger is, and 24 how much it pulls.
 
 half4 main(float2 at) {
     float2 size = float2(v[0], v[1]);
@@ -334,18 +345,20 @@ half4 main(float2 at) {
     float3 two = float3(v[9], v[10], v[11]);
     float3 three = float3(v[12], v[13], v[14]);
     float2 p = (at - 0.5 * size) / min(size.x, size.y) * 2.0;
+    float2 finger = p - float2(v[22], v[23]);
+    p -= finger * v[24] * 0.75 * exp(-dot(finger, finger) * 3.0);
 
     float away = length(p);
     float turn = 0.13 * time + (1.1 + 0.8 * bass) * sin(0.21 * time) * exp(-0.7 * away);
     p = float2(p.x * cos(turn) - p.y * sin(turn), p.x * sin(turn) + p.y * cos(turn));
-    p *= 1.0 - 0.34 * bass * exp(-1.4 * away * away);
+    p *= 1.0 - (0.34 * bass + 0.16 * v[21]) * exp(-1.4 * away * away);
 
     float3 threads = float3(0.0);
     float3 smoke = float3(0.0);
     float2 q = p * 1.7;
     for (int i = 0; i < 6; i++) {
         float n = float(i);
-        q += (0.58 + 0.22 * middle) * float2(
+        q += v[20] * (0.58 + 0.22 * middle) * float2(
             sin(1.35 * q.y + 0.47 * time + 1.3 * n),
             cos(1.15 * q.x - 0.39 * time + 2.1 * n));
         float wave = sin(q.x + 0.6 * sin(1.4 * q.y + 0.3 * time));
