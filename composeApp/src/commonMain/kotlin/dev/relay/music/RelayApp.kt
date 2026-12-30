@@ -1,5 +1,6 @@
 package dev.relay.music
 
+import dev.relay.music.ui.DepthFinder
 import dev.relay.music.settings.Appearance
 import dev.relay.music.model.ArtistPicture
 import androidx.compose.runtime.Composable
@@ -105,6 +106,8 @@ data class RelayAppState(
     /** Host-managed browser-account state, keyed by extension ID. */
     val sourceAccounts: Map<String, SourceAccountUi> = emptyMap(),
     val extensionDownload: ExtensionDownloadProgress? = null,
+    /** The add-on that finds depth on covers. Null where there is none for this device. */
+    val depthAddOn: DepthAddOnState? = null,
     val remoteTrackDownloads: List<RemoteTrackDownloadProgress> = emptyList(),
     val downloadedRemoteTrackKeys: Set<String> = emptySet(),
     val offlineDownloads: List<OfflineDownload> = emptyList(),
@@ -332,6 +335,11 @@ data class RelayAppActions(
     val onVolumeStep: (Int) -> Unit = {},
     /** Saves the listener's own choices for how Relay looks. */
     val onAppearanceChange: (Appearance) -> Unit = {},
+    /** Asks for the add-on's file and installs it. */
+    val onGetDepthAddOn: () -> Unit = {},
+    val onRemoveDepthAddOn: () -> Unit = {},
+    /** Only asked while the add-on is installed. */
+    val depthFinder: DepthFinder? = null,
     /** Opens a picker for the listener's own background picture; null where there is none. */
     val onPickOwnPicture: (() -> Unit)? = null,
     val onWallpaperSettingsChange: ((RelaySettings) -> Unit)? = null,

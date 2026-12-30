@@ -46,6 +46,17 @@ for transport, navigation and section actions. Theme packs cannot supply icons.
 | --- | --- | --- |
 | miniaudio (single-file C audio library) | `audio/miniaudio.h` | Public domain or MIT-0, at the recipient's choice (dual statement embedded in the file header and at the end of the file). |
 
+## Depth add-on only
+
+These are in the optional depth add-on (`depth-add-on`), not in Relay itself.
+
+| Component | Version | License |
+| --- | --- | --- |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) for Android | 1.32.0 | MIT |
+| [Depth Anything V2 Small](https://github.com/DepthAnything/Depth-Anything-V2), as the 8-bit ONNX file from [onnx-community](https://huggingface.co/onnx-community/depth-anything-v2-small) | revision `4472b73` | Apache-2.0 |
+
+Only the Small model is under Apache-2.0. The larger ones may not be used commercially.
+
 ## Build-time tooling
 
 Kotlin 2.4.10, Kotlin Multiplatform, Compose compiler plugin, Android Gradle

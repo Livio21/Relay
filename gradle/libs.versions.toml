@@ -19,6 +19,7 @@ ui-tooling-preview = "1.11.4"
 ui-tooling = "1.11.4"
 # LAN pairing UX: QR generation (host) and in-app camera scanning (guest).
 zxing-core = "3.5.3"
+onnxruntime = "1.32.0"
 zxing-android-embedded = "4.3.0"
 
 [libraries]
@@ -49,6 +50,7 @@ androidx-documentfile = { module = "androidx.documentfile:documentfile", version
 androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 androidx-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview", version.ref = "ui-tooling-preview" }
 androidx-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling", version.ref = "ui-tooling" }
+onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing-core" }
 zxing-android-embedded = { group = "com.journeyapps", name = "zxing-android-embedded", version.ref = "zxing-android-embedded" }
 

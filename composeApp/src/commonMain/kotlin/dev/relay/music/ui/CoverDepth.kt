@@ -1,5 +1,6 @@
 package dev.relay.music.ui
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RenderEffect
 import kotlin.math.abs
@@ -43,13 +44,59 @@ internal fun coverDepth(argb: IntArray): FloatArray? {
     if (inside / count - outside / max(1, n * n - count) < LEAST_DIFFERENCE) return null
     val depth = FloatArray(n * n) { if (front[it]) 1f else 0f }
     blur(depth, n * 0.055f)
-    holdLines(depth, lab[0])
+    val hold = straightLines(lab[0])
+    for (at in depth.indices) depth[at] *= hold[at]
     blur(depth, n * 0.02f)
     val most = max(depth.max(), 0.01f)
     for (y in 0 until n) for (x in 0 until n) {
         // The edges of the cover stay in place, so nothing from outside comes in.
         val edge = min(min(x, n - 1 - x), min(y, n - 1 - y)) / (n * 0.12f)
         depth[y * n + x] = depth[y * n + x] / most * smooth(edge)
+    }
+    return depth
+}
+
+/** How many depths a finder gives along each side. They are finer than Relay's own guess, because their outlines are true. */
+internal const val FOUND_SIDE = 256
+
+/** Finds what stands in front better than [coverDepth] does. */
+fun interface DepthFinder {
+    /**
+     * Takes a cover as ARGB pixels. Answers [FOUND_SIDE] by [FOUND_SIDE] depths, from 0 for the back to
+     * 255 for the front, none at all for a flat cover, or null when it can't tell.
+     */
+    suspend fun find(argb: IntArray, width: Int, height: Int): ByteArray?
+}
+
+/** The finder to use instead of the guess, or null for the guess. */
+internal val LocalDepthFinder = compositionLocalOf<DepthFinder?> { null }
+
+/**
+ * Found depths, made ready to draw. The strip along the edges, where most titles are, stays in place as
+ * a whole, and so do straight lines, so that words and frames don't lean. [small] is the cover from [squared].
+ */
+internal fun heldDepth(found: ByteArray, small: IntArray): FloatArray {
+    val n = FOUND_SIDE
+    require(found.size == n * n && small.size == DEPTH_SIDE * DEPTH_SIDE)
+    val light = labOf(small)[0]
+    blur(light, 1f)
+    val hold = straightLines(light)
+    val depth = FloatArray(n * n) { at ->
+        val u = ((at % n + 0.5f) * DEPTH_SIDE / n - 0.5f).coerceIn(0f, DEPTH_SIDE - 1f)
+        val v = ((at / n + 0.5f) * DEPTH_SIDE / n - 0.5f).coerceIn(0f, DEPTH_SIDE - 1f)
+        val left = u.toInt()
+        val top = v.toInt() * DEPTH_SIDE
+        val right = min(left + 1, DEPTH_SIDE - 1)
+        val bottom = min(top + DEPTH_SIDE, DEPTH_SIDE * (DEPTH_SIDE - 1))
+        val a = u - left
+        val b = v - v.toInt()
+        val held = (hold[top + left] * (1 - a) + hold[top + right] * a) * (1 - b) + (hold[bottom + left] * (1 - a) + hold[bottom + right] * a) * b
+        (found[at].toInt() and 255) / 255f * held
+    }
+    blur(depth, n * 0.016f)
+    for (y in 0 until n) for (x in 0 until n) {
+        val edge = min(min(x, n - 1 - x), min(y, n - 1 - y)) / n.toFloat()
+        depth[y * n + x] *= smooth((edge - 0.07f) / 0.15f)
     }
     return depth
 }
@@ -172,8 +219,8 @@ private fun keepLargest(on: BooleanArray) {
     for (at in on.indices) if (on[at] && sizes[part[at]] < least) on[at] = false
 }
 
-/** Keeps long straight lines flat, because a frame or a table that bends is what the eye sees first. */
-private fun holdLines(depth: FloatArray, light: FloatArray) {
+/** 0 on long straight lines and 1 away from them, because a frame or a table that bends is what the eye sees first. */
+private fun straightLines(light: FloatArray): FloatArray {
     val n = DEPTH_SIDE
     val hold = FloatArray(n * n) { 1f }
     val reach = (n * 0.10f).toInt()
@@ -200,12 +247,12 @@ private fun holdLines(depth: FloatArray, light: FloatArray) {
     }
     look(along = 1, across = n)
     look(along = n, across = 1)
-    for (at in depth.indices) depth[at] *= hold[at]
+    return hold
 }
 
-/** Blurs in place; the outermost values carry on outside. */
+/** Blurs a square in place; the outermost values carry on outside. */
 private fun blur(values: FloatArray, by: Float) {
-    val n = DEPTH_SIDE
+    val n = sqrt(values.size.toFloat()).toInt()
     val reach = max(1, (by * 2.6f).toInt())
     val weights = FloatArray(reach + 1) { exp(-it * it / (2f * by * by)) }
     val total = weights[0] + 2f * weights.drop(1).sum()
@@ -223,19 +270,20 @@ private fun blur(values: FloatArray, by: Float) {
 
 /**
  * Moves the front of a picture by the first two numbers of `v`, in cover widths. The other two are its
- * size. Where a spot comes from depends on the depth there, so it is found in a few steps.
+ * size, and `side` is that of the depth picture. Where a spot comes from depends on the depth there, so it is found in a few steps.
  */
 internal const val COVER_DEPTH_SHADER = """
 uniform shader cover;
 uniform shader depth;
 uniform float v[4];
+uniform float side;
 half4 main(float2 at) {
     float2 size = float2(v[2], v[3]);
     // The effect is asked for more than the cover, where nothing belongs.
     if (at.x < 0.0 || at.y < 0.0 || at.x > size.x || at.y > size.y) return half4(0.0);
     float2 from = at;
     for (int i = 0; i < 4; i++) {
-        float front = depth.eval(clamp(from / size, 0.0, 1.0) * $DEPTH_SIDE.0).r;
+        float front = depth.eval(clamp(from / size, 0.0, 1.0) * side).r;
         from = at - float2(v[0], v[1]) * size * front;
     }
     return cover.eval(clamp(from, float2(0.5), size - 0.5));

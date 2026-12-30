@@ -21,6 +21,7 @@ internal actual fun depthEffect(depth: ImageBitmap): ((FloatArray) -> RenderEffe
     val effect = runCatching { RuntimeEffect.makeForShader(COVER_DEPTH_SHADER) }.getOrNull() ?: return null
     val builder = RuntimeShaderBuilder(effect)
     builder.child("depth", depth.asSkiaBitmap().makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR))
+    builder.uniform("side", depth.width.toFloat())
     return { numbers ->
         builder.uniform("v", numbers)
         ImageFilter.makeRuntimeShader(builder, "cover", null).asComposeRenderEffect()

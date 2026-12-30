@@ -11,6 +11,9 @@ versioning follows [SemVer](https://semver.org/).
 - **Covers in source search,** for sources that send one with their results. They stay on the phone, up to 100 MB, so a cover is loaded once.
 - **A search button** beside the field for searching all sources. Typing alone asks no source any more.
 - **A tab for each source** in the results, with how many songs it found. Changing tabs asks no source again.
+- **Depth Anything for covers with depth,** an optional add-on for Android 13 or later on 64-bit ARM phones. An AI model finds the people and
+  objects on a cover, on the phone and without the internet. It is a separate app of about 36 MB, so Relay's own download stays the same.
+  Install it, choose it and remove it under Settings → appearance → cover → depth. Relay's own guess stays the default.
 
 ### Changed
 

@@ -115,6 +115,7 @@ data class Appearance(
     val coverWearPercent: Int = 0,
     /** What stands in front on the cover moves more than what is behind it when the cover turns. */
     val coverDepth: Boolean = false,
+    val depthSource: DepthSource = DepthSource.GUESS,
     /** Albums that differ from [coverDepth]: the album's key, and whether it has depth. */
     val albumDepths: Map<String, Boolean> = emptyMap(),
     /** Lets the brightest parts of the cover's effects go above normal white, on screens that can. */
@@ -144,6 +145,15 @@ data class Appearance(
     /** Null gives the album the same material as the others. */
     fun withMaterial(albumKey: String, material: CoverMaterial?): Appearance =
         copy(albumMaterials = if (material == null) albumMaterials - albumKey else albumMaterials + (albumKey to material.number))
+}
+
+/** Who tells what stands in front on a cover. */
+@Serializable
+enum class DepthSource(val label: String) {
+    GUESS("Relay's guess"),
+
+    /** Relay guesses as well while its add-on is missing. */
+    DEPTH_ANYTHING("Depth Anything"),
 }
 
 val TEXT_SIZE_PERCENT = 85..125

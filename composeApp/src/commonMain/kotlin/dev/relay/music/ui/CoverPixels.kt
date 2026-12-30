@@ -38,23 +38,34 @@ internal suspend fun loadCoverSample(context: PlatformContext, uri: String): Cov
     return image.argbPixels()?.let { CoverSample(image.width, image.height, it) }
 }
 
-/** What stands in front on the cover as a grey picture, or null when it can't be told, drawn or isn't [wanted]. */
+/**
+ * What stands in front on the cover as a grey picture, or null when it can't be told, drawn or isn't [wanted].
+ * With a [LocalDepthFinder] it starts as Relay's guess and changes once the finder has answered.
+ */
 @Composable
 internal fun rememberCoverDepth(uri: String?, wanted: Boolean): ImageBitmap? {
     val context = LocalPlatformContext.current
-    val depth by produceState<ImageBitmap?>(null, uri, wanted) {
+    val finder = LocalDepthFinder.current
+    val depth by produceState<ImageBitmap?>(null, uri, wanted, finder) {
         value = null
         if (uri == null || !wanted || !depthIsDrawn) return@produceState
         // Stretched to a square when it isn't one, like the numbers that the shader looks up.
-        val request = ImageRequest.Builder(context).data(uri).size(DEPTH_SIDE * 2).precision(Precision.INEXACT).readablePixels().build()
+        val side = if (finder == null) DEPTH_SIDE * 2 else FINDER_COVER_SIDE
+        val request = ImageRequest.Builder(context).data(uri).size(side).precision(Precision.INEXACT).readablePixels().build()
         val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: return@produceState
-        value = withContext(Dispatchers.Default) {
-            image.argbPixels()?.let { coverDepth(squared(it, image.width, image.height)) }
-                ?.let { depths -> greyPicture(IntArray(depths.size) { at -> (depths[at] * 255f).toInt().coerceIn(0, 255) * 0x010101 or (0xFF shl 24) }, DEPTH_SIDE) }
+        withContext(Dispatchers.Default) {
+            val argb = image.argbPixels() ?: return@withContext
+            val small = squared(argb, image.width, image.height)
+            value = coverDepth(small)?.let(::depthPicture)
+            val found = finder?.find(argb, image.width, image.height) ?: return@withContext
+            value = if (found.isEmpty()) null else depthPicture(heldDepth(found, small))
         }
     }
     return depth
 }
+
+private fun depthPicture(depths: FloatArray): ImageBitmap =
+    greyPicture(IntArray(depths.size) { (depths[it] * 255f).toInt().coerceIn(0, 255) * 0x010101 or (0xFF shl 24) }, if (depths.size == FOUND_SIDE * FOUND_SIDE) FOUND_SIDE else DEPTH_SIDE)
 
 /** The picture as [DEPTH_SIDE] by [DEPTH_SIDE] spots, each the average of what it covers. */
 internal fun squared(argb: IntArray, width: Int, height: Int): IntArray = IntArray(DEPTH_SIDE * DEPTH_SIDE) { at ->
@@ -74,3 +85,6 @@ internal fun squared(argb: IntArray, width: Int, height: Int): IntArray = IntArr
 }
 
 private const val COVER_SAMPLE_SIZE = 32
+
+/** What a finder looks at. Depth Anything works on squares of this size. */
+private const val FINDER_COVER_SIDE = 518

@@ -19,6 +19,7 @@ internal actual fun depthEffect(depth: ImageBitmap): ((FloatArray) -> RenderEffe
     val depths = BitmapShader(depth.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     depths.filterMode = BitmapShader.FILTER_MODE_LINEAR
     shader.setInputShader("depth", depths)
+    shader.setFloatUniform("side", depth.width.toFloat())
     return { numbers ->
         shader.setFloatUniform("v", numbers)
         android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "cover").asComposeRenderEffect()

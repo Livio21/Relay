@@ -13,6 +13,24 @@ Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief 
 
 **Not checked on a phone:** all of it, and real sources over the network.
 
+## Depth add-on (2026-12-30, not released)
+
+The owner compared Depth Anything with Google's subject cutout and chose Depth Anything "as an optional add-on".
+
+- **`depth-add-on/`** is a second app, `<Relay's id>.depth`, with the model and ONNX Runtime. It has one way in, `DepthProvider.call("depth")`, and
+  answers only an app signed with the same key. `androidApp/.../extension/DepthAddOn` asks it, checks a picked file and keeps the answers.
+- **Why not a source repository:** released Relay versions stop reading a list that holds a kind they don't know, and the loader runs an extension's
+  code inside Relay, without native libraries.
+- **`ui/CoverDepth.heldDepth`** keeps edges, titles and straight frames still in what the model finds. `DepthFinder` is the shared interface.
+- **The model** is fetched by the build and checked against its SHA-256. `-Pdepth.abi=x86_64` builds for an emulator, where Relay hides the add-on.
+- **Left to do:** a place to download it from (suggested: beside Relay's APK in each GitHub release, which needs the add-on in `android-release`
+  with the same key), and then a download button in place of the file picker. Raise `versionCode` when the model or its answers change.
+
+**Checked on an emulator** with a tiny stand-in model: a wrong file is refused, the add-on installs, Relay starts it and gets an answer, the second
+ask uses the kept answer, and removing it goes back to the guess.
+
+**Not checked on a phone:** all of it, above all how long a cover takes and whether the phone lets Relay start the add-on in the background.
+
 ## 1.7.0 (2026-12-30)
 
 - **Source search:** `extension/SourceSearch.kt` ranks, joins and retries, for every app. `ExtensionSourceCoordinator` asks the sources side by
@@ -48,7 +66,7 @@ The owner asked for the rest of the map in one build, then a release once it has
 - **Appearance:** five pages in `AppearanceScreen.kt` and `CoverScreen.kt`. Put a new setting on the page where it is used, and don't
   make one depend on a switch on another page.
 - **Cover:** wear and materials are numbers in `CoverMaterialShader`; saved numbers must not change. `ui/CoverDepth` splits a cover
-  into front and back without a model. The owner wants to try two models for it after the release, on Android.
+  into front and back without a model. A model can replace the guess, see the depth add-on.
 
 **Not checked on a phone:** all of it. Listen for the crossfade, and try the widget after Android has closed Relay.
 

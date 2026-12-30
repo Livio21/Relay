@@ -1,5 +1,7 @@
 package dev.relay.music
 
+import dev.relay.music.ui.LocalDepthFinder
+import dev.relay.music.settings.DepthSource
 import dev.relay.music.settings.FontChoice
 import org.jetbrains.compose.resources.FontResource
 import dev.relay.music.ui.RelayChrome
@@ -367,6 +369,9 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
         CompositionLocalProvider(
             LocalOpenLayers provides layers,
             LocalSound provides Sound(state.playback.isPlaying, actions.soundFrame),
+            LocalDepthFinder provides actions.depthFinder.takeIf {
+                state.depthAddOn?.installed == true && state.settings.appearance.depthSource == DepthSource.DEPTH_ANYTHING
+            },
         ) {
             BeatEffects(state.settings.appearance, shown = destination.showsPlayer && !destination.wallpaperEditorOpen)
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -891,6 +896,9 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     cover = state.playback.currentTrack?.artworkUri,
                     albums = allAlbums,
                     onChange = actions.onAppearanceChange,
+                    addOn = state.depthAddOn,
+                    onGetAddOn = actions.onGetDepthAddOn,
+                    onRemoveAddOn = actions.onRemoveDepthAddOn,
                 ) else if (page.settingsSubmenu == SettingsSubmenu.APPEARANCE || page.settingsSubmenu in APPEARANCE_PAGES) AppearanceScreen(
                     page = page.settingsSubmenu ?: SettingsSubmenu.APPEARANCE,
                     appearance = state.settings.appearance,

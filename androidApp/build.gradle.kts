@@ -26,7 +26,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.relay.music"
+        applicationId = providers.gradleProperty("RELAY_APPLICATION_ID").get()
         minSdk = 23
         targetSdk = 36
         versionCode = relayVersionCode

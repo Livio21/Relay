@@ -1,5 +1,7 @@
 package dev.relay.music
 
+import dev.relay.music.settings.DepthSource
+import dev.relay.music.extension.DepthAddOn
 import dev.relay.music.playback.DeviceVolume
 import android.content.Intent
 import android.content.IntentFilter
@@ -705,6 +707,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val depthAddOn by lazy { DepthAddOn(applicationContext) }
+
+    private val depthAddOnFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@registerForActivityResult
+        activityScope.launch {
+            depthAddOn.installer(uri).fold(
+                onSuccess = { runCatching { depthAddOnLauncher.launch(it) }.onFailure { messenger.error("Android's installer did not open.") } },
+                onFailure = { messenger.error(it.message ?: "The add-on could not be read.") },
+            )
+        }
+    }
+
+    /** Back from Android's own question to install or to remove it. */
+    private val depthAddOnLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { depthAddOn.refresh() }
+    private val depthAddOnRemoval = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        depthAddOn.refresh()
+        if (depthAddOn.state?.installed == false) saveAppearance(relaySettings.appearance.copy(depthSource = DepthSource.GUESS))
+    }
+
     private val extensionInstallReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = handleExtensionInstallStatus(intent)
     }
@@ -910,6 +931,7 @@ class MainActivity : ComponentActivity() {
                     sourceSettingSchemas = sourceSettingSchemas,
                     sourceAccounts = sourceAccounts,
                     extensionDownload = extensionInstallCoordinator.downloadProgress,
+                    depthAddOn = depthAddOn.state,
                     remoteTrackDownloads = remoteTrackDownloads,
                     downloadedRemoteTrackKeys = downloadedRemoteTrackKeys,
                     offlineDownloads = offlineDownloads,
@@ -1053,6 +1075,9 @@ class MainActivity : ComponentActivity() {
                     onOpenExternalUrl = ::openExternalUrl,
                     onPickShuffleSeed = ::pickShuffleSeed,
                     onAppearanceChange = ::saveAppearance,
+                    onGetDepthAddOn = { depthAddOnFileLauncher.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
+                    onRemoveDepthAddOn = { depthAddOnRemoval.launch(depthAddOn.remover()) },
+                    depthFinder = depthAddOn,
                     onPickOwnPicture = { ownPictureLauncher.launch(arrayOf("image/jpeg", "image/png", "image/webp")) },
                     onWallpaperSettingsChange = ::saveWallpaperSettings,
                     onOpenAlbumWallpaperPicker = ::openAlbumWallpaperPicker,
@@ -1084,6 +1109,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         deviceVolume.onAppShown(true)
+        depthAddOn.refresh()
         refreshLibrary()
     }
 

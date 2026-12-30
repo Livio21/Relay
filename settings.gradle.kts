@@ -18,4 +18,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Relay"
-include(":androidApp", ":composeApp", ":desktopApp", ":relay-source-api")
+include(":androidApp", ":composeApp", ":depth-add-on", ":desktopApp", ":relay-source-api")

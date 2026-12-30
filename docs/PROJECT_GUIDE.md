@@ -37,6 +37,7 @@ androidApp/MainActivity or desktopApp/Main
 | `composeApp/src/commonMain/.../host` | Player, library and saved data of the Mac and iPhone apps. |
 | `desktopApp/src/main/kotlin` | macOS launcher, the computer's files and tags, and native-library loading. |
 | `iosApp`, `composeApp/src/iosMain/.../phone` | iPhone launcher, files and tags, lock screen. See `docs/IOS.md`. |
+| `depth-add-on` | A second, optional Android app that holds the AI model for covers with depth. Relay asks it for depths and never loads its code. |
 | `audio` | The miniaudio code of the Mac and iPhone apps. Keep audio-callback work small and allocation-free. |
 | `desktopApp/src/main/cpp` | JNI bridge to `audio`. |
 | `relay-extension-template` | Standalone desktop source-extension starter repository and static catalog/signing template. |

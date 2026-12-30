@@ -28,6 +28,7 @@ import dev.relay.music.settings.COVER_SPEED
 import dev.relay.music.settings.COVER_WEAR_PERCENT
 import dev.relay.music.settings.CoverMaterial
 import dev.relay.music.settings.CoverTurn
+import dev.relay.music.settings.DepthSource
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.depthIsDrawn
 import dev.relay.music.ui.phoneCanMove
@@ -40,6 +41,9 @@ internal fun CoverScreen(
     cover: String?,
     albums: List<AlbumGroup>,
     onChange: (Appearance) -> Unit,
+    addOn: DepthAddOnState? = null,
+    onGetAddOn: () -> Unit = {},
+    onRemoveAddOn: () -> Unit = {},
 ) {
     var trial by remember { mutableStateOf<CoverTrial?>(null) }
     /** The album in the list that is being changed, which is then the one on show. */
@@ -80,9 +84,10 @@ internal fun CoverScreen(
             if (depthIsDrawn) {
                 SwitchRow("depth", appearance.coverDepth) { change(appearance.copy(coverDepth = it, albumDepths = emptyMap())) }
                 BasicText(
-                    "What stands in front moves more when the cover turns. Relay guesses it from the picture, so it suits some covers better than others. Hold a cover on now playing to change it for one album.",
+                    "What stands in front moves more when the cover turns. It is found from the picture, so it suits some covers better than others. Hold a cover on now playing to change it for one album.",
                     style = RelayType.Metadata,
                 )
+                if (addOn != null) DepthFrom(appearance.depthSource, addOn, onGetAddOn, onRemoveAddOn) { change(appearance.copy(depthSource = it)) }
             }
             Turn("when you touch it", appearance.coverTouch) { change(appearance.copy(coverTouch = it), asTouch = true) }
             if (phoneCanMove) Turn("when you move the phone", appearance.coverPhone) { change(appearance.copy(coverPhone = it), asTouch = false) }
@@ -119,6 +124,7 @@ internal fun CoverScreen(
                         coverShinePercent = first.coverShinePercent,
                         coverWearPercent = first.coverWearPercent,
                         coverDepth = first.coverDepth,
+                        depthSource = first.depthSource,
                         albumDepths = first.albumDepths,
                         coverTouch = first.coverTouch,
                         coverPhone = first.coverPhone,
@@ -143,6 +149,35 @@ internal fun CoverScreen(
             choices(Modifier.weight(1f))
         }
     }
+}
+
+/** The add-on that finds depth on covers. */
+data class DepthAddOnState(
+    val installed: Boolean = false,
+    /** It is looking at a cover now. */
+    val working: Boolean = false,
+    /** Why the last cover got Relay's guess instead. */
+    val problem: String? = null,
+)
+
+@Composable
+private fun DepthFrom(source: DepthSource, addOn: DepthAddOnState, onGet: () -> Unit, onRemove: () -> Unit, onPick: (DepthSource) -> Unit) {
+    Setting("what finds the depth") {
+        DepthSource.entries.forEach { Choice(it.label, source == it) { onPick(it) } }
+    }
+    val chosen = source == DepthSource.DEPTH_ANYTHING
+    if (chosen || addOn.installed) BasicText(
+        when {
+            !addOn.installed -> "Depth Anything is an AI model that finds people and objects. It comes as an add-on of about 36 MB and works on this phone, without the internet. Until it is installed, Relay guesses."
+            !chosen -> "The Depth Anything add-on is installed and not in use."
+            addOn.working -> "Working out this cover. Relay's guess is shown until it is done."
+            addOn.problem != null -> addOn.problem
+            else -> "Each cover is worked out once, on this phone, and then kept."
+        },
+        style = RelayType.Metadata,
+    )
+    if (addOn.installed) Choice("Remove the add-on", null, onClick = onRemove)
+    else if (chosen) Choice("Install the add-on from a file", null, onClick = onGet)
 }
 
 /** On or off, and how far and how quickly. */

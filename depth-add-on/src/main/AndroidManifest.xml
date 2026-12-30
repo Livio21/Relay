@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- The library asks for these to report usage. The add-on works without the internet. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <!-- Lets the add-on see who signed Relay. -->
+    <queries><package android:name="${relayId}" /></queries>
+    <application android:label="@string/app_name" android:icon="@drawable/icon" android:allowBackup="false" android:largeHeap="true">
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
+        <!-- Open to other apps, but it answers only one that is signed with the same key. -->
+        <provider
+            android:name=".DepthProvider"
+            android:authorities="${applicationId}"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+    </application>
+</manifest>

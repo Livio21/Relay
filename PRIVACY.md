@@ -16,6 +16,9 @@ can leave your device and when.
   sound while you wind and for the visualisers in the app. It is never saved.
 - Backups (`.relaybackup`) and sync bundles (`.relaysync`) are created only
   where you choose to put them.
+- Covers that the optional depth add-on looks at. Relay hands the cover to the
+  add-on on the same phone and keeps the answer in its cache. The add-on has no
+  internet permission, and its library's usage reports are switched off.
 - The diagnostics log (Settings → Advanced) lives in app-private storage
   and is exported only when you choose to share it.
 

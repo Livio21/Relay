@@ -13,6 +13,7 @@ import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
 import dev.relay.music.settings.CoverMaterial
 import dev.relay.music.settings.CoverTurn
+import dev.relay.music.settings.DepthSource
 import dev.relay.music.settings.LandscapeChoice
 import dev.relay.music.settings.LibraryDensity
 import dev.relay.music.settings.LyricsSize
@@ -37,14 +38,15 @@ class AppearanceScreenTest : AppScreens() {
     private var appearance by mutableStateOf(Appearance())
     private val page = RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.APPEARANCE)
 
-    private fun open(start: Appearance, name: String, width: Int = 780, height: Int = 1688, onPickPicture: (() -> Unit)? = null, at: RelayDestination = page, interact: ImageComposeScene.() -> Unit = {}) {
-        val actions = sampleActions().copy(onAppearanceChange = { appearance = it }, onPickOwnPicture = onPickPicture)
+    private fun open(start: Appearance, name: String, width: Int = 780, height: Int = 1688, onPickPicture: (() -> Unit)? = null, at: RelayDestination = page, addOn: DepthAddOnState? = null, asked: MutableList<String> = mutableListOf(), interact: ImageComposeScene.() -> Unit = {}) {
+        val actions = sampleActions().copy(onAppearanceChange = { appearance = it }, onPickOwnPicture = onPickPicture,
+            onGetDepthAddOn = { asked += "get" }, onRemoveDepthAddOn = { asked += "remove" })
         appearance = start
         applyAppearance(start)
         screenshot("appearance-$name.png", width, height, interact) {
             val shown = appearance
             SideEffect { applyAppearance(shown) }
-            RelayAppContent(state(appearance = shown), actions, initialDestination = at)
+            RelayAppContent(state(appearance = shown).copy(depthAddOn = addOn), actions, initialDestination = at)
         }
     }
 
@@ -146,6 +148,28 @@ class AppearanceScreenTest : AppScreens() {
             press(80f, 2733f, moves = false) { copy(albumMaterials = mapOf(album to CoverMaterial.CD_CASE.number)) }
         }
         open(Appearance(coverTouch = CoverTurn(on = false)), "cover-sideways", 1600, 720, at = cover)
+    }
+
+    @Test
+    fun theDepthAddOnIsOfferedAndCanBeRemoved() {
+        val cover = page.copy(settingsSubmenu = SettingsSubmenu.COVER)
+        val asked = mutableListOf<String>()
+        fun shows(name: String, addOn: DepthAddOnState?, source: DepthSource = DepthSource.GUESS, act: ImageComposeScene.() -> Unit = {}) =
+            open(Appearance(coverDepth = true, depthSource = source), "depth-$name", height = 3_800, at = cover, addOn = addOn, asked = asked, interact = act)
+        shows("no-choice", null)
+        shows("offered", DepthAddOnState()) {
+            tap(512f, 2028f)
+            write(settle(), "appearance-depth-chosen.png")
+            assertEquals(DepthSource.DEPTH_ANYTHING, appearance.depthSource)
+            tap(233f, 2241f)
+            settle().close()
+        }
+        shows("installed", DepthAddOnState(installed = true)) {
+            tap(233f, 2153f)
+            settle().close()
+        }
+        assertEquals(listOf("get", "remove"), asked)
+        shows("working", DepthAddOnState(installed = true, working = true), DepthSource.DEPTH_ANYTHING)
     }
 
     /** Only the cover: the song title below it scrolls all the time. */
