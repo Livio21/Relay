@@ -59,10 +59,16 @@ versioning follows [SemVer](https://semver.org/).
 - On now playing, the song jumps once, when you let go of the seek bar. The small player's line only shows the progress.
 - Relay remembers the library, so the songs are there at once when it starts. Only new and changed files are read again.
 - The live wallpaper follows the music without the microphone permission, which Relay no longer asks for.
+- **The CD case** reflects light as one soft, slanted streak. The window panes are gone.
+- **HDR shine comes and goes gradually** when you open and leave now playing, instead of jumping.
 - Several downloads wait in line, and they go on for about ten minutes after you leave the app. Android may stop longer ones.
 
 ### Fixed
 
+- Opening Relay no longer shows the page for choosing a folder when there is one. The last song and the library come first, and checks of
+  the folder and the sources follow.
+- Relay no longer sends the whole queue to the player again each time it opens, which could make the first seconds freeze.
+- Covers no longer prepare their material on the screen's own thread each time one appears, which could make pages stutter.
 - Shuffling from a picture works while shuffle is off, with another word added, and with large pictures, and shuffling again gives a new order.
 - A repository's list is no longer downloaded twice.
 - Choosing a special shuffle now reorders the queue that is playing and switches shuffle on. Artists and albums come in a random order, not from A to Z, and songs without the detail no longer end up in the middle.

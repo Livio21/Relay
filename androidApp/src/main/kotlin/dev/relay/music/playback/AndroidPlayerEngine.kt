@@ -239,7 +239,8 @@ class AndroidPlayerEngine(context: Context) : PlayerEngine {
         rememberQueue()
         mutableState.update { it.copy(queue = refreshed) }
         val connected = controller?.takeIf { it.mediaItemCount == refreshed.size } ?: return
-        val changed = refreshed.indices.filter { refreshed[it] != before[it] }
+        val changed = refreshed.indices.filterNot { refreshed[it].sameInSession(before[it]) }
+        if (changed.isEmpty()) return
         if (changed.size <= SINGLE_UPDATES) {
             changed.forEach { connected.replaceMediaItem(it, refreshed[it].asMediaItem()) }
             return

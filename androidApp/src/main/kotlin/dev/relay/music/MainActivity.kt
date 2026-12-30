@@ -15,6 +15,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.os.PowerManager
+import android.view.View
+import android.view.ViewTreeObserver
 import android.net.ConnectivityManager
 import android.provider.Settings
 import android.widget.Toast
@@ -310,9 +312,13 @@ class MainActivity : ComponentActivity() {
     private var appearanceJob: Job? = null
     private var sourceSearchJob: Job? = null
     private var tracks by mutableStateOf(emptyList<Track>())
-    private var libraryState by mutableStateOf<LibraryUiState>(LibraryUiState.StorageRequired)
     private var awayFolders by mutableStateOf(emptySet<Uri>())
     private var setupOpen by mutableStateOf(false)
+    private var libraryState by mutableStateOf<LibraryUiState>(LibraryUiState.Loading)
+    /** The settings are read and the folder is in order, so the library can be looked through. */
+    private var opened = false
+    /** There is something to show. Until then Android's own opening picture stays. */
+    private var firstPageReady = false
     private var favoriteTrackKeys by mutableStateOf(emptySet<String>())
     private var trackFlags by mutableStateOf(emptyMap<String, TrackFlags>())
     private var relaySettings by mutableStateOf(RelaySettings())
@@ -893,6 +899,7 @@ class MainActivity : ComponentActivity() {
         handleSourceAccountLink(intent)
         handleWidgetTap(intent)
         LivePlayback.appShuffle = appShuffle
+        holdFirstPage()
 
         setContent {
             // The song's position moves several times a second and only a few parts show it, so it goes to
@@ -1178,6 +1185,19 @@ class MainActivity : ComponentActivity() {
             .onFailure { messenger.info("Could not open that support page.", longLength = true) }
     }
 
+    /** Nothing is drawn before there is something to show, but never for longer than [LONGEST_HOLD_MS]. */
+    private fun holdFirstPage() {
+        val content = findViewById<View>(android.R.id.content)
+        val from = SystemClock.uptimeMillis()
+        content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (!firstPageReady && SystemClock.uptimeMillis() - from < LONGEST_HOLD_MS) return false
+                content.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        })
+    }
+
     override fun onStart() {
         super.onStart()
         deviceVolume.onAppShown(true)
@@ -1278,6 +1298,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshLibrary() {
+        // Opening looks through the library itself. Before that nobody knows yet whether there is a folder.
+        if (!opened) return
         if (relaySettings.storageRootUri == null) {
             tracks = emptyList()
             libraryState = LibraryUiState.StorageRequired
@@ -1315,14 +1337,23 @@ class MainActivity : ComponentActivity() {
                 userLibraryDao.metadataLookups().associateBy { it.sourceId + "\u0000" + it.trackId }
         }
         val downloads = withContext(Dispatchers.IO) { DownloadDetails(userLibraryDao.offlineDownloadList()) }
-        metadataIgnoredTrackKeys = sourceTracks.filter { track ->
-            lookups[track.key()]?.let { it.suppressed && it.sourceRevision == track.sourceRevision } == true
-        }.mapTo(mutableSetOf()) { it.key() }
-        val originals = sourceTracks.map { it.resolveEffectiveMetadata(trustedSource = downloads.layerFor(it)).track }
-        originalTracks = originals.associateBy { it.key() }
-        songsToFix = downloadsToFix(sourceTracks, downloads).filterNot { it.id in unfixableSongs }
-        val edited = originals.map { it.withMetadataOverride(overrides[it.key()]?.asOverride()) }
-        tracks = withContext(Dispatchers.IO) { edited.withCoverHues() }
+        // Worked out beside the screen: with a large library this takes longer than a frame.
+        val (ignored, byKey, shown) = withContext(Dispatchers.Default) {
+            val originals = sourceTracks.map { it.resolveEffectiveMetadata(trustedSource = downloads.layerFor(it)).track }
+            Triple(
+                sourceTracks.filter { track ->
+                    lookups[track.key()]?.let { it.suppressed && it.sourceRevision == track.sourceRevision } == true
+                }.mapTo(mutableSetOf()) { it.key() },
+                originals.associateBy { it.key() },
+                originals.map { it.withMetadataOverride(overrides[it.key()]?.asOverride()) },
+            )
+        }
+        val fixable = withContext(Dispatchers.Default) { downloadsToFix(sourceTracks, downloads) }
+        val coloured = withContext(Dispatchers.IO) { shown.withCoverHues() }
+        metadataIgnoredTrackKeys = ignored
+        originalTracks = byKey
+        songsToFix = fixable.filterNot { it.id in unfixableSongs }
+        tracks = coloured
         libraryState = LibraryUiState.Ready
         playerEngine.refreshMetadata(tracks)
     }
@@ -1335,6 +1366,18 @@ class MainActivity : ComponentActivity() {
             settingsStore.load()
             relaySettings = settingsStore.settings.value
             setupOpen = !relaySettings.setupSeen
+            // A song file that was being written when the app ended is whole again before anything plays it.
+            if (relaySettings.storageRootUri != null) SongFiles.recover(this@MainActivity)
+            // What the app was left with comes first: the song, then the songs the library held last time.
+            // Everything below asks the phone's storage or the internet and can take seconds.
+            restoreQueueIfAvailable()
+            if (relaySettings.storageRootUri != null) {
+                runCatching { localMusicSource.remembered().takeIf { it.isNotEmpty() }?.let { showSongs(it) } }
+                    .onFailure { if (it is CancellationException) throw it }
+            } else {
+                libraryState = LibraryUiState.StorageRequired
+            }
+            firstPageReady = true
             val cachedCatalogs = withContext(Dispatchers.IO) {
                 relaySettings.trustedRepositories.mapNotNull { repository ->
                     repositoryCatalogClient.cachedCatalog(repository)?.let { repository.id to it.extensions }
@@ -1348,7 +1391,6 @@ class MainActivity : ComponentActivity() {
                     RelayStorage.prepare(this@MainActivity, root).also { prepared ->
                         if (prepared) {
                             RelayStorage.deletePartialDownloads(this@MainActivity, root)
-                            SongFiles.recover(this@MainActivity)
                         }
                     }
                 }
@@ -1360,10 +1402,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
             AutomaticBackupScheduler.update(this@MainActivity, settingsStore.settings.value.backupSchedule)
-            // Before the library is read, so the song that was playing is there as soon as the app is.
-            restoreQueueIfAvailable()
-            refreshAllRepositories(announceUpdates = true)
+            opened = true
             refreshLibrary()
+            refreshAllRepositories(announceUpdates = true)
             settingsStore.settings.collect { settings ->
                 val extensionsChanged = settings.installedExtensions != relaySettings.installedExtensions ||
                     settings.sourceSettings != relaySettings.sourceSettings
@@ -3162,6 +3203,7 @@ class MainActivity : ComponentActivity() {
     private fun Track.key(): String = "${sourceId}\u0000$id"
 
     companion object {
+        private const val LONGEST_HOLD_MS = 1_000L
         /** Set by the widget: opens now playing. */
         internal const val EXTRA_OPEN_PLAYER = "dev.relay.music.extra.OPEN_PLAYER"
         private const val ACTION_EXTENSION_INSTALL_STATUS = "dev.relay.music.EXTENSION_INSTALL_STATUS"

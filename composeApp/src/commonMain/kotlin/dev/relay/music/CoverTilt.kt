@@ -247,14 +247,11 @@ internal fun TiltingCover(
 
 @Composable
 private fun MaterialOnCover(material: CoverMaterial, shine: Float, wear: Float, pattern: Float, motion: CoverMotion, modifier: Modifier) {
-    val hides = remember { shaderBrush(COVER_MATERIAL_SHADER) }
-    val lights = remember { shaderBrush(COVER_MATERIAL_SHADER) }
-    if (hides == null || lights == null) return if (material == CoverMaterial.NONE) Unit else PlainShine(shine, motion, modifier)
+    val brush = remember { shaderBrush(COVER_MATERIAL_SHADER) }
+    if (brush == null) return if (material == CoverMaterial.NONE) Unit else PlainShine(shine, motion, modifier)
     val brighter by remember { derivedStateOf { RelayPresentation.coverBrightest > 1f } }
-    val brights = remember { shaderBrush(COVER_MATERIAL_SHADER) }
-    val dirt = remember { shaderBrush(COVER_MATERIAL_SHADER) }
     @Composable
-    fun Pass(brush: (FloatArray) -> Brush, light: Boolean, bright: Boolean = false, dirty: Boolean = false) {
+    fun Pass(light: Boolean, bright: Boolean = false, dirty: Boolean = false) {
         val numbers = remember { FloatArray(11) }
         Canvas(
             modifier.graphicsLayer {
@@ -281,11 +278,11 @@ private fun MaterialOnCover(material: CoverMaterial, shine: Float, wear: Float, 
             drawRect(brush(numbers))
         }
     }
-    Pass(hides, light = false)
-    Pass(lights, light = true)
+    Pass(light = false)
+    Pass(light = true)
     // Added light ends at normal white on phones, so this is laid over the cover and not added to it.
-    if (brighter && brights != null) Pass(brights, light = false, bright = true)
-    if (wear > 0f && material != CoverMaterial.NONE && dirt != null) Pass(dirt, light = false, dirty = true)
+    if (brighter) Pass(light = false, bright = true)
+    if (wear > 0f && material != CoverMaterial.NONE) Pass(light = false, dirty = true)
 }
 
 /** An album's cover is worn in the same places every time it is seen. */

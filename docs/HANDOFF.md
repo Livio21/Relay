@@ -22,6 +22,19 @@ The owner asked for this, because GitHub often has no free Mac and that failed n
 - **`android-release`** makes a release with the APK alone, unless "Also build the Mac app" is ticked. To make that the default again, set the
   `mac` input's `default` to `true`. A release started by pushing a tag never builds the Mac app.
 
+## Opening, HDR and cover stutters (unreleased, 2026-12-30)
+
+- **Opening:** `LibraryUiState.Loading` is what the library is until the settings are read, so no page asks for a folder too early.
+  `MainActivity.observeLibraryPersistence` first puts back the queue and the remembered songs, then checks the folder, and `refreshLibrary` waits
+  for that. `holdFirstPage` keeps Android's opening picture until there is something to show, for a second at most.
+- **`Track.sameInSession`** decides which songs of the queue the player is told about again. Before, a restored queue always differed, because it
+  has no date added, and all of it was replaced.
+- **Shaders** are read once per process, in `ShaderBrush`, and `prepareShaders` reads the two long ones off the main thread at the start.
+- **HDR:** the window keeps its HDR colour mode on every page while HDR is chosen, and `CoverBrightness` asks for headroom in tenths. The light
+  fades out in 350 ms and the headroom goes after it.
+
+**Not checked on a phone:** all of it. Whether the screen still jumps, and whether a phone uses more power with the HDR window on other pages.
+
 ## First setup and several music folders (unreleased, 2026-12-30)
 
 - **`SetupScreen.kt`** has the five pages. `setupOpen` in `RelayAppState` shows them over everything; `setupSeen` in the settings keeps them from

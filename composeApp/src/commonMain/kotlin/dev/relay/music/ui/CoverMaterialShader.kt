@@ -1,7 +1,7 @@
 package dev.relay.music.ui
 
 /**
- * The materials that can lie on a cover, lit by one lamp and a window that stay where they are while
+ * The materials that can lie on a cover, lit by one lamp that stays where it is while
  * the cover turns. It is drawn once for what it hides and once for the light it adds, because
  * light that is brighter than its own opacity is not drawn alike on every phone.
  */
@@ -208,16 +208,18 @@ half4 main(float2 at) {
     if (kind < 0.5) {
         cover = 0.0;
     } else if (kind < 1.5) {
-        // CD case: hard plastic, so the window is mirrored with sharp edges.
-        float2 w = float2(d.x + 0.22 * d.y, d.y);
-        float window = pane(w, float2(-0.043, -0.05), float2(0.036, 0.043), 0.004) + pane(w, float2(0.043, -0.05), float2(0.036, 0.043), 0.004)
-                     + pane(w, float2(-0.043, 0.05), float2(0.036, 0.043), 0.004) + pane(w, float2(0.043, 0.05), float2(0.036, 0.043), 0.004);
-        float strip = pane(w, float2(0.42, 0.0), float2(0.02, 0.5), 0.006);
+        // CD case: hard plastic. The lamp runs over it in one slanted streak, with a thin second one from the
+        // back of the lid. One side of the streak ends sooner than the other, as light on flat plastic does.
+        float beside = d.x * 0.88 + d.y * 0.47;
+        float along = d.y * 0.88 - d.x * 0.47;
+        float streak = exp(-beside * beside / (beside < 0.0 ? 0.0011 : 0.0085)) * (0.35 + 0.65 * exp(-along * along / 0.16));
+        float second = exp(-(beside - 0.19) * (beside - 0.19) / 0.00045) * exp(-along * along / 0.30);
+        float core = glow(d, 0.075);
         float near = glow(d, 0.24);
         float2 turned = float2(p.x * 0.8 + p.y * 0.6, p.y * 0.8 - p.x * 0.6);
         float scratch = smoothstep(0.985, 1.0, cloud(float2(turned.x * 2.0, turned.y * 260.0))) + smoothstep(0.985, 1.0, cloud(float2(turned.y * 1.6 + 5.0, turned.x * 240.0)));
-        light = float3(0.96, 0.98, 1.0) * (0.42 * window + 0.22 * strip + 0.13 * near + 0.5 * scratch * near + 0.018);
-        cover = 0.3 * window + 0.42 * spine + 0.5 * (smoothstep(0.079, 0.084, uv.x) - smoothstep(0.086, 0.092, uv.x));
+        light = float3(0.96, 0.98, 1.0) * (0.30 * streak + 0.13 * second + 0.16 * core + 0.10 * near + 0.5 * scratch * near + 0.018);
+        cover = 0.14 * streak + 0.42 * spine + 0.5 * (smoothstep(0.079, 0.084, uv.x) - smoothstep(0.086, 0.092, uv.x));
     } else if (kind < 2.5) {
         // Paper: no mirror, only fibres and a wide faint sheen.
         float side = dot(bend, normalize(lamp - 0.5 * p + float2(0.001)));
@@ -338,7 +340,7 @@ half4 main(float2 at) {
         float shows = smoothstep(0.16, 0.6, (kind > 7.5 && kind < 8.5) ? most * 2.4 : most);
         if (kind < 0.5 || (kind > 1.5 && kind < 2.5) || (kind > 4.5 && kind < 6.5)) shows = 0.0;
         float3 tint = mix(light / max(most, 0.001), float3(1.0), 0.45);
-        // The CD case only glows where the lamp stands in its window, so the cover stays in sight.
+        // The CD case only glows where the lamp itself is mirrored, so the cover stays in sight.
         float covers = 0.75;
         if (kind < 1.5 || (kind > 7.5 && kind < 8.5)) { shows *= exp(-dot(d, d) / 0.010); covers = 0.65; }
         // Comes in with the brightness, so nothing jumps when the screen starts to allow more.

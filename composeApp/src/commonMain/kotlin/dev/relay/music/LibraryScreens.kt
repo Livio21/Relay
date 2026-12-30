@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +59,7 @@ import dev.relay.music.ui.RelayMarqueeText
 import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.asThemedTitle
+import kotlinx.coroutines.delay
 
 private val NO_PROGRESS = { 0f }
 
@@ -309,6 +311,19 @@ internal fun TrackRow(
 }
 
 fun trackKey(track: Track): String = "${track.sourceId}\u0000${track.id}"
+
+/** While Relay finds out what it was left with. That is nearly always too quick to say anything about. */
+@Composable
+internal fun StillReading() {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(1_500)
+        slow = true
+    }
+    if (slow) Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        BasicText("Reading your library", style = RelayType.Metadata)
+    }
+}
 
 @Composable
 internal fun LibraryMessage(

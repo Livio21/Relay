@@ -93,19 +93,24 @@ import dev.relay.music.ui.offPlace
 import dev.relay.music.ui.pagerParallaxOffset
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.clipToBounds
+import dev.relay.music.ui.prepareShaders
 import dev.relay.music.ui.rememberRelayReduceMotion
 import dev.relay.music.ui.tapsWhenStill
 import dev.relay.music.wallpaper.WallpaperEditorScreen
 import dev.relay.music.wallpaper.WallpaperMoment
 import dev.relay.music.wallpaper.formatClock
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.Font
 import relay.composeapp.generated.resources.Res
 import relay.composeapp.generated.resources.inter_variable
 
 sealed interface LibraryUiState {
+    /** Relay hasn't read yet whether there is a folder. Nothing is said about the library until then. */
+    data object Loading : LibraryUiState
     data object Ready : LibraryUiState
     data object StorageRequired : LibraryUiState
     data class Error(val message: String) : LibraryUiState
@@ -134,6 +139,7 @@ internal fun RelayAppContent(
 @Composable
 private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, desktop: Boolean, initialDestination: RelayDestination) {
     LoadFonts()
+    LaunchedEffect(Unit) { withContext(Dispatchers.Default) { prepareShaders() } }
     val messages = state.messages ?: remember { RelayMessages() }
     val latestState by rememberUpdatedState(state)
     // Whatever can be put back says so and offers it, wherever it was done.
@@ -597,6 +603,8 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                 )
             } else if (lyricsPage != null) {
                 LyricsPage(playerFor(lyricsPage), Modifier.padding(top = titleHeight))
+            } else if (state.library == LibraryUiState.Loading && state.playback.currentTrack == null) {
+                StillReading()
             } else {
                 PlayingScreen(playerFor(page), titleHeight = titleHeight, sectionMenu = sectionMenu, onOpenLibrary = { navigateTo(RelayDestination(LIBRARY_VIEW)) })
             }
@@ -617,6 +625,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
         val section: @Composable (RelayDestination) -> Unit = { page ->
             when (page.view) {
                 0 -> when (state.library) {
+                LibraryUiState.Loading -> StillReading()
                 LibraryUiState.StorageRequired -> LibraryMessage(
                     message = "Choose a Relay folder before indexing music.",
                     actionLabel = "CHOOSE FOLDER",

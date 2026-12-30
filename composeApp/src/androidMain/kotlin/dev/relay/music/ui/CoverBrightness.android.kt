@@ -32,11 +32,11 @@ internal actual fun BrightWindow(times: Float?, onAllowed: (Float) -> Unit) {
     val window = remember(view) { view.context.activity()?.window } ?: return
     val report by rememberUpdatedState(onAllowed)
     DisposableEffect(window, times) {
-        window.colorMode = ActivityInfo.COLOR_MODE_HDR
         window.desiredHdrHeadroom = times
         onDispose { }
     }
     DisposableEffect(window) {
+        window.colorMode = ActivityInfo.COLOR_MODE_HDR
         val display = view.context.display
         val listener = Consumer<Display> { report(it.hdrSdrRatio) }
         val tells = display.isHdrSdrRatioAvailable

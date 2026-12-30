@@ -32,6 +32,15 @@ internal fun Track.asMediaItem(): MediaItem {
         .build()
 }
 
+/**
+ * Whether [asMediaItem] says the same about both. A queue from the last time lacks what only the library
+ * knows, like when a song was added, and that is no reason to hand the whole queue to the player again.
+ */
+internal fun Track.sameInSession(other: Track): Boolean =
+    id == other.id && sourceId == other.sourceId && playbackUri == other.playbackUri && title == other.title && artist == other.artist &&
+        album == other.album && albumArtist == other.albumArtist && releaseDate == other.releaseDate &&
+        durationMs == other.durationMs && artworkUri == other.artworkUri && artworkHue == other.artworkHue
+
 internal fun MediaItem.asTrack(): Track? {
     val extras = mediaMetadata.extras ?: return null
     val sourceId = extras.getString(EXTRA_SOURCE_ID) ?: return null
