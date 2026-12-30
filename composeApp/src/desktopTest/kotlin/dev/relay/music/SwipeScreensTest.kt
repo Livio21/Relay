@@ -69,7 +69,7 @@ class SwipeScreensTest {
         // What the mouse rests on is lit, so it goes away after a tap.
         fun ImageComposeScene.mouseLeaves() = sendPointerEvent(PointerEventType.Exit, Offset(-1f, -1f), timeMillis = sceneTimeMs)
         fun ImageComposeScene.toASetting() {
-            repeat(2) { swipe(Offset(100f, 1_250f), Offset(700f, 1_250f), 200); settle() }
+            repeat(2) { swipe(Offset(100f, 1_100f), Offset(700f, 1_100f), 200); settle() }
             assertSameScreen(settings, frame())
             tap(200f, 620f)
             assertTrue(difference(settings, settle()) > 5f, "No setting opened")
@@ -144,7 +144,7 @@ class SwipeScreensTest {
         after(RelayDestination(NOW_PLAYING_VIEW), "sections") { _, _ ->
             var last: Image? = null
             var n = 0
-            swipe(Offset(700f, 1_250f), Offset(60f, 1_250f), 800, letGo = false) { image ->
+            swipe(Offset(700f, 1_100f), Offset(60f, 1_100f), 800, letGo = false) { image ->
                 last?.let { steps += difference(it, image) }
                 last = image
                 if (n++ % 6 == 0) write(image, "swipe/sections-$n.png")

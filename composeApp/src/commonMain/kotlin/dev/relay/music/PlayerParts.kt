@@ -133,7 +133,7 @@ internal fun PlayerLayoutScreen(player: PlayerFunctions, side: LayoutSide, modif
             val room = side.roomWithoutPicture(item) * fit.scale * away
             val place = fit.places[index].let { if (room == 0f) it else it.copy(x = it.x - room, width = it.width + room) }
             Box(Modifier.absoluteOffset(place.x.dp, place.y.dp).size(place.width.dp, place.height.dp)) {
-                Part(player, item, place, fit.scale, textScale, turns, turning, onTurning = { chosen = it }, alone = side.parts.none { it.part == PlayerPart.COVER }, edgeToEdge = item.x == 0 && item.width == side.width)
+                Part(player, item, place, fit.scale, textScale, turns, turning, onTurning = { chosen = it }, alone = side.parts.none { it.part == PlayerPart.COVER }, threeKeys = side.pressPoints.containsAll(listOf(PressPoint.SHUFFLE, PressPoint.REPEAT)), edgeToEdge = item.x == 0 && item.width == side.width)
             }
         }
         PlayerError(player)
@@ -151,6 +151,7 @@ private fun Part(
     turning: TurnPoint?,
     onTurning: (TurnPoint) -> Unit,
     alone: Boolean,
+    threeKeys: Boolean,
     edgeToEdge: Boolean,
 ) {
     val parallax = LocalPlayerParallax.current
@@ -192,7 +193,7 @@ private fun Part(
             RelayType.Track.copy(color = RelayColors.Muted, textAlign = TextAlign.Center),
             textSize,
         )
-        PlayerPart.TRANSPORT -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Transport(player, place.height.dp) }
+        PlayerPart.TRANSPORT -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Transport(player, place.height.dp, threeKeys) }
         PlayerPart.BUTTON -> item.press.firstOrNull()?.takeIf { player.has(it) }?.let { ButtonPart(player, it) }
         PlayerPart.KEY -> item.press.firstOrNull()?.let { KeyPart(player, it, item.hold.firstOrNull()) }
         PlayerPart.WHEEL -> turning?.let { WheelPart(player, item.press, turns, it, onTurning) }
@@ -318,9 +319,12 @@ internal fun ButtonPart(player: PlayerFunctions, point: PressPoint, colour: Colo
 
 private val TRANSPORT = setOf(PressPoint.PREVIOUS, PressPoint.PLAY_PAUSE, PressPoint.PLAY, PressPoint.PAUSE, PressPoint.NEXT)
 
-/** The theme picks the arrangement of the button row, the functions never change. */
+/**
+ * The theme picks the arrangement of the button row, the functions never change. With [threeKeys]
+ * shuffle and repeat have places of their own, and previous, play and next are bigger and closer.
+ */
 @Composable
-private fun Transport(player: PlayerFunctions, height: Dp) = when (RelayPresentation.transportLayout) {
+private fun Transport(player: PlayerFunctions, height: Dp, threeKeys: Boolean) = when (RelayPresentation.transportLayout) {
     ThemeTransportLayout.TEXT_ROW -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(
             PressPoint.PREVIOUS to "PREV",
@@ -337,7 +341,12 @@ private fun Transport(player: PlayerFunctions, height: Dp) = when (RelayPresenta
             )
         }
     }
-    ThemeTransportLayout.CENTERED_ICONS -> Row(
+    ThemeTransportLayout.CENTERED_ICONS -> if (threeKeys) Row(verticalAlignment = Alignment.CenterVertically) {
+        val side = SIDE_SIZE.coerceAtMost(height)
+        TransportControl(player, PressPoint.PREVIOUS, size = side, iconSize = 46.dp)
+        TransportControl(player, PressPoint.PLAY_PAUSE, size = BIG_PLAY_SIZE.coerceAtMost(height), iconSize = 48.dp, filled = true)
+        TransportControl(player, PressPoint.NEXT, size = side, iconSize = 46.dp)
+    } else Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -510,6 +519,8 @@ private fun KeyPart(player: PlayerFunctions, point: PressPoint, hold: HoldPoint?
 }
 
 private val PLAY_SIZE = 76.dp
+private val BIG_PLAY_SIZE = 86.dp
+private val SIDE_SIZE = 80.dp
 
 private fun Color.shade(by: Float) = Color(red * by, green * by, blue * by, alpha)
 

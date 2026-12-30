@@ -41,6 +41,9 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Changed
 
+- **Now playing, upright, in the standard layout:** shuffle, queue, lyrics, options and repeat are together in one row above play, and all buttons are bigger.
+  The lyrics page has the same buttons in the same places.
+- **The artist's picture** is beside the artist's name, so the song's title gets the full width.
 - **Searching in sources** asks all sources at once and puts their songs in one list, best match first. A song that several sources have shows once. A source that needs you to sign in or didn't answer says so, with a button for it.
 - A source that finds nothing is asked again without accents, and then without the chosen field.
 - **Answers from sources are kept for 10 minutes,** so the same search asks them only once in that time.

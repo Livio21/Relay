@@ -129,10 +129,10 @@ class PlayerGesturesTest {
     @Test
     fun holdingShuffleRepeatQueueAndPlayOpensTheirOptions() {
         val holds = mapOf(
-            PlayerSheet.SHUFFLE to Offset(96f, 1_492f),
-            PlayerSheet.REPEAT to Offset(684f, 1_492f),
-            PlayerSheet.QUEUE_OPTIONS to Offset(125f, 1_632f),
-            PlayerSheet.SLEEP to Offset(390f, 1_492f),
+            PlayerSheet.SHUFFLE to Offset(158f, 1_351f),
+            PlayerSheet.REPEAT to Offset(622f, 1_351f),
+            PlayerSheet.QUEUE_OPTIONS to Offset(274f, 1_351f),
+            PlayerSheet.SLEEP to Offset(390f, 1_508f),
         )
         var presses = 0
         val actions = sampleActions().copy(onPlayPause = { presses++ }, onSelectSleepTimer = {}, onSaveQueue = {})
@@ -150,14 +150,14 @@ class PlayerGesturesTest {
         val seeks = mutableListOf<Long>()
         val rest = screen("rest", PlayerLayoutChoice.STANDARD)
         val sought = screen("sought", PlayerLayoutChoice.STANDARD, actions = sampleActions().copy(onSeekTo = { seeks += it })) {
-            swipe(Offset(200f, 1_333f), Offset(600f, 1_340f), 200)
+            swipe(Offset(200f, 1_210f), Offset(600f, 1_217f), 200)
         }
         assertTrue(seeks.isNotEmpty() && seeks.last() > 100_000, "The seek bar didn't seek: $seeks")
         assertTrue(difference(rest, sought) < 3f, "Seeking moved the page")
     }
 
     private val nextButtons = mapOf(
-        PlayerLayoutChoice.STANDARD to Offset(560f, 1_500f),
+        PlayerLayoutChoice.STANDARD to Offset(550f, 1_508f),
         PlayerLayoutChoice.WHEEL to Offset(600f, 1_335f),
         PlayerLayoutChoice.CASSETTE to Offset(648f, 1_250f),
         PlayerLayoutChoice.POCKET to Offset(592f, 1_005f),

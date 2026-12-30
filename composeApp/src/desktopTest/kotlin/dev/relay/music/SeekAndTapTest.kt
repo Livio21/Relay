@@ -36,7 +36,7 @@ class SeekAndTapTest {
     }
 
     private val playing = RelayDestination(LIBRARY_VIEW, playerFrom = PlayerEntry.SMALL_PLAYER)
-    private val barY = 1335f
+    private val barY = 1210f
 
     @Test
     fun theSongJumpsOnceWhenTheFingerLifts() = on(playing) {

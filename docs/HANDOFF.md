@@ -33,6 +33,9 @@ The owner asked for this, because GitHub often has no free Mac and that failed n
 - **HDR:** the window keeps its HDR colour mode on every page while HDR is chosen, and `CoverBrightness` asks for headroom in tenths. The light
   fades out in 350 ms and the headroom goes after it.
 
+- **Now playing:** `STANDARD_CONTROLS` holds the new button row. A side with its own shuffle and repeat buttons gets the bigger three-button
+  transport; a listener's own layout without them keeps the old one. `roomWithoutPicture` moves the names left when there is no artist picture.
+
 **Not checked on a phone:** all of it. Whether the screen still jumps, and whether a phone uses more power with the HDR window on other pages.
 
 ## First setup and several music folders (unreleased, 2026-12-30)

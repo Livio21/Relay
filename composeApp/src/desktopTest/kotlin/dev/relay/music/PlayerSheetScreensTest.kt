@@ -103,11 +103,11 @@ class PlayerSheetScreensTest : AppScreens() {
     @Test
     fun theQueueOpensUnderThePlayerAndPlaysFromThere() {
         // The queue button, then the row below the one playing.
-        assertEquals(listOf("song 5", "back 1"), does(root) { tap(124f, 1626f); settle(); tap(300f, 1295f) })
+        assertEquals(listOf("song 5", "back 1"), does(root) { tap(274f, 1351f); settle(); tap(300f, 1295f) })
         // The buttons moved up with the player and still work.
-        assertEquals(listOf("play", "back 1"), does(queueOpen) { tap(390f, 710f) })
+        assertEquals(listOf("play", "back 1"), does(queueOpen) { tap(390f, 732f) })
         // The queue button closes it again.
-        assertEquals(listOf("back 0"), does(queueOpen) { tap(124f, 850f) })
+        assertEquals(listOf("back 0"), does(queueOpen) { tap(274f, 575f) })
     }
 
     @Test
@@ -124,7 +124,7 @@ class PlayerSheetScreensTest : AppScreens() {
 
     @Test
     fun pagesDoNotTurnUnderAnOpenSubmenu() {
-        assertEquals(listOf("back 1"), does(queueOpen) { drag(Offset(600f, 80f), Offset(100f, 80f)); settle(); drag(Offset(600f, 400f), Offset(100f, 400f)) })
+        assertEquals(listOf("back 1"), does(queueOpen) { drag(Offset(600f, 80f), Offset(100f, 80f)); settle(); drag(Offset(600f, 300f), Offset(100f, 300f)) })
     }
 
     @Test
