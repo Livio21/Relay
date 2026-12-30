@@ -6,21 +6,6 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
-### Added
-
-- **Covers in source search,** for sources that send one with their results. They stay on the phone, up to 100 MB, so a cover is loaded once.
-- **A search button** beside the field for searching all sources. Typing alone asks no source any more.
-- **A tab for each source** in the results, with how many songs it found. Changing tabs asks no source again.
-- **Depth Anything for covers with depth,** an optional add-on for Android 13 or later on 64-bit ARM phones. An AI model finds the people and
-  objects on a cover, on the phone and without the internet. It is a separate app of about 36 MB, so Relay's own download stays the same.
-  Install it, choose it and remove it under Settings → appearance → cover → depth. Relay's own guess stays the default.
-
-### Changed
-
-- **Answers from sources are kept for 10 minutes,** so the same search asks them only once in that time.
-- **A source that says it gets too many requests** is left alone until its wait is over, or for a minute when it names no wait. The search page says how long.
-- **Title, artist and album** are buttons above the results now.
-
 ## [1.7.0] - 2026-12-30
 
 ### Added
@@ -42,11 +27,21 @@ versioning follows [SemVer](https://semver.org/).
 - **Four cover materials:** linen, shrink wrap, glass and pearl.
 - **Shuffle by artist, album, year or colour,** ready to pick when you hold the shuffle button.
 - **Covers with depth,** off by default and switchable for one album: what stands in front moves more than what is behind. Relay guesses it on the phone, and leaves covers flat where the guess is poor.
+- **Covers in source search,** for sources that send one with their results. They stay on the phone, up to 100 MB, so a cover is loaded once.
+- **A search button** beside the field for searching all sources. Typing alone asks no source any more.
+- **A tab for each source** in the results, with how many songs it found, or that it did not answer. Changing tabs asks no source again.
+- **Depth Anything for covers with depth,** an optional add-on for Android 13 or later on 64-bit ARM phones. An AI model finds the people and
+  objects on a cover, on the phone and without the internet. It is a separate app of about 36 MB, so Relay's own download stays the same.
+  Install it, choose it and remove it under Settings → appearance → cover → depth. Relay's own guess stays the default.
+  The add-on's file isn't offered for download yet.
 
 ### Changed
 
-- **Searching in sources** asks all sources at once and puts their songs in one list, best match first. A song that several sources have shows once. The row above the list says how each source is doing and can show one alone. A source that needs you to sign in or didn't answer says so, with a button for it.
+- **Searching in sources** asks all sources at once and puts their songs in one list, best match first. A song that several sources have shows once. A source that needs you to sign in or didn't answer says so, with a button for it.
 - A source that finds nothing is asked again without accents, and then without the chosen field.
+- **Answers from sources are kept for 10 minutes,** so the same search asks them only once in that time.
+- **A source that says it gets too many requests** is left alone until its wait is over, or for a minute when it names no wait. The search page says how long.
+- **Title, artist and album** are buttons above the results now.
 - **Adding a repository** takes one address or a GitHub name. Relay shows what the repository offers before you trust it. The fields for typing everything by hand are still there, folded away.
 - A repository is removed on its own page.
 - **New widget** in three sizes, in the cover's colour or black, with shuffle and like on the large one. A tap on it opens now playing.
