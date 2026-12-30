@@ -1,5 +1,6 @@
 package dev.relay.music.host
 
+import okio.Source
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -29,6 +30,8 @@ class LocalHost(
     val changesVolume: Boolean,
     val deletes: Boolean = true,
     val onSharePicture: (name: String, jpeg: ByteArray) -> Unit,
+    /** Lets the listener choose a picture and hands over what is in the file. */
+    val onChoosePicture: (onChosen: (Source) -> Unit) -> Unit,
 )
 
 /** Relay's screens over the songs in a folder on this device. */
@@ -129,6 +132,7 @@ fun LocalRelayApp(
             onProfileNameChange = { name -> store.update { copy(profileName = name.trim().take(40)) } },
             onBackActionChanged = onBack,
             onAudioSettingsChange = relay::changeSettings,
+            onPickShuffleSeed = { profile -> host.onChoosePicture { relay.shuffleFromPicture(it, profile) } },
             onShuffleEnabledChange = relay::changeShuffle,
             onRepeatModeChange = engine::setRepeatMode,
             onShuffleQueue = relay::shuffleQueue,

@@ -121,14 +121,8 @@ class SourceResponseMappingTest {
         val transient = sourceFailure("The source took too long to answer.", contractViolation = false)
         val rejected = sourceFailure("Extension returned duplicate track IDs.", contractViolation = true)
 
-        assertEquals("Free Music Archive: The source took too long to answer.", sourceSearchMessage(listOf(transient), 3))
-        assertEquals(
-            "Free Music Archive was disabled: Extension returned duplicate track IDs.",
-            sourceSearchMessage(listOf(rejected), 0),
-        )
-        assertEquals("No source results found.", sourceSearchMessage(emptyList(), 0))
-        assertNull(sourceSearchMessage(emptyList(), 2))
-        assertNotNull(sourceSearchMessage(listOf(transient), 2))
+        assertEquals("The source took too long to answer.", sourceFailureMessage(transient))
+        assertEquals("It was switched off: Extension returned duplicate track IDs.", sourceFailureMessage(rejected))
     }
 
     @Test

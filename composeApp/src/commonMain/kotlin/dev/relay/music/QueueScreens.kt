@@ -32,7 +32,8 @@ internal fun QueueScreen(
     onMoveIndex: (Int, Int) -> Unit,
     onShuffleEnabledChange: (Boolean) -> Unit,
     onRepeatModeChange: (RepeatMode) -> Unit,
-    onReshuffle: () -> Unit,
+    /** Null where the order is fixed by a picture. */
+    onReshuffle: (() -> Unit)?,
     onOpenShuffleSettings: () -> Unit,
     onClear: () -> Unit,
     songs: SongActions? = null,
@@ -87,8 +88,8 @@ internal fun QueueScreen(
                 TransportAction(
                     label = "RESHUFFLE",
                     description = "Apply the selected shuffle profile to this queue",
-                    enabled = queue.size > 1,
-                    onClick = onReshuffle,
+                    enabled = queue.size > 1 && onReshuffle != null,
+                    onClick = { onReshuffle?.invoke() },
                     modifier = Modifier.weight(1f),
                 )
                 TransportAction(

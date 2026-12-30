@@ -55,6 +55,9 @@ import dev.relay.music.model.Track
 import dev.relay.music.player.PressPoint
 import dev.relay.music.playback.PlaybackState
 import dev.relay.music.haptics.LocalRelayHaptics
+import dev.relay.music.settings.FontChoice
+import dev.relay.music.settings.TextWeight
+import dev.relay.music.settings.TitleCase
 import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BEAT_STRENGTH_PERCENT
@@ -171,7 +174,7 @@ private val SettingsSubmenu.holds
         SettingsSubmenu.PLAYER -> "layout, seek bar, artist picture"
         SettingsSubmenu.COVER -> "material, wear, depth, tilt"
         SettingsSubmenu.LIGHT -> "HDR, visualiser, low notes"
-        else -> "library view, text size, movement"
+        else -> "library view, font and text, movement"
     }
 
 @Composable
@@ -280,11 +283,26 @@ private fun PageChoices(appearance: Appearance, change: (PreviewOf, Appearance) 
             Choice(it.choiceLabel, appearance.libraryView == it) { change(PreviewOf.LIBRARY, appearance.copy(libraryView = it)) }
         }
     }
+    Setting("font") {
+        FontChoice.entries.forEach {
+            Choice(it.label, appearance.font == it) { change(PreviewOf.PLAYER, appearance.copy(font = it)) }
+        }
+    }
+    Setting("text weight") {
+        TextWeight.entries.forEach {
+            Choice(it.label, appearance.textWeight == it) { change(PreviewOf.PLAYER, appearance.copy(textWeight = it)) }
+        }
+    }
     val textSize = (RelayChrome.typeScale * 100).roundToInt()
     StepSlider("text size", "$textSize%", textSize, TEXT_SIZE_PERCENT, TEXT_STEP) { change(PreviewOf.LIBRARY, appearance.copy(textSizePercent = it)) }
     Setting("lyrics size") {
         LyricsSize.entries.forEach {
             Choice(it.label, appearance.lyricsSize == it) { change(PreviewOf.LYRICS, appearance.copy(lyricsSize = it)) }
+        }
+    }
+    Setting("capitals in titles") {
+        TitleCase.entries.forEach {
+            Choice(it.label, appearance.titleCase == it) { change(PreviewOf.LIBRARY, appearance.copy(titleCase = it)) }
         }
     }
     SwitchRow("less movement between pages", appearance.reducedMotion) { change(PreviewOf.MOTION, appearance.copy(reducedMotion = it)) }

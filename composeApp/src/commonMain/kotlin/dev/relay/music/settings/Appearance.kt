@@ -59,6 +59,22 @@ enum class CoverMaterial(val number: Int, val label: String) {
 @Serializable
 data class CoverTurn(val on: Boolean = true, val degrees: Int = 9, val speed: Int = 50)
 
+/** THEME keeps the theme's own fonts: one for names and one for small print. Any other is used for both. */
+enum class FontChoice(val label: String) {
+    THEME("Theme"),
+    INTER("Inter"),
+    GROTESK("Space Grotesk"),
+    READABLE("Atkinson"),
+    SYSTEM("System"),
+    SERIF("Serif"),
+    MONO("Typewriter"),
+}
+
+/** How much heavier or lighter every text gets. */
+enum class TextWeight(val shift: Int, val label: String) { LIGHTER(-100, "Lighter"), NORMAL(0, "Normal"), BOLDER(150, "Bolder") }
+
+enum class TitleCase(val label: String) { THEME("Theme"), AS_WRITTEN("As written"), SMALL("None"), CAPITALS("All") }
+
 enum class LyricsSize(val sp: Int) { SMALL(26), MEDIUM(32), LARGE(40) }
 
 /** The user's own choices, applied on top of the theme. The defaults change nothing. */
@@ -74,6 +90,10 @@ data class Appearance(
     val landscape: LandscapeChoice = LandscapeChoice.PLAYER,
     /** Null keeps the theme's text size. */
     val textSizePercent: Int? = null,
+    val font: FontChoice = FontChoice.THEME,
+    val textWeight: TextWeight = TextWeight.NORMAL,
+    /** The capitals in the titles of songs and albums and the names on artist pages. */
+    val titleCase: TitleCase = TitleCase.THEME,
     val lyricsSize: LyricsSize = LyricsSize.MEDIUM,
     val artistPicture: Boolean = true,
     val reducedMotion: Boolean = false,

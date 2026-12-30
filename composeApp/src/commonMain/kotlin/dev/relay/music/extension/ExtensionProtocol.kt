@@ -99,6 +99,8 @@ data class ExtensionSourceResults(
     val listings: List<SourceListing> = emptyList(),
     val page: Int = 1,
     val hasNextPage: Boolean = false,
+    /** Tells apart the sources of one extension that offers several. */
+    val sourceKey: String = extensionId,
 )
 
 /** One shared-UI request covering search, listing browse, and pagination. */
@@ -109,7 +111,7 @@ data class SourceBrowseRequest(
     val listingId: String? = null,
     val page: Int = 1,
 ) {
-    /** Pages after the first append to existing results instead of replacing them. */
+    /** Pages after the first append to existing results; each source goes on from the page it is at. */
     val appendsResults: Boolean
         get() = page > 1
 }

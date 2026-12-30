@@ -1,5 +1,10 @@
 package dev.relay.music
 
+import dev.relay.music.settings.FontChoice
+import org.jetbrains.compose.resources.FontResource
+import dev.relay.music.ui.RelayChrome
+import relay.composeapp.generated.resources.space_grotesk_variable
+import relay.composeapp.generated.resources.atkinson_hyperlegible_next_variable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,6 +66,7 @@ import dev.relay.music.model.metadataHealth
 import dev.relay.music.playback.PLAY_ALL
 import dev.relay.music.player.PressPoint
 import dev.relay.music.settings.equalizerName
+import dev.relay.music.playback.isFixed
 import dev.relay.music.playback.offeredShuffles
 import dev.relay.music.settings.withActiveShuffleProfileId
 import dev.relay.music.settings.withNextEqualizer
@@ -454,7 +460,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     sleepLeftMs = state.sleepLeftMs,
                     onShuffleEnabledChange = actions.onShuffleEnabledChange,
                     onRepeatModeChange = actions.onRepeatModeChange,
-                    onReshuffle = actions.onShuffleQueue,
+                    onReshuffle = actions.onShuffleQueue.takeUnless { state.settings.activeShuffleProfile().isFixed },
                     onOpenShuffleSettings = openShuffleSettings,
                     onEditLyrics = track?.let { { navigateTo(page.copy(lyricsEditorOpen = true)) } },
                     onFetchLyrics = actions.onFetchLyrics.takeIf { HostFeature.FIND_LYRICS in state.features },
@@ -470,6 +476,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                         // Choosing how to shuffle is asking for it.
                         if (!state.playback.shuffleEnabled) actions.onShuffleEnabledChange(true)
                     },
+                    onShuffleFromPicture = actions.onPickShuffleSeed?.let { pick -> { pick(null) } },
                     playlists = state.playlists,
                     onAddToPlaylist = actions.onAddToPlaylist,
                     onCreateAndAddToPlaylist = actions.onCreateAndAddToPlaylist,
@@ -796,15 +803,13 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     repositoryCatalogs = state.repositoryCatalogs,
                     repositoryMessages = state.repositoryMessages,
                     onAddTrustedRepository = actions.onAddTrustedRepository,
-                    onImportRepository = actions.onImportRepository,
+                    onLookUpRepository = actions.onLookUpRepository,
                     onRemoveTrustedRepository = actions.onRemoveTrustedRepository,
                     onRefreshRepository = actions.onRefreshRepository,
                     onInstallExtension = actions.onInstallExtension,
                     onSetExtensionEnabled = actions.onSetExtensionEnabled,
                     onUninstallExtension = actions.onUninstallExtension,
-                    importedRepository = state.importedRepository,
-                    repositoryImportMessage = state.repositoryImportMessage,
-                    repositoryImportVersion = state.repositoryImportVersion,
+                    repositoryLookup = state.repositoryLookup,
                     submenu = page.extensionsSubmenu,
                     selectedTab = page.extensionsTab,
                     selectedExtension = page.selectedCatalogExtension?.let { selected ->
@@ -848,6 +853,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     },
                     extensionSourceResults = state.extensionSourceResults,
                     extensionSourceMessage = state.extensionSourceMessage,
+                    sourceAnswers = state.sourceAnswers,
                     sourceSettingSchemas = state.sourceSettingSchemas,
                     sourceAccounts = state.sourceAccounts,
                     onLoadSourceSettings = actions.onLoadSourceSettings,
@@ -930,15 +936,6 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     state.listenBrainz,
                     actions.onConnectListenBrainz,
                     actions.onDisconnectListenBrainz,
-                    actions.onAddTrustedRepository,
-                    actions.onImportRepository,
-                    actions.onRemoveTrustedRepository,
-                    state.repositoryCatalogs,
-                    state.repositoryMessages,
-                    state.importedRepository,
-                    state.repositoryImportMessage,
-                    state.repositoryImportVersion,
-                    actions.onRefreshRepository,
                     actions.onAudioSettingsChange,
                     supportsAudioQuality = state.supportsAudioQuality,
                     onWallpaperSettingsChange = actions.onWallpaperSettingsChange,
@@ -1014,7 +1011,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                     onMoveIndex = actions.onMoveQueueIndex,
                     onShuffleEnabledChange = actions.onShuffleEnabledChange,
                     onRepeatModeChange = actions.onRepeatModeChange,
-                    onReshuffle = actions.onShuffleQueue,
+                    onReshuffle = actions.onShuffleQueue.takeUnless { state.settings.activeShuffleProfile().isFixed },
                     onOpenShuffleSettings = openShuffleSettings,
                     onClear = actions.onClearQueue,
                     songs = songActionsOn(page),
@@ -1288,9 +1285,22 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
 /** The typeface in every weight. Apart from the pages, so it is put together once and not with each of them. */
 @Composable
 private fun LoadFonts() {
-    val weights = FONT_WEIGHTS.map { Font(Res.font.inter_variable, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) }
-    val inter = remember(weights) { FontFamily(weights) }
-    SideEffect { if (RelayFonts.sans !== inter) RelayFonts.sans = inter }
+    val inter = everyWeight(Res.font.inter_variable)
+    val extra = when (RelayChrome.fontChoice) {
+        FontChoice.GROTESK -> everyWeight(Res.font.space_grotesk_variable)
+        FontChoice.READABLE -> everyWeight(Res.font.atkinson_hyperlegible_next_variable)
+        else -> null
+    }
+    SideEffect {
+        if (RelayFonts.sans !== inter) RelayFonts.sans = inter
+        RelayFonts.extra = extra
+    }
+}
+
+@Composable
+private fun everyWeight(font: FontResource): FontFamily {
+    val weights = FONT_WEIGHTS.map { Font(font, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) }
+    return remember(weights) { FontFamily(weights) }
 }
 
 /** What [content] reads changes only itself: a menu opening leaves the rest of the screen as it is. */

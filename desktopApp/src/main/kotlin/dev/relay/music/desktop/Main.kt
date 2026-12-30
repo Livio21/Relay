@@ -1,5 +1,6 @@
 package dev.relay.music.desktop
 
+import okio.source
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -126,6 +127,10 @@ fun main() {
                     changesVolume = true,
                     deletes = canTrash,
                     onSharePicture = { name, jpeg -> savePicture(this@Window.window, relay, name, jpeg) },
+                    onChoosePicture = { onChosen ->
+                        chooseFile(this@Window.window, "Choose a picture", null) { it.substringAfterLast('.').lowercase() in PICTURES }
+                            ?.takeIf(File::canRead)?.let { onChosen(it.source()) }
+                    },
                 )
             }
             LocalRelayApp(relay, host, desktop, onBack = { back = it })
@@ -140,6 +145,8 @@ private val KeyEvent.typed: Char?
         ?.keyChar?.lowercaseChar()
 
 private val canTrash = Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.MOVE_TO_TRASH)
+
+private val PICTURES = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "tif", "tiff", "bmp")
 
 private val SMALL_PLAYER = DpSize(320.dp, 320.dp)
 

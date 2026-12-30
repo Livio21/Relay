@@ -57,11 +57,13 @@ import dev.relay.music.settings.BackgroundChoice
 import dev.relay.music.settings.CoverMaterial
 import dev.relay.music.settings.CoverTurn
 import dev.relay.music.settings.LyricsSize
+import dev.relay.music.settings.FontChoice
 import dev.relay.music.settings.OWN_PICTURE_PACK
 import dev.relay.music.settings.SeekColour
 import dev.relay.music.settings.SeekStyle
 import dev.relay.music.settings.SeekThickness
 import dev.relay.music.settings.TintStrength
+import dev.relay.music.settings.TitleCase
 import dev.relay.music.haptics.HapticPattern
 
 /**
@@ -94,6 +96,19 @@ object RelayChrome {
     var titleUppercase by mutableStateOf(false); internal set
     internal var themeTypeScale by mutableStateOf(1f)
     internal var chosenTypeScale by mutableStateOf<Float?>(null)
+    internal var fontChoice by mutableStateOf(FontChoice.THEME)
+    internal var weightShift by mutableStateOf(0)
+    internal var titleCase by mutableStateOf(TitleCase.THEME)
+    /** The listener's own font for all text, or null for the theme's two. */
+    internal val chosenFont: FontFamily?
+        get() = when (fontChoice) {
+            FontChoice.THEME -> null
+            FontChoice.INTER -> RelayFonts.sans
+            FontChoice.GROTESK, FontChoice.READABLE -> RelayFonts.extra ?: RelayFonts.sans
+            FontChoice.SYSTEM -> FontFamily.Default
+            FontChoice.SERIF -> FontFamily.Serif
+            FontChoice.MONO -> FontFamily.Monospace
+        }
     val typeScale: Float get() = chosenTypeScale ?: themeTypeScale
 
     val buttonRadius: Dp
@@ -231,38 +246,47 @@ private fun ThemeFont.asFontFamily(): FontFamily = when (this) {
 /** Runtime-loaded display family. Falls back to the platform sans until the bundled font loads. */
 object RelayFonts {
     var sans: FontFamily = FontFamily.SansSerif
+    /** The bundled font the listener picked besides the usual one. Loaded only then. */
+    internal var extra by mutableStateOf<FontFamily?>(null)
 }
 
 /** Computed per read so text styles always carry the active palette, scale, and case. */
 object RelayType {
     private val scale: Float get() = RelayChrome.typeScale
+    private val content: FontFamily get() = RelayChrome.chosenFont ?: RelayChrome.contentFont.asFontFamily()
+    private val utility: FontFamily get() = RelayChrome.chosenFont ?: RelayChrome.utilityFont.asFontFamily()
+
+    private fun weight(usual: FontWeight): FontWeight =
+        if (RelayChrome.weightShift == 0) usual else FontWeight((usual.weight + RelayChrome.weightShift).coerceIn(100, 900))
 
     val Title: TextStyle
         get() = TextStyle(
             color = RelayColors.Paper,
-            fontFamily = RelayChrome.contentFont.asFontFamily(),
+            fontFamily = content,
             fontSize = (24f * scale).sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = weight(FontWeight.Bold),
             letterSpacing = (1.2f * scale).sp,
         )
     val Track: TextStyle
         get() = TextStyle(
             color = RelayColors.Paper,
-            fontFamily = RelayChrome.contentFont.asFontFamily(),
+            fontFamily = content,
             fontSize = (15f * scale).sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = weight(FontWeight.Medium),
         )
     val Metadata: TextStyle
         get() = TextStyle(
             color = RelayColors.Muted,
-            fontFamily = RelayChrome.contentFont.asFontFamily(),
+            fontFamily = content,
             fontSize = (12f * scale).sp,
+            fontWeight = weight(FontWeight.Normal),
         )
     val Utility: TextStyle
         get() = TextStyle(
             color = RelayColors.Muted,
-            fontFamily = RelayChrome.utilityFont.asFontFamily(),
+            fontFamily = utility,
             fontSize = (11f * scale).sp,
+            fontWeight = weight(FontWeight.Normal),
             letterSpacing = (0.5f * scale).sp,
         )
 
@@ -270,43 +294,44 @@ object RelayType {
     val SectionTitle: TextStyle
         get() = TextStyle(
             color = RelayColors.Paper,
-            fontFamily = RelayChrome.contentFont.asFontFamily(),
+            fontFamily = content,
             fontSize = (48f * scale).sp,
             lineHeight = (40f * scale).sp,
-            fontWeight = FontWeight.ExtraLight,
+            fontWeight = weight(FontWeight.ExtraLight),
             letterSpacing = (-1.4f * scale).sp,
         )
     val HeroTitle: TextStyle
         get() = TextStyle(
             color = RelayColors.Paper,
-            fontFamily = RelayChrome.contentFont.asFontFamily(),
+            fontFamily = content,
             fontSize = (40f * scale).sp,
             lineHeight = (38f * scale).sp,
-            fontWeight = FontWeight.Light,
+            fontWeight = weight(FontWeight.Light),
             letterSpacing = (-0.6f * scale).sp,
         )
     val HeroArtist: TextStyle
         get() = TextStyle(
             color = RelayColors.Paper,
-            fontFamily = RelayChrome.contentFont.asFontFamily(),
+            fontFamily = content,
             fontSize = (25f * scale).sp,
             lineHeight = (27f * scale).sp,
-            fontWeight = FontWeight.Light,
+            fontWeight = weight(FontWeight.Light),
         )
     val Kicker: TextStyle
         get() = TextStyle(
             color = RelayColors.Muted,
-            fontFamily = RelayChrome.utilityFont.asFontFamily(),
+            fontFamily = utility,
             fontSize = (9f * scale).sp,
+            fontWeight = weight(FontWeight.Normal),
             letterSpacing = (0.9f * scale).sp,
         )
     val TileTitle: TextStyle
         get() = TextStyle(
             color = RelayColors.Paper,
-            fontFamily = RelayChrome.contentFont.asFontFamily(),
+            fontFamily = content,
             fontSize = (13f * scale).sp,
             lineHeight = (16f * scale).sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = weight(FontWeight.SemiBold),
             letterSpacing = (-0.1f * scale).sp,
         )
     val TileTitleLarge: TextStyle
@@ -316,11 +341,15 @@ object RelayType {
 }
 
 /**
- * Applies the active pack's title casing to display titles. Styles cannot transform text
+ * Applies the listener's or else the active pack's casing to display titles. Styles cannot transform text
  * cross-platform, so titled render sites wrap their strings with this.
  */
-fun CharSequence.asThemedTitle(): String =
-    if (RelayChrome.titleUppercase) toString().uppercase() else toString()
+fun CharSequence.asThemedTitle(): String = when (RelayChrome.titleCase) {
+    TitleCase.THEME -> if (RelayChrome.titleUppercase) toString().uppercase() else toString()
+    TitleCase.AS_WRITTEN -> toString()
+    TitleCase.SMALL -> toString().lowercase()
+    TitleCase.CAPITALS -> toString().uppercase()
+}
 
 /** Applies a validated data-only Theme Pack's tokens; null restores Relay's defaults. */
 fun applyThemePack(pack: ThemePack?) {
@@ -406,6 +435,9 @@ fun applyAppearance(appearance: Appearance) {
     RelayPresentation.coverHdr = if (appearance.coverHdr) appearance.coverHdrPercent / 100f else null
     RelayPresentation.coverTouch = appearance.coverTouch
     RelayPresentation.coverPhone = appearance.coverPhone
+    RelayChrome.fontChoice = appearance.font
+    RelayChrome.weightShift = appearance.textWeight.shift
+    RelayChrome.titleCase = appearance.titleCase
     RelayChrome.chosenTypeScale = appearance.textSizePercent?.let { it / 100f }
 }
 

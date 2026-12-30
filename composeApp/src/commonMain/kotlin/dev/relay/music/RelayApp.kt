@@ -14,6 +14,8 @@ import dev.relay.music.extension.SourceBrowseRequest
 import dev.relay.music.extension.SourceSettingDefinition
 import dev.relay.music.extension.SourceAccountUi
 import dev.relay.music.extension.RepositoryDescriptor
+import dev.relay.music.extension.RepositoryLookup
+import dev.relay.music.extension.SourceAnswer
 import dev.relay.music.lastfm.LastFmConnectionState
 import dev.relay.music.tracking.ListenBrainzState
 import dev.relay.music.model.DetailChoice
@@ -90,15 +92,14 @@ data class RelayAppState(
     val listenBrainz: ListenBrainzState = ListenBrainzState(),
     val repositoryCatalogs: Map<String, List<ExtensionCatalogEntry>>,
     val repositoryMessages: Map<String, String>,
-    val importedRepository: RepositoryDescriptor? = null,
-    val repositoryImportMessage: String? = null,
-    val repositoryImportVersion: Long = 0L,
+    val repositoryLookup: RepositoryLookup? = null,
     /** Bumped when a `relay://add-repo` link arrives, so the UI opens the importer. */
     val openRepositoryImportVersion: Long = 0L,
     /** Goes up each time something outside the app, such as the widget, asks for now playing. */
     val openPlayerVersion: Long = 0L,
     val extensionSourceResults: List<ExtensionSourceResults> = emptyList(),
     val extensionSourceMessage: String? = null,
+    val sourceAnswers: List<SourceAnswer> = emptyList(),
     /** Loaded source preference schemas, keyed by extension ID. */
     val sourceSettingSchemas: Map<String, List<SourceSettingDefinition>> = emptyMap(),
     /** Host-managed browser-account state, keyed by extension ID. */
@@ -265,7 +266,8 @@ data class RelayAppActions(
     val onBackPullChanged: (((Float?) -> Unit)?) -> Unit = {},
     val onDebugScrobble: (() -> Unit)? = null,
     val onAddTrustedRepository: (RepositoryDescriptor) -> Unit = {},
-    val onImportRepository: (String) -> Unit = {},
+    /** Looks up what was typed for review; the answer arrives as the state's repository lookup. */
+    val onLookUpRepository: (String) -> Unit = {},
     val onRemoveTrustedRepository: (String) -> Unit = {},
     val onRefreshRepository: (RepositoryDescriptor) -> Unit = {},
     val onInstallExtension: (RepositoryDescriptor, ExtensionCatalogEntry) -> Unit = { _, _ -> },
@@ -311,7 +313,8 @@ data class RelayAppActions(
     val onEnqueue: (List<Track>) -> Unit = {},
     /** Puts songs into the queue before the one at this place. */
     val onInsertInQueue: (List<Track>, Int) -> Unit = { _, _ -> },
-    val onPickShuffleSeed: ((String) -> Unit)? = null,
+    /** Asks for a picture to shuffle from, for the profile with this id or for one of its own. */
+    val onPickShuffleSeed: ((String?) -> Unit)? = null,
     val onImportThemePack: (() -> Unit)? = null,
     val onApplyThemePack: (String?) -> Unit = {},
     val onRemoveThemePack: (String) -> Unit = {},

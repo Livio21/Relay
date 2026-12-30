@@ -41,37 +41,47 @@ class RepositoryCatalogClient(context: Context) {
     suspend fun refresh(descriptor: RepositoryDescriptor): CatalogRefreshResult = withContext(Dispatchers.IO) {
         val cached = loadCache(descriptor)
         try {
-            require(descriptor.validate() == null) { descriptor.validate() ?: "Repository descriptor is invalid." }
-            when (val index = readHttps(descriptor.indexUrl, MAX_INDEX_BYTES, cached?.etag, cached?.lastModified)) {
-                is HttpResponse.NotModified -> requireNotNull(cached) { "Repository cache is missing." }.catalog
-                is HttpResponse.Ok -> {
-                    val signature = (readHttps("${descriptor.indexUrl}.sig", MAX_SIGNATURE_BYTES) as? HttpResponse.Ok)?.bytes
-                        ?: error("Repository signature was not returned.")
-                    require(verify(descriptor, index.bytes, signature)) { "Repository signature is invalid." }
-                    parseCatalog(index.bytes, descriptor).also { catalog ->
-                        require(catalog.validate(descriptor) == null) { catalog.validate(descriptor) ?: "Repository catalog is invalid." }
-                        saveCache(descriptor, index.bytes, signature, index.etag, index.lastModified)
+            CatalogRefreshResult.Success(
+                when (val fetched = fetch(descriptor, cached)) {
+                    null -> requireNotNull(cached) { "Repository cache is missing." }.catalog
+                    else -> fetched.catalog.also {
+                        saveCache(descriptor, fetched.index.bytes, fetched.signature, fetched.index.etag, fetched.index.lastModified)
                     }
-                }
-            }
-            CatalogRefreshResult.Success(catalog = when (val index = readHttps(descriptor.indexUrl, MAX_INDEX_BYTES, cached?.etag, cached?.lastModified)) {
-                is HttpResponse.NotModified -> requireNotNull(cached) { "Repository cache is missing." }.catalog
-                is HttpResponse.Ok -> {
-                    val signature = (readHttps("${descriptor.indexUrl}.sig", MAX_SIGNATURE_BYTES) as? HttpResponse.Ok)?.bytes
-                        ?: error("Repository signature was not returned.")
-                    require(verify(descriptor, index.bytes, signature)) { "Repository signature is invalid." }
-                    parseCatalog(index.bytes, descriptor).also { parsed ->
-                        require(parsed.validate(descriptor) == null) { parsed.validate(descriptor) ?: "Repository catalog is invalid." }
-                        saveCache(descriptor, index.bytes, signature, index.etag, index.lastModified)
-                    }
-                }
-            }, fromCache = false)
+                },
+                fromCache = false,
+            )
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
             cached?.let { CatalogRefreshResult.Success(it.catalog, fromCache = true) }
                 ?: CatalogRefreshResult.Failure(error.message ?: "Could not refresh repository.")
         }
+    }
+
+    /** Reads and checks the list of a repository that isn't trusted yet, and keeps nothing of it. */
+    suspend fun look(descriptor: RepositoryDescriptor): CatalogRefreshResult = withContext(Dispatchers.IO) {
+        try {
+            CatalogRefreshResult.Success(requireNotNull(fetch(descriptor, null)) { "Repository list was not returned." }.catalog, fromCache = false)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            CatalogRefreshResult.Failure(error.message ?: "Could not read the repository's list.")
+        }
+    }
+
+    /** The signed list, checked against the repository's key, or null when [cached] is still current. */
+    private fun fetch(descriptor: RepositoryDescriptor, cached: CachedCatalog?): FetchedCatalog? {
+        descriptor.validate()?.let { error(it) }
+        val index = when (val response = readHttps(descriptor.indexUrl, MAX_INDEX_BYTES, cached?.etag, cached?.lastModified)) {
+            is HttpResponse.NotModified -> return null
+            is HttpResponse.Ok -> response
+        }
+        val signature = (readHttps("${descriptor.indexUrl}.sig", MAX_SIGNATURE_BYTES) as? HttpResponse.Ok)?.bytes
+            ?: error("Repository signature was not returned.")
+        require(verify(descriptor, index.bytes, signature)) { "Repository signature is invalid." }
+        val catalog = parseCatalog(index.bytes, descriptor)
+        catalog.validate(descriptor)?.let { error(it) }
+        return FetchedCatalog(catalog, index, signature)
     }
 
     private fun loadCache(descriptor: RepositoryDescriptor): CachedCatalog? = runCatching {
@@ -206,6 +216,8 @@ class RepositoryCatalogClient(context: Context) {
         data class Ok(val bytes: ByteArray, val etag: String?, val lastModified: String?) : HttpResponse
         data object NotModified : HttpResponse
     }
+
+    private class FetchedCatalog(val catalog: RepositoryCatalog, val index: HttpResponse.Ok, val signature: ByteArray)
 
     private data class CachedCatalog(
         val catalog: RepositoryCatalog,

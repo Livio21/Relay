@@ -54,11 +54,7 @@ import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import dev.relay.music.model.OfflineDownload
 import dev.relay.music.model.Track
-import dev.relay.music.extension.RepositoryDescriptor
-import dev.relay.music.extension.ExtensionCatalogEntry
 import dev.relay.music.extension.ThemeBackground
-import dev.relay.music.extension.repositoryDescriptorUrl
-import dev.relay.music.extension.validate
 import dev.relay.music.lastfm.LastFmConnectionState
 import dev.relay.music.tracking.ListenBrainzState
 import androidx.compose.ui.platform.LocalUriHandler
@@ -137,15 +133,6 @@ internal fun SettingsScreen(
     listenBrainz: ListenBrainzState,
     onConnectListenBrainz: (String) -> Unit,
     onDisconnectListenBrainz: () -> Unit,
-    onAddTrustedRepository: (RepositoryDescriptor) -> Unit,
-    onImportRepository: (String) -> Unit,
-    onRemoveTrustedRepository: (String) -> Unit,
-    repositoryCatalogs: Map<String, List<ExtensionCatalogEntry>>,
-    repositoryMessages: Map<String, String>,
-    importedRepository: RepositoryDescriptor?,
-    repositoryImportMessage: String?,
-    repositoryImportVersion: Long,
-    onRefreshRepository: (RepositoryDescriptor) -> Unit,
     onAudioSettingsChange: ((RelaySettings) -> Unit)?,
     onWallpaperSettingsChange: ((RelaySettings) -> Unit)? = null,
     offlineDownloads: List<OfflineDownload> = emptyList(),
@@ -161,7 +148,7 @@ internal fun SettingsScreen(
     onDownloadLimitChange: (Int) -> Unit = {},
     onDownloadAutoCleanupChange: (Boolean) -> Unit = {},
     onEvictExceededDownloads: () -> Unit = {},
-    onPickShuffleSeed: ((String) -> Unit)? = null,
+    onPickShuffleSeed: ((String?) -> Unit)? = null,
     onImportThemePack: (() -> Unit)? = null,
     onApplyThemePack: (String?) -> Unit = {},
     onRemoveThemePack: (String) -> Unit = {},
@@ -371,7 +358,7 @@ internal fun PlaybackSettings(
     settings: RelaySettings,
     onResumeQueueChange: (Boolean) -> Unit,
     onAudioSettingsChange: ((RelaySettings) -> Unit)?,
-    onPickShuffleSeed: ((String) -> Unit)? = null,
+    onPickShuffleSeed: ((String?) -> Unit)? = null,
     fades: Boolean = true,
 ) {
     var editingShuffleProfile by remember { mutableStateOf(false) }
@@ -439,7 +426,7 @@ internal fun PlaybackSettings(
                 },
                 onPickSeed = onPickShuffleSeed?.let { pickSeed -> { updated: ShuffleProfile ->
                     onAudioSettingsChange?.invoke(settings.withActiveShuffleProfile(updated))
-                    pickSeed(updated.seedSalt)
+                    pickSeed(updated.id)
                 } },
                 onDismiss = { editingShuffleProfile = false },
             )
@@ -651,23 +638,23 @@ private fun ShuffleProfileEditorDialog(
                 "Choose where tracks with missing metadata appear",
                 name = { it.name },
             ) { draft = draft.copy(missingValue = it) }
-            SettingsHeading("IMAGE SEED", top = 16.dp)
-            RelayField("EXTRA WORD, IF YOU WANT ONE", draft.seedSalt, { draft = draft.copy(seedSalt = it.take(64)) })
+            SettingsHeading("FROM A PICTURE", top = 16.dp)
             BasicText(
-                draft.seedLabel?.let { "SEED $it — image bytes stay on this device." }
-                    ?: "No fixed seed — each reshuffle is random.",
+                draft.seedLabel?.let { "The order comes from picture $it. The picture itself isn't kept." }
+                    ?: "Choose a picture, and the same songs always play in the same shuffled order.",
                 style = RelayType.Metadata,
             )
             TransportAction(
-                if (draft.seed == null) "SELECT SEED IMAGE" else "REPLACE SEED IMAGE",
-                "Choose an image to create a repeatable shuffle seed",
+                if (draft.seed == null) "CHOOSE A PICTURE" else "CHOOSE ANOTHER PICTURE",
+                "Shuffle from a picture",
                 onPickSeed != null,
                 { onPickSeed?.invoke(draft) },
                 Modifier.fillMaxWidth().padding(top = 8.dp),
             )
             if (draft.seed != null) {
+                RelayField("EXTRA WORD, FOR ANOTHER ORDER FROM THE SAME PICTURE", draft.seedSalt, { draft = draft.copy(seedSalt = it.take(64)) })
                 TransportAction(
-                    "CLEAR IMAGE SEED",
+                    "SHUFFLE WITHOUT THE PICTURE",
                     "Return this shuffle profile to random order",
                     true,
                     { draft = draft.copy(seed = null, seedLabel = null) },
@@ -676,7 +663,7 @@ private fun ShuffleProfileEditorDialog(
             }
             TransportAction("SAVE", "Save shuffle profile", true, { onSave(draft) }, Modifier.fillMaxWidth().padding(top = 16.dp), kind = ActionKind.MAIN)
             if (canDelete) {
-                AskButton("DELETE PROFILE", "Delete ${profile.name}", "delete ${profile.name}?", "Its rules and image seed are lost.", "DELETE", Modifier.fillMaxWidth().padding(top = 4.dp), onYes = onDelete)
+                AskButton("DELETE PROFILE", "Delete ${profile.name}", "delete ${profile.name}?", "Its rules and picture order are lost.", "DELETE", Modifier.fillMaxWidth().padding(top = 4.dp), onYes = onDelete)
             }
         }
     }
@@ -1239,106 +1226,6 @@ internal fun BackupSettings(
                 onSelect = onAutoBackupExpiryChange,
             )
         }
-    }
-}
-
-@Composable
-internal fun RepositorySettings(
-    settings: RelaySettings,
-    repositoryCatalogs: Map<String, List<ExtensionCatalogEntry>>,
-    repositoryMessages: Map<String, String>,
-    onAddTrustedRepository: (RepositoryDescriptor) -> Unit,
-    onImportRepository: (String) -> Unit,
-    onRemoveTrustedRepository: (String) -> Unit,
-    importedRepository: RepositoryDescriptor?,
-    repositoryImportMessage: String?,
-    repositoryImportVersion: Long,
-    onRefreshRepository: (RepositoryDescriptor) -> Unit,
-) {
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    var descriptorUrl by remember { mutableStateOf("") }
-    var id by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var indexUrl by remember { mutableStateOf("") }
-    var signingKey by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(repositoryImportVersion) {
-        importedRepository ?: return@LaunchedEffect
-        id = importedRepository.id
-        name = importedRepository.name
-        indexUrl = importedRepository.indexUrl
-        signingKey = importedRepository.signingPublicKey
-        error = null
-    }
-    Column {
-        BasicText("Trusted repositories can be restored, but never install or enable sources automatically.", style = RelayType.Metadata)
-        settings.trustedRepositories.forEach { repository ->
-            Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                BasicText(
-                    repository.name,
-                    style = RelayType.HeroArtist.copy(fontSize = 20.sp, lineHeight = 24.sp),
-                )
-                Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TransportAction("REFRESH", "Refresh ${repository.name}", true, { onRefreshRepository(repository) }, Modifier.weight(1f))
-                    AskButton(
-                        "REMOVE",
-                        "Remove ${repository.name}",
-                        "remove ${repository.name}?",
-                        "Relay stops trusting this repository. Its address and key have to be entered again to get it back.",
-                        "REMOVE",
-                        Modifier.weight(1f),
-                    ) { onRemoveTrustedRepository(repository.id) }
-                }
-                repositoryMessages[repository.id]?.let { BasicText(it, style = RelayType.Metadata, modifier = Modifier.padding(top = 8.dp)) }
-                repositoryCatalogs[repository.id].orEmpty().forEach { extension ->
-                    BasicText(
-                        "${extension.name} ${extension.version} · ${extension.kind.name.lowercase()}",
-                        style = RelayType.Metadata,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-            }
-            Rule()
-        }
-        RelayField("ADD REPOSITORY", descriptorUrl, { descriptorUrl = it; error = null }, hint = "owner/repo or an address", kind = FieldKind.ADDRESS)
-        val resolvedUrl = repositoryDescriptorUrl(descriptorUrl)
-        if (resolvedUrl != null && resolvedUrl != descriptorUrl.trim()) {
-            BasicText("Reads $resolvedUrl", style = RelayType.Metadata, modifier = Modifier.padding(top = 8.dp))
-        }
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TransportAction("PASTE", "Paste a repository link from the clipboard", true, {
-                scope.launch {
-                    clipboard.readPlainText()?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                        descriptorUrl = it
-                        error = null
-                    }
-                }
-            }, Modifier.weight(1f))
-            TransportAction("IMPORT", "Read a repository.json descriptor for review", resolvedUrl != null, {
-                resolvedUrl?.let(onImportRepository)
-            }, Modifier.weight(1f))
-        }
-        repositoryImportMessage?.let {
-            BasicText(it, style = RelayType.Metadata, modifier = Modifier.padding(top = 8.dp))
-        }
-        BasicText("Review imported details before trusting the repository.", style = RelayType.Metadata, modifier = Modifier.padding(top = 12.dp))
-        RelayField("REPOSITORY ID", id, { id = it.lowercase(); error = null }, kind = FieldKind.ADDRESS)
-        RelayField("NAME", name, { name = it; error = null })
-        RelayField("HTTPS INDEX URL", indexUrl, { indexUrl = it; error = null }, kind = FieldKind.ADDRESS)
-        RelayField("P-256 PUBLIC KEY (BASE64)", signingKey, { signingKey = it; error = null }, kind = FieldKind.ADDRESS)
-        TransportAction("TRUST REPOSITORY", "Save this repository identity", true, {
-            val repository = RepositoryDescriptor(id.trim(), name.trim(), indexUrl.trim(), signingKey.trim())
-            error = repository.validate() ?: when {
-                settings.trustedRepositories.any { it.id == repository.id } -> "A repository with this ID is already trusted."
-                else -> null
-            }
-            if (error == null) {
-                onAddTrustedRepository(repository)
-                id = ""; name = ""; indexUrl = ""; signingKey = ""
-            }
-        }, Modifier.fillMaxWidth().padding(top = 12.dp), kind = ActionKind.MAIN)
-        error?.let { BasicText(it, style = RelayType.Metadata.copy(color = RelayColors.Danger), modifier = Modifier.padding(top = 8.dp)) }
     }
 }
 

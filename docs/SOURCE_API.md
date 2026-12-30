@@ -30,6 +30,31 @@ and **extends `BaseRelaySource`** (or uses `RelaySourceFactory` for several sour
 | `applySettings(values)` | with settings | Called right after load and on every user edit. Ignore unknown keys. Never embed a default key or secret in the APK — keys come from the user, never from you. |
 | `applyQuality(quality)` | no | Receives Relay's audio quality preference (`high`, `medium`, or `low`) before search/browse and before stream/download resolution. Map it to your own tiers; see below. |
 
+## Search in one field
+
+By default Relay calls `search(query, page)` and puts `title:`, `artist:` or `album:` in front of the words when someone searches in one field. A source whose service has separate parameters for these can implement `RelaySourceSearch` and gets the field and the words apart:
+
+```kotlin
+class MySource : BaseRelaySource(), RelaySourceSearch {
+    override fun find(query: RelaySourceQuery, page: Int): RelaySourcePage = when {
+        query.artist != null -> songsByArtist(query.artist, page)
+        query.album != null -> songsOnAlbum(query.album, page)
+        query.title != null -> songsNamed(query.title, page)
+        else -> songsMatching(query.text.orEmpty(), page)
+    }
+}
+```
+
+Exactly one of `text`, `title`, `artist` and `album` is set. An empty search still goes to `search("", page)`. This is additive: it needs no new API level, and sources without it keep working. Versions of Relay before 1.7.0 don't have these classes and can't load a source that implements them, so say in your notes that it needs 1.7.0.
+
+How Relay searches, with or without it:
+
+- All enabled sources are asked side by side, up to four at a time. Relay shows each answer as it comes.
+- When the first page is empty, Relay asks again without accents, and after a search in one field once more with plain words, keeping only the songs that fit the field.
+- Songs that fit the words better come first. Among equals your order stays, so return your best match first.
+- The same song from several sources is shown once, by title, artist and length. Return `durationMs` and `album` when you have them.
+- `getListings()` is called for an empty search only.
+
 ## Browser accounts (API level 3)
 
 A source that needs the user's own account can let Relay run the OAuth 2.0 authorization-code flow with PKCE. Implement `RelaySourceAccount` on the source (or on a `RelaySourceFactory` when one extension exposes several sources), declare source API `3` in the manifest, return `3` from `RelaySourceFactory.getApiVersion()`, and publish the catalog entry with `"api": {"minimum": 3, "maximum": 3}`.

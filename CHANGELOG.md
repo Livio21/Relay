@@ -6,8 +6,12 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-30
+
 ### Added
 
+- **Shuffle from a picture** in the sheet that opens when you hold the shuffle button. It orders the queue by the picture you pick, on Android, the Mac and the iPhone.
+- **Fonts and text** under Settings → appearance → library and text: seven fonts, three weights, and capitals in titles.
 - **Relay for iPhone,** for iOS 16 or later, with the same screens. It plays the songs in its own folder, also in the background, with the lock screen's controls. `docs/IOS.md` lists what it lacks and how it gets onto an iPhone.
 - **Online lyrics that scroll with the song,** where LRCLIB has them for a song of the same length. A song with plain lyrics has a button to look for them.
 - **ListenBrainz,** beside Last.fm or without it. Paste your user token under Settings → tracking.
@@ -26,6 +30,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Changed
 
+- **Searching in sources** asks all sources at once and puts their songs in one list, best match first. A song that several sources have shows once. The row above the list says how each source is doing and can show one alone. A source that needs you to sign in or didn't answer says so, with a button for it.
+- A source that finds nothing is asked again without accents, and then without the chosen field.
+- **Adding a repository** takes one address or a GitHub name. Relay shows what the repository offers before you trust it. The fields for typing everything by hand are still there, folded away.
+- A repository is removed on its own page.
 - **New widget** in three sizes, in the cover's colour or black, with shuffle and like on the large one. A tap on it opens now playing.
 - **New insights page:** your most played album, covers, plays over time and songs.
 - On an upright phone, tabs and search sit in one strip directly above the small player, on every page that has them. The page goes on behind the chosen tab.
@@ -39,6 +47,8 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Shuffling from a picture works while shuffle is off, with another word added, and with large pictures, and shuffling again gives a new order.
+- A repository's list is no longer downloaded twice.
 - Choosing a special shuffle now reorders the queue that is playing and switches shuffle on. Artists and albums come in a random order, not from A to Z, and songs without the detail no longer end up in the middle.
 - Shuffle by year reads the year of FLAC and Ogg files.
 - Buttons no longer react while a page is still moving, so a swipe can't start an album or playlist.

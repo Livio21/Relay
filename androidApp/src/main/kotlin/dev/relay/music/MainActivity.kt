@@ -152,7 +152,11 @@ import dev.relay.music.extension.CatalogRefreshResult
 import dev.relay.music.extension.RepositoryDescriptorClient
 import dev.relay.music.extension.RepositoryImportResult
 import dev.relay.music.extension.isSecureExternalUrl
+import dev.relay.music.extension.RepositoryLookup
+import dev.relay.music.extension.SourceAnswer
+import dev.relay.music.extension.SourceState
 import dev.relay.music.extension.repositoryDescriptorUrl
+import dev.relay.music.extension.repositoryDescriptorUrls
 import dev.relay.music.extension.AndroidExtensionInstaller
 import dev.relay.music.extension.AndroidExtensionLoader
 import dev.relay.music.extension.ExtensionArtifactClient
@@ -170,7 +174,6 @@ import dev.relay.music.extension.SourceAccountUi
 import dev.relay.music.source.api.RelaySourceAccountSpec
 import dev.relay.music.extension.ExtensionSourceResults
 import dev.relay.music.extension.SourceQueryFailure
-import dev.relay.music.extension.sourceSearchMessage
 import dev.relay.music.extension.InstalledExtension
 import dev.relay.music.extension.ExtensionSourceCoordinator
 import dev.relay.music.extension.ExtensionStreamResolver
@@ -193,6 +196,7 @@ import dev.relay.music.model.resolveEffectiveMetadata
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
 import dev.relay.music.settings.RelaySettings
+import dev.relay.music.settings.withActiveShuffleProfile
 import dev.relay.music.playback.ordersLike
 import dev.relay.music.settings.activeShuffleProfile
 import dev.relay.music.settings.BackupSchedule
@@ -212,7 +216,8 @@ import dev.relay.music.playback.appendToQueue
 import dev.relay.music.playback.moveInQueue
 import dev.relay.music.playback.playNextInQueue
 import dev.relay.music.playback.removeFromQueue
-import dev.relay.music.playback.shuffleSeedFromBytes
+import dev.relay.music.playback.fromPicture
+import dev.relay.music.playback.pictureSeed
 import dev.relay.music.playback.queueToStart
 import dev.relay.music.playback.shuffledQueue
 import dev.relay.music.playback.unshuffledQueue
@@ -225,6 +230,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
@@ -315,13 +322,13 @@ class MainActivity : ComponentActivity() {
     private val unfixableSongs = mutableSetOf<String>()
     private var repositoryCatalogs by mutableStateOf<Map<String, List<ExtensionCatalogEntry>>>(emptyMap())
     private var repositoryMessages by mutableStateOf<Map<String, String>>(emptyMap())
-    private var importedRepository by mutableStateOf<RepositoryDescriptor?>(null)
-    private var repositoryImportMessage by mutableStateOf<String?>(null)
-    private var repositoryImportVersion by mutableStateOf(0L)
+    private var repositoryLookup by mutableStateOf<RepositoryLookup?>(null)
+    private var repositoryLookupJob: Job? = null
     private var openRepositoryImportVersion by mutableStateOf(0L)
     private var openPlayerVersion by mutableStateOf(0L)
     private var extensionSourceResults by mutableStateOf(emptyList<ExtensionSourceResults>())
     private var extensionSourceMessage by mutableStateOf<String?>(null)
+    private var sourceAnswers by mutableStateOf(emptyList<SourceAnswer>())
     private var sourceSettingSchemas by mutableStateOf<Map<String, List<SourceSettingDefinition>>>(emptyMap())
     private var sourceAccounts by mutableStateOf<Map<String, SourceAccountUi>>(emptyMap())
     private var sourceAccountSpecs = emptyMap<String, RelaySourceAccountSpec>()
@@ -402,7 +409,8 @@ class MainActivity : ComponentActivity() {
     private var discoveringLanMode by mutableStateOf<LanPairingLink.Mode?>(null)
     private val lanAdvertiser by lazy { LanAdvertiser(this) }
     private val lanBrowser by lazy { LanBrowser(this) { hosts -> discoveredLanHosts = hosts } }
-    private var pendingShuffleSeedSalt = ""
+    /** The profile a picture is being chosen for; null for one of its own. */
+    private var pendingShuffleProfileId: String? = null
     /** The order the current queue was started in, to return to when shuffle is turned off. */
     private var startedOrder by LivePlayback::startedOrder
     private var pendingBackupSections = RelayBackupSection.all
@@ -655,29 +663,20 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         uri ?: return@registerForActivityResult
         activityScope.launch {
-            val profile = withContext(Dispatchers.IO) {
-                runCatching {
-                    contentResolver.openInputStream(uri)?.use { input ->
-                        shuffleSeedFromBytes(input.readBounded(MAX_SEED_IMAGE_BYTES), pendingShuffleSeedSalt)
-                    }
-                }.getOrNull()
+            val picture = withContext(Dispatchers.IO) {
+                runCatching { contentResolver.openInputStream(uri)?.use { pictureSeed(it.source()) } }.getOrNull()
             }
-            if (profile == null) {
-                messenger.info("Could not read that image.", longLength = true)
+            if (picture == null) {
+                messenger.info("Relay couldn't read that picture. Try another one.", longLength = true)
                 return@launch
             }
-            saveAudioSettings(
-                relaySettings.copy(
-                    shuffleProfiles = relaySettings.shuffleProfiles.map { existing ->
-                        if (existing.id == relaySettings.activeShuffleProfile().id) {
-                            existing.copy(seed = profile.seed, seedLabel = profile.seedLabel, seedSalt = pendingShuffleSeedSalt)
-                        } else {
-                            existing
-                        }
-                    },
-                ),
-            )
-            messenger.info("Shuffle seed ${profile.seedLabel} saved. The image itself is not stored.", longLength = true)
+            // Android may have closed Relay while the picture was chosen; its settings are read first.
+            settingsStore.load()
+            relaySettings = settingsStore.settings.value
+            val profile = relaySettings.shuffleProfiles.fromPicture(picture, pendingShuffleProfileId)
+            saveAudioSettings(relaySettings.withActiveShuffleProfile(profile))
+            if (!playerEngine.state.value.shuffleEnabled) setShuffleEnabled(true)
+            messenger.info("Shuffling from your picture.")
         }
     }
 
@@ -900,13 +899,12 @@ class MainActivity : ComponentActivity() {
                     listenBrainz = listenBrainzAccount.state,
                     repositoryCatalogs = repositoryCatalogs,
                     repositoryMessages = repositoryMessages,
-                    importedRepository = importedRepository,
-                    repositoryImportMessage = repositoryImportMessage,
-                    repositoryImportVersion = repositoryImportVersion,
+                    repositoryLookup = repositoryLookup,
                     openRepositoryImportVersion = openRepositoryImportVersion,
                     openPlayerVersion = openPlayerVersion,
                     extensionSourceResults = extensionSourceResults,
                     extensionSourceMessage = extensionSourceMessage,
+                    sourceAnswers = sourceAnswers,
                     sourceSettingSchemas = sourceSettingSchemas,
                     sourceAccounts = sourceAccounts,
                     extensionDownload = extensionInstallCoordinator.downloadProgress,
@@ -1011,7 +1009,7 @@ class MainActivity : ComponentActivity() {
                         BuildConfig.DEBUG && lastFmAccount.connectionState == LastFmConnectionState.CONNECTED && playbackState.currentTrack != null
                     ) ::debugScrobble else null,
                     onAddTrustedRepository = ::addTrustedRepository,
-                    onImportRepository = ::importRepository,
+                    onLookUpRepository = ::lookUpRepository,
                     onRemoveTrustedRepository = ::removeTrustedRepository,
                     onRefreshRepository = ::refreshRepository,
                     onInstallExtension = ::confirmExtensionInstall,
@@ -1116,12 +1114,12 @@ class MainActivity : ComponentActivity() {
     private fun handleRepositoryLink(intent: Intent?) {
         val data = intent?.data ?: return
         if (data.scheme != "relay" || data.host != "add-repo") return
-        val url = data.getQueryParameter("url")?.let(::repositoryDescriptorUrl)
-        if (url == null) {
+        val url = data.getQueryParameter("url")?.trim()
+        if (url == null || repositoryDescriptorUrl(url) == null) {
             messenger.info("That repository link is not a valid HTTPS address.", longLength = true)
             return
         }
-        importRepository(url)
+        lookUpRepository(url)
         openRepositoryImportVersion += 1
     }
 
@@ -1462,23 +1460,23 @@ class MainActivity : ComponentActivity() {
         }
         activityScope.launch {
             settingsStore.save(relaySettings.copy(trustedRepositories = relaySettings.trustedRepositories + repository))
+            repositoryLookup = null
+            refreshRepositoryNow(repository)
         }
     }
 
-    private fun importRepository(url: String) {
-        repositoryImportMessage = "IMPORTING…"
-        activityScope.launch {
-            when (val result = repositoryDescriptorClient.import(url)) {
-                is RepositoryImportResult.Success -> {
-                    importedRepository = result.descriptor
-                    repositoryImportMessage = "REVIEW DETAILS, THEN TRUST"
-                }
-                is RepositoryImportResult.Failure -> {
-                    importedRepository = null
-                    repositoryImportMessage = result.message
+    /** Finds the repository behind what was typed, and what it offers, for review. Trusts nothing. */
+    private fun lookUpRepository(address: String) {
+        repositoryLookupJob?.cancel()
+        repositoryLookup = RepositoryLookup(address, looking = true)
+        repositoryLookupJob = activityScope.launch {
+            repositoryLookup = when (val found = repositoryDescriptorClient.import(repositoryDescriptorUrls(address))) {
+                is RepositoryImportResult.Failure -> RepositoryLookup(address, problem = found.message)
+                is RepositoryImportResult.Success -> when (val list = repositoryCatalogClient.look(found.descriptor)) {
+                    is CatalogRefreshResult.Success -> RepositoryLookup(address, repository = found.descriptor, extensions = list.catalog.extensions)
+                    is CatalogRefreshResult.Failure -> RepositoryLookup(address, repository = found.descriptor, problem = list.message)
                 }
             }
-            repositoryImportVersion += 1
         }
     }
 
@@ -1499,10 +1497,7 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshAllRepositories(announceUpdates: Boolean) {
         activityScope.launch {
-            var hasUpdate = false
-            relaySettings.trustedRepositories.forEach { repository ->
-                hasUpdate = refreshRepositoryNow(repository) || hasUpdate
-            }
+            val hasUpdate = relaySettings.trustedRepositories.map { async { refreshRepositoryNow(it) } }.awaitAll().any { it }
             reconcileInstalledExtensionSnapshots(disableMissing = true)
             if (announceUpdates && hasUpdate) messenger.info("Extension updates available.", longLength = true)
         }
@@ -1700,26 +1695,45 @@ class MainActivity : ComponentActivity() {
 
     private fun searchExtensionSources(request: SourceBrowseRequest) {
         sourceSearchJob?.cancel()
-        if (!request.appendsResults) extensionSourceResults = emptyList()
-        extensionSourceMessage = if (request.query.isBlank()) "BROWSING…" else "SEARCHING…"
+        extensionSourceMessage = null
         sourceSearchJob = activityScope.launch {
+            val shown = extensionSourceResults
             val entries = enabledSourceEntries(request.extensionId)
+                .filter { (_, entry) -> !request.appendsResults || shown.any { it.extensionId == entry.id && it.hasNextPage } }
             if (entries.isEmpty()) {
+                if (request.appendsResults) return@launch
+                extensionSourceResults = emptyList()
+                sourceAnswers = emptyList()
                 extensionSourceMessage = "Install a source extension, then refresh its repository if it is not listed here."
                 return@launch
             }
-            val outcome = extensionSources.query(entries, request)
-            disableContractViolatingSources(outcome.failures)
-            extensionSourceResults = if (request.appendsResults) {
-                extensionSourceResults.map { existing ->
-                    outcome.results.firstOrNull { it.extensionId == existing.extensionId }
-                        ?.let { next -> next.copy(tracks = existing.tracks + next.tracks, listings = existing.listings) }
-                        ?: existing
-                }
+            val asked = entries.map { (_, entry) -> SourceAnswer(entry.id, entry.name, SourceState.SEARCHING) }
+            sourceAnswers = if (request.appendsResults) {
+                sourceAnswers.map { answer -> asked.firstOrNull { it.extensionId == answer.extensionId } ?: answer }
             } else {
-                outcome.results
+                asked
             }
-            extensionSourceMessage = sourceSearchMessage(outcome.failures, extensionSourceResults.size)
+            val found = mutableMapOf<String, List<ExtensionSourceResults>>()
+            val broken = extensionSources.query(entries, request, shown) { answer, results ->
+                sourceAnswers = sourceAnswers.map { if (it.extensionId == answer.extensionId) answer else it }
+                if (request.appendsResults) {
+                    extensionSourceResults = extensionSourceResults.map { existing ->
+                        results.firstOrNull { it.sourceKey == existing.sourceKey }
+                            ?.let { next ->
+                                val known = existing.tracks.mapTo(hashSetOf(), ::trackKey)
+                                next.copy(tracks = existing.tracks + next.tracks.filter { trackKey(it) !in known }, listings = existing.listings)
+                            }
+                            ?: existing
+                    }
+                } else {
+                    // The songs of the last search stay until there is something to show instead.
+                    found[answer.extensionId] = results
+                    if (results.any { it.tracks.isNotEmpty() } || found.size == entries.size) {
+                        extensionSourceResults = entries.flatMap { (_, entry) -> found[entry.id].orEmpty() }
+                    }
+                }
+            }
+            disableContractViolatingSources(broken)
         }
     }
 
@@ -1727,8 +1741,7 @@ class MainActivity : ComponentActivity() {
      * A network failure, timeout or signed-out source says nothing about the extension's
      * contract. Only a response the host rejected may persistently disable the source.
      */
-    private suspend fun disableContractViolatingSources(failures: List<SourceQueryFailure>) {
-        val broken = failures.filter { it.contractViolation }
+    private suspend fun disableContractViolatingSources(broken: List<SourceQueryFailure>) {
         if (broken.isEmpty()) return
         val reasons = broken.associate { failure ->
             Triple(failure.installed.repositoryId, failure.installed.extensionId, failure.installed.version) to
@@ -2695,8 +2708,8 @@ class MainActivity : ComponentActivity() {
         themeAssetLauncher.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
     }
 
-    private fun pickShuffleSeed(salt: String) {
-        pendingShuffleSeedSalt = salt.trim().take(64)
+    private fun pickShuffleSeed(profileId: String?) {
+        pendingShuffleProfileId = profileId
         shuffleSeedLauncher.launch(arrayOf("image/*"))
     }
 
@@ -3043,7 +3056,6 @@ class MainActivity : ComponentActivity() {
         private const val ACTION_EXTENSION_INSTALL_STATUS = "dev.relay.music.EXTENSION_INSTALL_STATUS"
         private const val UNDO_SHOWN_MS = 10_000L
         private const val QUEUE_SAVE_INTERVAL_MS = 15_000L
-        private const val MAX_SEED_IMAGE_BYTES = 32 * 1024 * 1024
         }
 }
 

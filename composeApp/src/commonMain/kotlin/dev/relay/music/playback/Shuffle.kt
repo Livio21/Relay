@@ -3,7 +3,13 @@ package dev.relay.music.playback
 import dev.relay.music.model.Track
 import dev.relay.music.searchText
 import kotlin.random.Random
-import okio.ByteString.Companion.toByteString
+import okio.ByteString
+import okio.ByteString.Companion.encodeUtf8
+import okio.HashingSink
+import okio.Source
+import okio.blackholeSink
+import okio.buffer
+import okio.use
 
 enum class ShuffleGrouping {
     ARTIST,
@@ -49,7 +55,14 @@ fun offeredShuffles(saved: List<ShuffleProfile>): List<ShuffleProfile> =
 
 /** Whether a queue shuffled with this has another order than one shuffled with [other]. A new name has not. */
 fun ShuffleProfile.ordersLike(other: ShuffleProfile): Boolean =
-    rules == other.rules && seed == other.seed && (rules.isEmpty() || missingValue == other.missingValue)
+    rules == other.rules && playedSeed == other.playedSeed && (rules.isEmpty() || missingValue == other.missingValue)
+
+/** The seed the order comes from: the picture's own, or the picture's together with the extra word. */
+private val ShuffleProfile.playedSeed: Long?
+    get() = seed?.let { if (seedSalt.isBlank()) it else "$it\u0000${seedSalt.trim()}".encodeUtf8().sha256().asSeed() }
+
+/** With a picture and no rules the order is one fixed round of the songs, so shuffling again changes nothing. */
+val ShuffleProfile.isFixed: Boolean get() = seed != null
 
 /**
  * A Fisher-Yates permutation driven by Relay's specified PRNG. The current track stays at the head.
@@ -59,21 +72,30 @@ fun ShuffleProfile.ordersLike(other: ShuffleProfile): Boolean =
  * - by title, year or colour, the letters, years or colours follow each other in their own order.
  *
  * The queue goes on from the current track's group, and an ordered one comes round again at its end.
+ *
+ * With a saved seed and no rules, the songs always follow each other in the same round. The queue
+ * only starts it at the current track, so the same picture and songs give the same order every time.
  */
 fun shuffledQueue(
     queue: List<Track>,
     currentIndex: Int,
     profile: ShuffleProfile,
-    seedOverride: Long? = null,
 ): List<Track> {
     if (queue.size < 2) return queue
-    val seed = seedOverride ?: profile.seed
+    val seed = profile.playedSeed
     val random = RelayShuffleRandom(seed ?: Random.nextLong())
     val current = queue.getOrNull(currentIndex)
+    val rules = profile.rules.distinct()
+    if (seed != null && rules.isEmpty()) {
+        val places = queue.indices.sortedWith(compareBy({ queue[it].sourceId }, { queue[it].id })).toMutableList()
+        places.fisherYates(random)
+        val start = places.indexOf(currentIndex).coerceAtLeast(0)
+        return (places.drop(start) + places.take(start)).map(queue::get)
+    }
     val others = if (current == null) queue else queue.filterIndexed { index, _ -> index != currentIndex }
     // A saved seed gives one order for the same songs, whatever order they stand in now.
     val remaining = if (seed == null) others else others.sortedWith(compareBy({ it.sourceId }, { it.id }))
-    return listOfNotNull(current) + remaining.grouped(profile.rules.distinct(), profile.missingValue, current, random)
+    return listOfNotNull(current) + remaining.grouped(rules, profile.missingValue, current, random)
 }
 
 private fun List<Track>.grouped(
@@ -149,13 +171,28 @@ fun unshuffledQueue(queue: List<Track>, currentIndex: Int, startedOrder: List<Tr
     return QueueEdit(order.map { it.value }, order.indexOfFirst { it.index == currentIndex })
 }
 
-/** Derives a stable seed and short fingerprint from original image bytes and an optional salt. */
-fun shuffleSeedFromBytes(bytes: ByteArray, salt: String = ""): ShuffleProfile {
-    val saltedBytes = bytes + byteArrayOf(0) + salt.trim().encodeToByteArray()
-    val digest = saltedBytes.toByteString().sha256()
-    var seed = 0L
-    for (index in 0 until 8) seed = (seed shl 8) or (digest[index].toLong() and 0xFF)
-    return ShuffleProfile(seed = seed, seedLabel = digest.hex().take(8).uppercase(), seedSalt = salt.trim().take(64))
+/** What a picture gives to shuffle with. The picture itself is only read, never kept. */
+class PictureSeed internal constructor(internal val seed: Long, internal val label: String)
+
+/** Reads a picture of any size and kind; the same file always gives the same seed. */
+fun pictureSeed(picture: Source): PictureSeed {
+    val hash = HashingSink.sha256(blackholeSink())
+    val size = hash.buffer().use { out -> out.writeAll(picture).also { out.writeByte(0) } }
+    require(size > 0) { "The picture is empty." }
+    val digest = hash.hash
+    return PictureSeed(digest.asSeed(), digest.hex().take(8).uppercase())
+}
+
+private fun ByteString.asSeed(): Long = (0 until 8).fold(0L) { seed, index -> (seed shl 8) or (this[index].toLong() and 0xFF) }
+
+/** The profile that shuffling from a picture makes when it wasn't started from one. */
+const val PICTURE_SHUFFLE = "from-a-picture"
+
+/** This profile, or one of its own for pictures, in the order that [picture] gives. */
+fun List<ShuffleProfile>.fromPicture(picture: PictureSeed, profileId: String?): ShuffleProfile {
+    val profile = firstOrNull { it.id == profileId } ?: firstOrNull { it.id == PICTURE_SHUFFLE }
+        ?: ShuffleProfile(id = PICTURE_SHUFFLE, name = "FROM A PICTURE")
+    return profile.copy(seed = picture.seed, seedLabel = picture.label)
 }
 
 private fun <T> MutableList<T>.fisherYates(random: RelayShuffleRandom) {

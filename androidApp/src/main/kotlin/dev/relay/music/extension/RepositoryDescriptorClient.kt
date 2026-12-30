@@ -1,11 +1,14 @@
 package dev.relay.music.extension
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import dev.relay.music.library.bodyLength
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -18,48 +21,69 @@ sealed interface RepositoryImportResult {
 
 /** Reads a small repository descriptor. Importing is deliberately separate from trusting it. */
 class RepositoryDescriptorClient {
-    suspend fun import(descriptorUrl: String): RepositoryImportResult = withContext(Dispatchers.IO) {
-        runCatching {
-            val url = URL(descriptorUrl.trim())
-            require(url.protocol == "https" && url.host.isNotBlank() && url.userInfo == null) {
-                "Repository descriptor must use HTTPS."
-            }
-            val connection = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                instanceFollowRedirects = false
-                setRequestProperty("Accept", "application/json")
-            }
-            try {
-                require(connection.responseCode == HttpURLConnection.HTTP_OK) {
-                    "Repository descriptor returned HTTP ${connection.responseCode}."
+    /** Tries [addresses] in order and answers with the first that has a page. */
+    suspend fun import(addresses: List<String>): RepositoryImportResult = withContext(Dispatchers.IO) {
+        var host = ""
+        var unreadable: String? = null
+        try {
+            for (address in addresses) {
+                val url = URL(address)
+                require(url.protocol == "https" && url.host.isNotBlank() && url.userInfo == null) { "The address has to start with https." }
+                host = url.host
+                val payload = read(url) ?: continue
+                try {
+                    return@withContext RepositoryImportResult.Success(parseRepositoryDescriptor(payload))
+                } catch (_: SerializationException) {
+                    // A web page rather than a descriptor; the next address may be the file itself.
+                    unreadable = NOT_A_REPOSITORY
                 }
-                require(connection.bodyLength !in (MAX_DESCRIPTOR_BYTES + 1L)..Long.MAX_VALUE) {
-                    "Repository descriptor is too large."
-                }
-                val payload = connection.inputStream.use { input ->
-                    val output = ByteArrayOutputStream()
-                    val buffer = ByteArray(4 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        require(output.size() + count <= MAX_DESCRIPTOR_BYTES) { "Repository descriptor is too large." }
-                        output.write(buffer, 0, count)
-                    }
-                    output.toString(Charsets.UTF_8.name())
-                }
-                parseRepositoryDescriptor(payload)
-            } finally {
-                connection.disconnect()
             }
-        }.fold(
-            onSuccess = RepositoryImportResult::Success,
-            onFailure = { RepositoryImportResult.Failure(it.message ?: "Could not import repository.") },
-        )
+            RepositoryImportResult.Failure(unreadable ?: "No Relay repository was found there. Check the name or the address.")
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: IOException) {
+            RepositoryImportResult.Failure("Couldn't reach $host. Check the connection and try again.")
+        } catch (error: Exception) {
+            RepositoryImportResult.Failure(error.message ?: NOT_A_REPOSITORY)
+        }
+    }
+
+    /** The page at [url], or null when there is none. */
+    private fun read(url: URL): String? {
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            instanceFollowRedirects = false
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            when (val code = connection.responseCode) {
+                HttpURLConnection.HTTP_OK -> Unit
+                HttpURLConnection.HTTP_NOT_FOUND, HttpURLConnection.HTTP_GONE -> return null
+                in 300..399 -> error("That address leads somewhere else. Use the address it ends up at.")
+                else -> error("${url.host} answered with an error ($code). Try again later.")
+            }
+            // A page this long is no descriptor; read as an empty one, so the next address still gets its turn.
+            if (connection.bodyLength > MAX_DESCRIPTOR_BYTES) return ""
+            return connection.inputStream.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(4 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (output.size() + count > MAX_DESCRIPTOR_BYTES) return ""
+                    output.write(buffer, 0, count)
+                }
+                output.toString(Charsets.UTF_8.name())
+            }
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private companion object {
         const val MAX_DESCRIPTOR_BYTES = 32 * 1024
+        const val NOT_A_REPOSITORY = "There is a page at that address, but it isn't a Relay repository."
     }
 }
 

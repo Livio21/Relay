@@ -30,6 +30,7 @@ import dev.relay.music.model.SongInfo
 import dev.relay.music.model.Track
 import dev.relay.music.model.knownFacts
 import dev.relay.music.playback.RepeatMode
+import dev.relay.music.playback.PICTURE_SHUFFLE
 import dev.relay.music.playback.ShuffleProfile
 import dev.relay.music.player.PressPoint
 import dev.relay.music.settings.CoverMaterial
@@ -42,6 +43,8 @@ internal class HeldOptions(
     val shuffleProfiles: List<ShuffleProfile> = emptyList(),
     val shuffleProfileId: String? = null,
     val onShuffleProfile: (String) -> Unit = {},
+    /** Null where no picture can be chosen. */
+    val onShuffleFromPicture: (() -> Unit)? = null,
     val playlists: List<Playlist> = emptyList(),
     val onAddToPlaylist: (Long, List<Track>) -> Unit = { _, _ -> },
     val onCreateAndAddToPlaylist: (String, List<Track>) -> Unit = { _, _ -> },
@@ -110,6 +113,10 @@ internal fun HeldSheet(player: PlayerFunctions, sheet: PlayerSheet) {
             held.shuffleProfiles.forEach { profile ->
                 val name = profile.name.lowercase()
                 TickRow(name, profile.id == held.shuffleProfileId, "Shuffle with $name") { held.onShuffleProfile(profile.id) }
+            }
+            held.onShuffleFromPicture?.let {
+                val another = held.shuffleProfiles.any { profile -> profile.id == PICTURE_SHUFFLE }
+                OptionRow(if (another) "choose another picture" else "shuffle from a picture", "The same picture always gives the same order", { it(); close() })
             }
             player.options.onOpenShuffleSettings?.let { OptionRow("shuffle settings", "Change how each way of shuffling works", it) }
         }

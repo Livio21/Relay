@@ -11,7 +11,11 @@ import dev.relay.music.playback.MissingShuffleValue
 import dev.relay.music.playback.ShuffleProfile
 import dev.relay.music.playback.PLAY_ALL
 import dev.relay.music.playback.queueToStart
-import dev.relay.music.playback.shuffleSeedFromBytes
+import dev.relay.music.playback.PICTURE_SHUFFLE
+import dev.relay.music.playback.fromPicture
+import dev.relay.music.playback.pictureSeed
+import dev.relay.music.settings.withActiveShuffleProfile
+import okio.Buffer
 import dev.relay.music.playback.shuffledQueue
 import dev.relay.music.playback.unshuffledQueue
 import kotlin.test.Test
@@ -146,23 +150,47 @@ class ShuffleTest {
         assertTrue(!normal.ordersLike(normal.copy(seed = 4)))
     }
 
-    @Test
-    fun seedFromImageBytesIsDeterministicWithAShortFingerprint() {
-        val bytes = ByteArray(1_024) { (it % 251).toByte() }
-        val first = shuffleSeedFromBytes(bytes)
-        val second = shuffleSeedFromBytes(bytes)
+    private fun picture(vararg bytes: Byte) = pictureSeed(Buffer().write(bytes))
 
-        assertEquals(first.seed, second.seed)
-        assertEquals(first.seedLabel, second.seedLabel)
-        assertEquals(8, first.seedLabel?.length)
-        assertNotEquals(first.seed, shuffleSeedFromBytes(bytes + 1).seed)
-        assertTrue(first.seed != null)
+    @Test
+    fun theSamePictureAlwaysGivesTheSameOrder() {
+        val profiles = listOf(ShuffleProfile())
+        val one = profiles.fromPicture(picture(1, 2, 3), null)
+        assertEquals(one, profiles.fromPicture(picture(1, 2, 3), null))
+        assertNotEquals(one.seed, profiles.fromPicture(picture(1, 2, 4), null).seed)
+        assertEquals(8, one.seedLabel?.length)
+
+        // Whatever plays and however the queue stands, the songs follow each other in the same round.
+        val order = shuffledQueue(queue, 0, one)
+        val later = shuffledQueue(queue.reversed(), 7, one)
+        assertEquals(queue.reversed()[7], later.first())
+        assertEquals(order, later.dropWhile { it != order.first() } + later.takeWhile { it != order.first() })
+        assertNotEquals(queue, order)
+        assertEquals(order.first(), queue[0])
     }
 
     @Test
-    fun imageSaltChangesTheSeedAndRulesRespectTheirDeclaredOrder() {
-        val image = ByteArray(32) { it.toByte() }
-        assertNotEquals(shuffleSeedFromBytes(image, "one").seed, shuffleSeedFromBytes(image, "two").seed)
+    fun aPictureGoesToItsOwnProfileUnlessItWasChosenForAnother() {
+        val byArtist = ShuffleProfile(id = "mine", name = "MINE", rules = listOf(ShuffleGrouping.ARTIST))
+        val settings = RelaySettings(shuffleProfiles = listOf(ShuffleProfile(), byArtist))
+
+        val own = settings.withActiveShuffleProfile(settings.shuffleProfiles.fromPicture(picture(1), null))
+        assertEquals(PICTURE_SHUFFLE, own.activeShuffleProfileId)
+        assertEquals(null, own.shuffleProfiles.first { it.id == "default" }.seed)
+        val again = own.withActiveShuffleProfile(own.shuffleProfiles.fromPicture(picture(2), null))
+        assertEquals(3, again.shuffleProfiles.size)
+        assertTrue(!again.activeShuffleProfile().ordersLike(own.activeShuffleProfile()))
+
+        val edited = settings.shuffleProfiles.fromPicture(picture(1), "mine")
+        assertEquals(byArtist.rules, edited.rules)
+        assertTrue(edited.seed != null)
+    }
+
+    @Test
+    fun anExtraWordChangesThePicturesOrderAndRulesRespectTheirDeclaredOrder() {
+        val plain = listOf<ShuffleProfile>().fromPicture(picture(5), null)
+        assertTrue(!plain.ordersLike(plain.copy(seedSalt = "one")))
+        assertNotEquals(shuffledQueue(queue, 0, plain.copy(seedSalt = "one")), shuffledQueue(queue, 0, plain.copy(seedSalt = "two")))
         val mixed = listOf(
             track(1, artist = "B", album = "A"),
             track(2, artist = "A", album = "Z"),

@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
+import dev.relay.music.settings.FontChoice
+import dev.relay.music.settings.TextWeight
+import dev.relay.music.settings.TitleCase
 import dev.relay.music.settings.AccentChoice
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.BackgroundChoice
@@ -98,11 +101,19 @@ class AppearanceScreenTest : AppScreens() {
     }
 
     @Test
+    fun theFontsOnTheirPages() {
+        FontChoice.entries.forEach { open(Appearance(font = it, textWeight = TextWeight.BOLDER, titleCase = TitleCase.SMALL), "font-${it.name.lowercase()}", height = TALL, at = page.copy(settingsSubmenu = SettingsSubmenu.PAGES)) }
+    }
+
+    @Test
     fun everyPageChoiceIsKeptAndShown() = pressing(SettingsSubmenu.PAGES) { press ->
         press(496f, 980f) { copy(libraryView = LibraryDensity.LIST) }
-        press(446f, 1300f) { copy(lyricsSize = LyricsSize.LARGE) }
-        press(704f, 1410f) { copy(reducedMotion = true) }
-        press(740f, 1138f) { copy(textSizePercent = 125) }
+        press(446f, 1812f) { copy(lyricsSize = LyricsSize.LARGE) }
+        press(496f, 1972f) { copy(titleCase = TitleCase.SMALL) }
+        press(704f, 2084f) { copy(reducedMotion = true) }
+        press(508f, 1140f) { copy(font = FontChoice.GROTESK) }
+        press(480f, 1500f) { copy(textWeight = TextWeight.BOLDER) }
+        press(740f, 1662f) { copy(textSizePercent = 125) }
     }
 
     @Test

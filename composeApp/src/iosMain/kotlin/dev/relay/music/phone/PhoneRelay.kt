@@ -1,5 +1,7 @@
 package dev.relay.music.phone
 
+import okio.SYSTEM
+import okio.FileSystem
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.luminance
@@ -20,6 +22,7 @@ import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIViewController
 import platform.UniformTypeIdentifiers.UTType
 import platform.UniformTypeIdentifiers.UTTypeAudio
+import platform.UniformTypeIdentifiers.UTTypeImage
 import platform.UniformTypeIdentifiers.UTTypePlainText
 
 /** Relay on an iPhone, as the app's Swift part sees it. */
@@ -42,6 +45,12 @@ class PhoneRelay(output: () -> SoundOutput) {
             // The buttons on the side set the volume of everything, and Apple asks players to leave it at that.
             changesVolume = false,
             onSharePicture = { name, jpeg -> if (!screen.sharePicture(name, jpeg)) relay.messages.say("The picture couldn't be shared.") },
+            onChoosePicture = { onChosen ->
+                files.choose(listOf(UTTypeImage), several = false) { chosen ->
+                    val picture = chosen.firstOrNull()?.let { runCatching { FileSystem.SYSTEM.source(it) }.getOrNull() }
+                    if (picture == null) relay.messages.say("Relay couldn't read that picture. Try another one.") else onChosen(picture)
+                }
+            },
         )
         ComposeUIViewController {
             val controller = LocalUIViewController.current

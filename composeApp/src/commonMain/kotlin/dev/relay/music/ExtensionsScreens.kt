@@ -48,8 +48,10 @@ import dev.relay.music.extension.ExtensionSourceResults
 import dev.relay.music.extension.InstalledExtension
 import dev.relay.music.extension.RemoteTrackDownloadProgress
 import dev.relay.music.extension.RepositoryDescriptor
+import dev.relay.music.extension.RepositoryLookup
 import dev.relay.music.extension.SourceAccountStatus
 import dev.relay.music.extension.SourceAccountUi
+import dev.relay.music.extension.SourceAnswer
 import dev.relay.music.extension.SourceBrowseRequest
 import dev.relay.music.extension.SourceListing
 import dev.relay.music.extension.SourceSearchField
@@ -75,7 +77,7 @@ import dev.relay.music.update.toUpdatableComponentKind
 import kotlinx.coroutines.delay
 
 internal enum class ExtensionsSubmenu(val title: String) {
-    REPOSITORIES("repositories"),
+    REPOSITORIES("add repository"),
     SOURCE_SEARCH("search"),
     DETAILS("extension"),
     BROWSE_REPOSITORY("repository"),
@@ -109,7 +111,7 @@ private fun InstalledExtension.detailCatalogExtension(
     return CatalogExtension(repository, entry)
 }
 
-private fun countLabel(count: Int, noun: String): String = "$count $noun${if (count == 1) "" else "s"}"
+internal fun countLabel(count: Int, noun: String): String = "$count $noun${if (count == 1) "" else "s"}"
 
 private fun InstalledExtension.asInstalledComponent() = InstalledComponent(
     identity = ComponentIdentity(kind.toUpdatableComponentKind(), repositoryId, extensionId),
@@ -129,15 +131,13 @@ internal fun ExtensionsScreen(
     repositoryCatalogs: Map<String, List<ExtensionCatalogEntry>>,
     repositoryMessages: Map<String, String>,
     onAddTrustedRepository: (RepositoryDescriptor) -> Unit,
-    onImportRepository: (String) -> Unit,
+    onLookUpRepository: (String) -> Unit,
     onRemoveTrustedRepository: (String) -> Unit,
     onRefreshRepository: (RepositoryDescriptor) -> Unit,
     onInstallExtension: (RepositoryDescriptor, ExtensionCatalogEntry) -> Unit,
     onSetExtensionEnabled: (InstalledExtension, Boolean) -> Unit,
     onUninstallExtension: (InstalledExtension) -> Unit,
-    importedRepository: RepositoryDescriptor?,
-    repositoryImportMessage: String?,
-    repositoryImportVersion: Long,
+    repositoryLookup: RepositoryLookup?,
     submenu: ExtensionsSubmenu?,
     selectedTab: ExtensionsTab,
     selectedExtension: CatalogExtension?,
@@ -151,6 +151,7 @@ internal fun ExtensionsScreen(
     onExtensionSelected: (CatalogExtension) -> Unit,
     extensionSourceResults: List<ExtensionSourceResults>,
     extensionSourceMessage: String?,
+    sourceAnswers: List<SourceAnswer>,
     sourceSettingSchemas: Map<String, List<SourceSettingDefinition>>,
     sourceAccounts: Map<String, SourceAccountUi>,
     onLoadSourceSettings: (String) -> Unit,
@@ -171,28 +172,22 @@ internal fun ExtensionsScreen(
     onOpenSupportUrl: (String) -> Unit,
 ) {
     when (submenu) {
-        ExtensionsSubmenu.REPOSITORIES -> Column(
-            modifier = Modifier
-                .pageScroll()
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        ) {
-            PageTitle(submenu.title)
-            RepositorySettings(
-                settings = settings,
-                repositoryCatalogs = repositoryCatalogs,
-                repositoryMessages = repositoryMessages,
-                onAddTrustedRepository = onAddTrustedRepository,
-                onImportRepository = onImportRepository,
-                onRemoveTrustedRepository = onRemoveTrustedRepository,
-                importedRepository = importedRepository,
-                repositoryImportMessage = repositoryImportMessage,
-                repositoryImportVersion = repositoryImportVersion,
-                onRefreshRepository = onRefreshRepository,
-            )
-        }
+        ExtensionsSubmenu.REPOSITORIES -> AddRepositoryScreen(
+            trusted = settings.trustedRepositories,
+            lookup = repositoryLookup,
+            onLookUp = onLookUpRepository,
+            onTrust = onAddTrustedRepository,
+            onOpenRepository = onOpenRepository,
+        )
         ExtensionsSubmenu.SOURCE_SEARCH -> SourceSearchScreen(
             results = extensionSourceResults,
+            answers = sourceAnswers,
             message = extensionSourceMessage,
+            onOpenSource = { id ->
+                settings.trustedRepositories.firstNotNullOfOrNull { repository ->
+                    repositoryCatalogs[repository.id].orEmpty().firstOrNull { it.id == id }?.let { CatalogExtension(repository, it) }
+                }?.let(onExtensionSelected)
+            },
             extensionId = browsedExtensionId,
             onSearch = onSearchExtensionSources,
             onTrackSelected = onTrackSelected,
@@ -250,6 +245,7 @@ internal fun ExtensionsScreen(
                     repositoryCatalogs = repositoryCatalogs,
                     repositoryMessages = repositoryMessages,
                     onRefresh = { onRefreshRepository(repository) },
+                    onRemove = { onRemoveTrustedRepository(repository.id) },
                     onOpenSourceSearch = { onSubmenuChange(ExtensionsSubmenu.SOURCE_SEARCH) },
                     onExtensionSelected = onExtensionSelected,
                     onInstallExtension = onInstallExtension,
@@ -986,189 +982,6 @@ private fun ExtensionDetail(label: String, value: String) {
     }
 }
 
-@Composable
-private fun SourceSearchScreen(
-    results: List<ExtensionSourceResults>,
-    message: String?,
-    extensionId: String?,
-    onSearch: (SourceBrowseRequest) -> Unit,
-    onTrackSelected: (Track) -> Unit,
-    remoteTrackDownloads: List<RemoteTrackDownloadProgress>,
-    downloadedRemoteTrackKeys: Set<String>,
-    onDownloadTrack: (Track) -> Unit,
-    onCancelDownload: (Track) -> Unit,
-    songs: SongActions,
-) {
-    var menuTrack by remember { mutableStateOf<Track?>(null) }
-    var query by remember { mutableStateOf("") }
-    var field by remember { mutableStateOf(SourceSearchField.ALL) }
-    // Selected browse listing: the extension that owns it plus the listing itself.
-    var listing by remember { mutableStateOf<Pair<String, SourceListing>?>(null) }
-    var expandedSourceIds by remember { mutableStateOf(emptySet<String>()) }
-    LaunchedEffect(query, field, extensionId, listing) {
-        delay(300)
-        onSearch(
-            SourceBrowseRequest(
-                query = query,
-                field = field,
-                extensionId = listing?.first ?: extensionId,
-                listingId = listing?.second?.id,
-            ),
-        )
-    }
-    LaunchedEffect(results, query, field) {
-        // One source alone is what they came for, so it is open from the start.
-        if (query.isNotBlank() || results.size == 1) expandedSourceIds = results.mapTo(linkedSetOf()) { it.extensionId }
-    }
-    Box(Modifier.fillMaxSize()) { StripPage(
-        tabs = StripTabs(SourceSearchField.entries.map { it.name.lowercase() }, field.ordinal, { "Search in $it" }) { field = SourceSearchField.entries[it] },
-        search = StripSearch("search music", query, always = true) { query = it; listing = null },
-        inset = 16.dp,
-    ) { controls ->
-        Column(
-            modifier = Modifier
-                .pageScroll()
-                .padding(vertical = 16.dp),
-        ) {
-            PageTitle("search", Modifier.padding(horizontal = 16.dp))
-            controls()
-            message?.let {
-                BasicText(it, style = RelayType.Metadata, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-            }
-            if (message == null && query.isNotBlank() && results.isNotEmpty() && results.all { it.tracks.isEmpty() }) {
-                BasicText("Nothing found for \"$query\".", style = RelayType.Metadata, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-            }
-            results.forEach { result ->
-                val expanded = result.extensionId in expandedSourceIds
-                val turn by animateFloatAsState(if (expanded) 90f else 0f, label = "source arrow")
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .semantics { stateDescription = if (expanded) "open" else "closed" }
-                        .clickable(role = Role.Button) {
-                            expandedSourceIds = if (expanded) expandedSourceIds - result.extensionId else expandedSourceIds + result.extensionId
-                        }
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BasicText(result.extensionName, style = RelayType.Track, modifier = Modifier.weight(1f))
-                    RelayIcon(RelayIcons.ChevronRight, null, tint = RelayColors.Muted, size = 18.dp, modifier = Modifier.graphicsLayer { rotationZ = turn })
-                }
-                if (!expanded) return@forEach
-                if (result.listings.isNotEmpty() && query.isBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        result.listings.forEach { candidate ->
-                            val selected = listing?.first == result.extensionId && listing?.second?.id == candidate.id
-                            TransportAction(
-                                candidate.name.uppercase(),
-                                if (selected) "Close ${candidate.name}" else "Show ${candidate.name}",
-                                true,
-                                { listing = if (selected) null else result.extensionId to candidate },
-                                kind = if (selected) ActionKind.MAIN else ActionKind.NORMAL,
-                            )
-                        }
-                    }
-                }
-                result.tracks.forEach { track ->
-                    SourceSongRow(
-                        track = track,
-                        downloaded = trackKey(track) in downloadedRemoteTrackKeys,
-                        download = remoteTrackDownloads.firstOrNull { it.sourceId == track.sourceId && it.trackId == track.id },
-                        onPlay = { onTrackSelected(track) },
-                        onHold = { menuTrack = track },
-                        onDownload = { onDownloadTrack(track) },
-                        onCancel = { onCancelDownload(track) },
-                    )
-                }
-                if (result.hasNextPage && result.tracks.isNotEmpty()) {
-                    TransportAction(
-                        "LOAD MORE",
-                        "Load more from ${result.extensionName}",
-                        true,
-                        {
-                            onSearch(
-                                SourceBrowseRequest(
-                                    query = query,
-                                    field = field,
-                                    extensionId = result.extensionId,
-                                    listingId = listing?.takeIf { it.first == result.extensionId }?.second?.id,
-                                    page = result.page + 1,
-                                ),
-                            )
-                        },
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-            }
-        }
-        }
-        menuTrack?.let { track ->
-            SongOptionsPanel(heldSong(track), songs) { menuTrack = null }
-        }
-    }
-}
-
-/** A song a source offers: tap plays it, hold opens its options, and the end of the row downloads it or stops that. */
-@Composable
-private fun SourceSongRow(
-    track: Track,
-    downloaded: Boolean,
-    download: RemoteTrackDownloadProgress?,
-    onPlay: () -> Unit,
-    onHold: () -> Unit,
-    onDownload: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .tapAndHold("${track.title}, ${track.artist}", onPlay, onHold = onHold)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TrackCover(track, Modifier.padding(end = 12.dp).size(48.dp))
-        Column(Modifier.weight(1f)) {
-            BasicText(track.title, style = RelayType.Track, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText(
-                listOfNotNull(track.artist, track.album, track.durationMs?.let(::formatDuration)).joinToString(" · "),
-                style = RelayType.Metadata,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        when {
-            downloaded -> BasicText("downloaded", style = RelayType.Metadata, modifier = Modifier.padding(start = 8.dp))
-            download != null -> {
-                BasicText(
-                    when {
-                        download.waiting -> "waiting"
-                        download.totalBytes > 0 -> "${(download.fraction * 100).toInt()}%"
-                        else -> "starting"
-                    },
-                    style = RelayType.Metadata.copy(color = RelayColors.Signal),
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
-                TransportAction("CANCEL", "Cancel the download of ${track.title}", true, onCancel, kind = ActionKind.QUIET)
-            }
-            else -> TransportAction(
-                "DOWNLOAD",
-                "Download ${track.title} for offline playback",
-                true,
-                onDownload,
-                Modifier.padding(start = 8.dp),
-            )
-        }
-    }
-}
-
 /** Says why a list is empty, with the one thing to do about it. */
 @Composable
 private fun NothingHere(message: String, action: String, onAction: () -> Unit) {
@@ -1463,6 +1276,7 @@ private fun RepositoryBrowseScreen(
     repositoryCatalogs: Map<String, List<ExtensionCatalogEntry>>,
     repositoryMessages: Map<String, String>,
     onRefresh: () -> Unit,
+    onRemove: () -> Unit,
     onOpenSourceSearch: () -> Unit,
     onExtensionSelected: (CatalogExtension) -> Unit,
     onInstallExtension: (RepositoryDescriptor, ExtensionCatalogEntry) -> Unit,
@@ -1555,5 +1369,15 @@ private fun RepositoryBrowseScreen(
                 Modifier.weight(1f),
             )
         }
+        val inUse = installed.count { it.repositoryId == repository.id }
+        AskButton(
+            "REMOVE REPOSITORY",
+            "Remove ${repository.name}",
+            "remove ${repository.name}?",
+            "Relay stops trusting this repository, and you'd have to add it again to get it back." +
+                if (inUse > 0) " ${countLabel(inUse, "installed source")} from it won't get updates any more." else "",
+            "REMOVE",
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+        ) { onRemove() }
     } }
 }

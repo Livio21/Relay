@@ -2,6 +2,18 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## 1.7.0 (2026-12-30)
+
+- **Source search:** `extension/SourceSearch.kt` ranks, joins and retries, for every app. `ExtensionSourceCoordinator` asks the sources side by
+  side and hands over each answer as it comes. A page goes on from where each source is (`sourceKey`), since one extension can hold several.
+  `SourceSearchScreen` keeps songs that are on screen in place. `RelaySourceSearch` is optional for sources, see `docs/SOURCE_API.md`.
+- **Repositories:** `RepositoryLookup` is a look at an address that trusts nothing; only the button on `AddRepositoryScreen` trusts. A link from
+  outside the app may only start a look.
+- **Shuffle from a picture:** the picture becomes a number in `playback/Shuffle.kt`; each host only picks and reads the file.
+- **Fonts:** `RelayTheme` reads font, weight and capitals from the appearance settings, so use `RelayType` and never a font directly.
+
+**Not checked on a phone:** all four, and a real repository and source over the network.
+
 ## Library, insights, widget and seek bar (2026-12-29)
 
 The owner asked for the rest of the map in one build, then a release once it has been tried.

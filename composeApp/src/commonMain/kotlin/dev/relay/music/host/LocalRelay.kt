@@ -25,8 +25,11 @@ import dev.relay.music.playback.savedPlace
 import dev.relay.music.playback.shuffledQueue
 import dev.relay.music.playback.unshuffledQueue
 import dev.relay.music.settings.RelaySettings
+import dev.relay.music.playback.fromPicture
 import dev.relay.music.playback.ordersLike
+import dev.relay.music.playback.pictureSeed
 import dev.relay.music.settings.activeShuffleProfile
+import dev.relay.music.settings.withActiveShuffleProfile
 import dev.relay.music.trackKey
 import dev.relay.music.tracking.SecretPlace
 import kotlin.coroutines.cancellation.CancellationException
@@ -41,6 +44,7 @@ import kotlinx.coroutines.withContext
 import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toPath
+import okio.Source
 import okio.buffer
 import okio.use
 
@@ -195,6 +199,14 @@ class LocalRelay(
     fun shuffleQueue() {
         if (playback.queue.size < 2) return
         engine.rearrangeQueue(shuffledQueue(playback.queue, playback.currentIndex, settings.activeShuffleProfile()), 0)
+    }
+
+    fun shuffleFromPicture(picture: Source, profileId: String?) {
+        val seed = runCatching { picture.use(::pictureSeed) }.getOrNull()
+            ?: return messages.say("Relay couldn't read that picture. Try another one.")
+        changeSettings(settings.withActiveShuffleProfile(settings.shuffleProfiles.fromPicture(seed, profileId)))
+        changeShuffle(true)
+        messages.say("Shuffling from your picture.")
     }
 
     fun changeShuffle(on: Boolean) {

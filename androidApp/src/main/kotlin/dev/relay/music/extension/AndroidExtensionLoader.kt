@@ -14,6 +14,8 @@ import dev.relay.music.source.api.RelaySource
 import dev.relay.music.source.api.RelaySourceFactory
 import dev.relay.music.source.api.RelaySourcePage
 import dev.relay.music.source.api.RelaySourceQuality
+import dev.relay.music.source.api.RelaySourceQuery
+import dev.relay.music.source.api.RelaySourceSearch
 import dev.relay.music.source.api.RelaySourceSetting
 import dev.relay.music.source.api.RelaySourceTrack
 import dev.relay.music.settings.AudioQuality
@@ -147,11 +149,23 @@ class AndroidExtensionLoader(
         contract(listings.map { it.getId() }.distinct().size == listings.size) { "Extension listing IDs are duplicated." }
     }.map { SourceListing(it.getId(), it.getName().trim()) }
 
-    suspend fun search(source: LoadedRelaySource, query: String, page: Int): ExtensionSourceResults {
+    suspend fun search(source: LoadedRelaySource, typed: String, field: SourceSearchField, page: Int): ExtensionSourceResults {
+        val words = typed.trim()
+        val query = field.toSourceQuery(words)
         require(query.length <= MAX_QUERY_LENGTH) { "Search query is too long." }
         require(page in 1..MAX_PAGE) { "Search page is out of range." }
-        return pageResults(source, page) { source.source.search(query.trim(), page) }
+        val aware = source.source as? RelaySourceSearch
+        return pageResults(source, page) {
+            if (aware != null && words.isNotEmpty()) aware.find(field.toFieldQuery(words), page) else source.source.search(query, page)
+        }
     }
+
+    private fun SourceSearchField.toFieldQuery(words: String) = RelaySourceQuery(
+        words.takeIf { this == SourceSearchField.ALL },
+        words.takeIf { this == SourceSearchField.TITLE },
+        words.takeIf { this == SourceSearchField.ARTIST },
+        words.takeIf { this == SourceSearchField.ALBUM },
+    )
 
     suspend fun browse(source: LoadedRelaySource, listingId: String, page: Int): ExtensionSourceResults {
         require(listingId.isValidListingId()) { "Extension listing ID is invalid." }
@@ -330,7 +344,7 @@ internal fun RelaySourcePage.toResults(
         contractNotNull(sourceTrack.toTrack(extensionId, sourceId)) { "Extension returned an invalid track." }
     }
     contract(tracks.map { it.id }.distinct().size == tracks.size) { "Extension returned duplicate track IDs." }
-    return ExtensionSourceResults(extensionId, sourceName, tracks, page = page, hasNextPage = getHasNextPage())
+    return ExtensionSourceResults(extensionId, sourceName, tracks, page = page, hasNextPage = getHasNextPage(), sourceKey = "$extensionId:$sourceId")
 }
 
 /** Header names a source may attach to its own media requests. Everything else is dropped. */

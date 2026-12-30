@@ -71,3 +71,15 @@ the application's distributed code.
 - Source: [The Inter Project Authors / Google Fonts](https://github.com/google/fonts/tree/main/ofl/inter)
 - License: SIL Open Font License 1.1
 - Use: bundled variable UI font (`composeResources/font/inter_variable.ttf`), weights 100–900.
+
+## Space Grotesk
+
+- Source: [The Space Grotesk Project Authors / Google Fonts](https://github.com/google/fonts/tree/main/ofl/spacegrotesk)
+- License: SIL Open Font License 1.1
+- Use: bundled variable font (`composeResources/font/space_grotesk_variable.ttf`), a choice in appearance.
+
+## Atkinson Hyperlegible Next
+
+- Source: [The Atkinson Hyperlegible Next Project Authors / Google Fonts](https://github.com/google/fonts/tree/main/ofl/atkinsonhyperlegiblenext)
+- License: SIL Open Font License 1.1
+- Use: bundled variable font (`composeResources/font/atkinson_hyperlegible_next_variable.ttf`), a choice in appearance.
