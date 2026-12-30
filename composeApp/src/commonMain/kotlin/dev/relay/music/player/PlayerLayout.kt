@@ -156,6 +156,14 @@ private fun PlacedPart.reaches(other: PlacedPart): Boolean {
     return hypot(nearestX - centreX, nearestY - centreY) < radius
 }
 
+/** How far [item] moves to the left when there is no picture beside it to make room for. */
+fun LayoutSide.roomWithoutPicture(item: PlacedPart): Int {
+    if (item.part != PlayerPart.ARTIST && item.part != PlayerPart.ALBUM) return 0
+    val picture = parts.firstOrNull { it.part == PlayerPart.PICTURE } ?: return 0
+    val beside = item.x >= picture.x + picture.width && item.y < picture.y + picture.height && picture.y < item.y + item.height
+    return if (beside) item.x - picture.x else 0
+}
+
 /** Where one part ends up on the screen, in dp. */
 data class PartPlace(val x: Float, val y: Float, val width: Float, val height: Float)
 

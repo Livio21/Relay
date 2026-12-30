@@ -16,6 +16,7 @@ import dev.relay.music.player.WheelLayout
 import dev.relay.music.player.builtInLayouts
 import dev.relay.music.player.fit
 import dev.relay.music.player.problem
+import dev.relay.music.player.roomWithoutPicture
 import dev.relay.music.player.turnedDegrees
 import dev.relay.music.playback.PlaybackState
 import kotlin.test.Test
@@ -49,6 +50,17 @@ class PlayerLayoutTest {
             assertEquals(width, place.width, 0.5f, "$width x $height")
             assertTrue(place.height <= width + 0.5f)
         }
+    }
+
+    @Test
+    fun theNamesMoveOverOnlyForAPictureOnTheirLeft() {
+        fun room(side: LayoutSide, part: PlayerPart) = side.roomWithoutPicture(side.parts.first { it.part == part })
+        val upright = StandardLayout.portrait
+        val names = upright.parts.first { it.part == PlayerPart.ARTIST }
+        assertEquals(upright.parts.first { it.part == PlayerPart.TITLE }.x, names.x - room(upright, PlayerPart.ARTIST))
+        assertEquals(room(upright, PlayerPart.ARTIST), room(upright, PlayerPart.ALBUM))
+        assertEquals(0, room(upright, PlayerPart.TITLE))
+        assertEquals(0, room(StandardLayout.landscape, PlayerPart.ARTIST))
     }
 
     private fun LayoutSide.staysIn(width: Float, height: Float, name: String) {

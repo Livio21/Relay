@@ -1,6 +1,7 @@
 package dev.relay.music
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
@@ -96,6 +97,7 @@ import dev.relay.music.player.PressPoint
 import dev.relay.music.player.TurnCounter
 import dev.relay.music.player.TurnPoint
 import dev.relay.music.player.fit
+import dev.relay.music.player.roomWithoutPicture
 import dev.relay.music.settings.VisualizerChoice
 import dev.relay.music.ui.LocalPlayerParallax
 import dev.relay.music.ui.ReactionGround
@@ -123,9 +125,13 @@ internal fun PlayerLayoutScreen(player: PlayerFunctions, side: LayoutSide, modif
     var chosen by rememberSaveable { mutableStateOf(TurnPoint.VOLUME) }
     val turning = chosen.takeIf { it in turns } ?: turns.firstOrNull()
     BoxWithConstraints(modifier.fillMaxSize()) {
+        val still = rememberRelayReduceMotion()
+        // The names move over when there is no picture beside them.
+        val away by animateFloatAsState(if (player.artistPicture == null) 1f else 0f, if (still) snap() else tween(250))
         val fit = remember(side, maxWidth, maxHeight, textScale) { side.fit(maxWidth.value, maxHeight.value, textScale) }
         side.parts.forEachIndexed { index, item ->
-            val place = fit.places[index]
+            val room = side.roomWithoutPicture(item) * fit.scale * away
+            val place = fit.places[index].let { if (room == 0f) it else it.copy(x = it.x - room, width = it.width + room) }
             Box(Modifier.absoluteOffset(place.x.dp, place.y.dp).size(place.width.dp, place.height.dp)) {
                 Part(player, item, place, fit.scale, textScale, turns, turning, onTurning = { chosen = it }, alone = side.parts.none { it.part == PlayerPart.COVER }, edgeToEdge = item.x == 0 && item.width == side.width)
             }
@@ -169,7 +175,7 @@ private fun Part(
         }
         PlayerPart.ARTIST -> PartText(player.artist, RelayType.HeroArtist, textSize, moves)
         PlayerPart.ALBUM -> PartText(player.album, RelayType.Kicker, textSize, moves)
-        PlayerPart.PICTURE -> ArtistPictureButton(player, moves.fillMaxSize())
+        PlayerPart.PICTURE -> ArtistPictureButton(player, moves.fillMaxSize(), melts = item.width > 64)
         PlayerPart.LYRICS -> Box(Modifier.fillMaxSize()) {
             if (alone) LyricsCoverSpot(player)
             Lyrics(player)

@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.foundation.Image
@@ -12,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,15 +33,15 @@ import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayReaction
 import dev.relay.music.ui.RelayType
 
-/** A round picture whose edge melts into whatever is behind it. */
+/** A round picture. Its edge melts into whatever is behind it, unless it is too small for that. */
 @Composable
-internal fun RoundPicture(uri: String, modifier: Modifier = Modifier, description: String? = null) = AsyncImage(
+internal fun RoundPicture(uri: String, modifier: Modifier = Modifier, description: String? = null, melts: Boolean = true) = AsyncImage(
     model = uri,
     contentDescription = description,
     contentScale = ContentScale.Crop,
     // Faces are usually in the upper part of a portrait.
     alignment = BiasAlignment(0f, -0.5f),
-    modifier = modifier
+    modifier = if (!melts) modifier.clip(CircleShape) else modifier
         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
         .drawWithContent {
             drawContent()
@@ -52,7 +54,7 @@ internal fun RoundPicture(uri: String, modifier: Modifier = Modifier, descriptio
 
 /** The artist beside the song's name. A press shows more about the song. */
 @Composable
-internal fun ArtistPictureButton(player: PlayerFunctions, modifier: Modifier = Modifier) = player.artistPicture?.let {
+internal fun ArtistPictureButton(player: PlayerFunctions, modifier: Modifier = Modifier, melts: Boolean = true) = player.artistPicture?.let {
     RoundPicture(
         it,
         modifier.tapAndHold(
@@ -60,6 +62,7 @@ internal fun ArtistPictureButton(player: PlayerFunctions, modifier: Modifier = M
             onTap = { player.onSheet(PlayerSheet.SONG.takeIf { player.sheet != it }) },
             reaction = RelayReaction(shape = ReactionShape.ROUND),
         ),
+        melts = melts,
     )
 }
 
