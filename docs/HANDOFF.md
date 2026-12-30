@@ -2,6 +2,17 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Lighter source search (unreleased, 2026-12-30)
+
+- **`extension/SourceMemory.kt`** keeps answers for 10 minutes and pauses a source that was asked too often. It lives in memory only, for any app
+  that runs extensions. `ExtensionSourceCoordinator` asks through it, and `forget` empties it for one extension after signing in or out.
+- **`SourceSearchScreen`** asks only when `asked` changes: the search button, a field button, a listing or browsing. The tabs filter what is there.
+- **`StripTabs.scrolls`** is for tabs whose number isn't known, **`StripSearch.onSearch`** adds the search button. Other pages use neither.
+- **`metadata/OnlineCovers.kt`** gives every picture on Android an online address and 100 MB in the cache folder. `ArtworkCache` still keeps the
+  covers of songs that are played or downloaded. Covers that need a source's own headers don't load in the list yet; no known source sends one.
+
+**Not checked on a phone:** all of it, and real sources over the network.
+
 ## 1.7.0 (2026-12-30)
 
 - **Source search:** `extension/SourceSearch.kt` ranks, joins and retries, for every app. `ExtensionSourceCoordinator` asks the sources side by

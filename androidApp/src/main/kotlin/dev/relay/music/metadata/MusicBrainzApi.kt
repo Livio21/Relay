@@ -600,9 +600,9 @@ object ArtworkCache {
 
     private const val REQUEST_TIMEOUT_MS = 15_000L
     private const val MAX_REDIRECTS = 8
-    private const val MAX_BYTES = 5 * 1024 * 1024
+    internal const val MAX_BYTES = 5 * 1024 * 1024
     private const val MAX_PIXELS = 16_000_000L
-    private const val USER_AGENT = "Relay/0.1 (personal music player)"
+    internal const val USER_AGENT = "Relay/0.1 (personal music player)"
 }
 
 /**

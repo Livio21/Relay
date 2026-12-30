@@ -6,6 +6,18 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Covers in source search,** for sources that send one with their results. They stay on the phone, up to 100 MB, so a cover is loaded once.
+- **A search button** beside the field for searching all sources. Typing alone asks no source any more.
+- **A tab for each source** in the results, with how many songs it found. Changing tabs asks no source again.
+
+### Changed
+
+- **Answers from sources are kept for 10 minutes,** so the same search asks them only once in that time.
+- **A source that says it gets too many requests** is left alone until its wait is over, or for a minute when it names no wait. The search page says how long.
+- **Title, artist and album** are buttons above the results now.
+
 ## [1.7.0] - 2026-12-30
 
 ### Added

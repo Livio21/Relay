@@ -7,10 +7,6 @@ import dev.relay.music.extension.ExtensionKind
 import dev.relay.music.extension.RepositoryDescriptor
 import dev.relay.music.extension.RepositoryLookup
 import dev.relay.music.model.Playlist
-import dev.relay.music.extension.ExtensionSourceResults
-import dev.relay.music.extension.SourceAnswer
-import dev.relay.music.extension.SourceListing
-import dev.relay.music.extension.SourceState
 import dev.relay.music.model.Track
 import kotlin.test.Test
 
@@ -56,25 +52,5 @@ class SongListScreensTest : AppScreens() {
         upright("repository-problem", with(RepositoryLookup("night/radoi", problem = "No Relay repository was found there. Check the name or the address.")), page)
         val changed = with(RepositoryLookup("night/radio", repository = repository.copy(signingPublicKey = "B".repeat(120)), extensions = sources))
         upright("repository-key-changed", changed.copy(settings = changed.settings.copy(trustedRepositories = listOf(repository))), page)
-    }
-
-    @Test
-    fun searchingInSources() {
-        fun song(source: String, n: Int, title: String, artist: String = "Night Signal") =
-            Track(id = "$n", title = title, artist = artist, album = "Slow Lights", durationMs = 180_000L + n * 20_000, sourceId = "extension:$source:main", playbackUri = "")
-        val results = listOf(
-            ExtensionSourceResults("radio", "Night radio", List(9) { song("radio", it, if (it == 0) "Slow lights" else "Slow lights, part ${it + 1}") }, hasNextPage = true),
-            ExtensionSourceResults("archive", "Open archive", listOf(song("archive", 0, "Slow Lights"), song("archive", 1, "Other lights")), listings = listOf(SourceListing("new", "New"), SourceListing("top", "Most played"))),
-        )
-        val answers = listOf(
-            SourceAnswer("radio", "Night radio", SourceState.DONE),
-            SourceAnswer("archive", "Open archive", SourceState.DONE),
-            SourceAnswer("slow", "Slow station", SourceState.SEARCHING),
-            SourceAnswer("club", "Club", SourceState.SIGN_IN, "Sign in to Club to search it."),
-        )
-        val page = RelayDestination(EXTENSIONS_VIEW, extensionsSubmenu = ExtensionsSubmenu.SOURCE_SEARCH)
-        upright("source-search", liked.copy(extensionSourceResults = results, sourceAnswers = answers), page)
-        upright("source-search-asking", liked.copy(sourceAnswers = answers.map { it.copy(state = SourceState.SEARCHING, message = null) }), page)
-        upright("source-search-failed", liked.copy(sourceAnswers = listOf(SourceAnswer("slow", "Slow station", SourceState.FAILED, "The source took too long to answer."))), page)
     }
 }

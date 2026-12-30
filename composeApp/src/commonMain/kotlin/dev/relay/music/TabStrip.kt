@@ -3,8 +3,10 @@ package dev.relay.music
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,11 +16,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,6 +49,9 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -54,8 +62,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import dev.relay.music.haptics.HapticAction
 import dev.relay.music.haptics.LocalRelayHaptics
+import dev.relay.music.ui.ActionKind
 import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIconButton
 import dev.relay.music.ui.RelayIcons
@@ -63,17 +73,59 @@ import dev.relay.music.ui.RelayPresentation
 import dev.relay.music.ui.RelayType
 import dev.relay.music.ui.blurIsDrawn
 import dev.relay.music.ui.rememberRelayReduceMotion
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
-/** The tabs of a page. [description] is what a screen reader says for one. */
+/**
+ * The tabs of a page. [description] is what a screen reader says for one. With [scrolls] each is as wide as
+ * its name and the row can be pushed along, for tabs whose number isn't known.
+ */
 internal class StripTabs(
     val labels: List<String>,
     val selected: Int,
     val description: (String) -> String = { "Show $it" },
+    val scrolls: Boolean = false,
     val onSelect: (Int) -> Unit,
 )
 
-/** What a page can be searched for. [always] keeps the field open where searching is what the page is for. */
-internal class StripSearch(val hint: String, val query: String, val always: Boolean = false, val onQuery: (String) -> Unit)
+/**
+ * What a page can be searched for. [always] keeps the field open where searching is what the page is for.
+ * With [onSearch] the field has a search button, and typing alone looks for nothing.
+ */
+internal class StripSearch(
+    val hint: String,
+    val query: String,
+    val always: Boolean = false,
+    val onSearch: (() -> Unit)? = null,
+    val onQuery: (String) -> Unit,
+)
+
+/** Where the tabs of a row that scrolls lie, as left edge and width, for the tab that is drawn behind them. */
+private class TabPlaces(val scroll: ScrollState) {
+    val of = mutableStateMapOf<Int, Pair<Float, Float>>()
+
+    /** The left and right edge at [place], which is between two tabs while the drawn one moves. */
+    fun edges(place: Float): Pair<Float, Float>? {
+        val one = of[floor(place).toInt()] ?: return null
+        val next = of[ceil(place).toInt()] ?: one
+        val part = place - floor(place)
+        val left = lerp(one.first, next.first, part) - scroll.value
+        return left to left + lerp(one.second, next.second, part)
+    }
+}
+
+@Composable
+private fun rememberTabPlaces(tabs: StripTabs?): TabPlaces? {
+    if (tabs?.scrolls != true) return null
+    val scroll = rememberScrollState()
+    val places = remember { TabPlaces(scroll) }
+    // A tab that was cut off at the edge comes to the middle when it is chosen.
+    LaunchedEffect(tabs.selected) {
+        places.of[tabs.selected]?.let { (left, width) -> scroll.animateScrollTo((left + (width - scroll.viewportSize) / 2).roundToInt()) }
+    }
+    return places
+}
 
 /** How much of a page's lower end lies behind its strip. A page keeps its last row clear of it. */
 internal val LocalStripRoom = staticCompositionLocalOf { 0.dp }
@@ -120,17 +172,19 @@ internal fun StripPage(
     // With only a search there are no tabs to keep once the field is there.
     val tabRow = tabs != null || !searching || buttons != null
     val height = (if (tabRow) TAB_ROW else 0.dp) + (if (searching) FIELD_ROW else 0.dp)
+    val places = rememberTabPlaces(tabs)
     val icons = (if (search != null && !search.always) 1 else 0) + (if (buttons != null) 1 else 0)
     Box(modifier.fillMaxSize()) {
         // As tall as what is drawn, so the page's upper end behind the title is kept as well.
-        Box(Modifier.fillMaxSize().underTitle().meltsInto(tabs, height, END + ICON * icons).padding(top = LocalTitleRoom.current)) {
+        Box(Modifier.fillMaxSize().underTitle().meltsInto(tabs, places, height, END + ICON * icons).padding(top = LocalTitleRoom.current)) {
             CompositionLocalProvider(LocalStripRoom provides height) { content { } }
         }
         Column(
             // What lies behind the strip can't be pressed through it.
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(height).pointerInput(Unit) { detectTapGestures { } },
         ) {
-            if (tabRow) Row(Modifier.height(TAB_ROW).padding(start = START, end = END), verticalAlignment = Alignment.CenterVertically) {
+            if (tabs != null && places != null) ScrollingTabs(tabs, places)
+            else if (tabRow) Row(Modifier.height(TAB_ROW).padding(start = START, end = END), verticalAlignment = Alignment.CenterVertically) {
                 when {
                     tabs != null -> tabs.labels.forEachIndexed { index, _ -> StripTab(tabs, index, Modifier.weight(1f)) }
                     !searching && search != null -> Box(
@@ -152,20 +206,49 @@ internal fun StripPage(
 }
 
 @Composable
-private fun StripField(search: StripSearch, modifier: Modifier = Modifier) = RelayField(
-    search.hint.uppercase(),
-    search.query,
-    search.onQuery,
-    modifier,
-    hint = search.hint,
-    kind = FieldKind.SEARCH,
-    named = false,
-    description = search.hint.replaceFirstChar(Char::uppercase),
-)
+private fun StripField(search: StripSearch, modifier: Modifier = Modifier) {
+    val focus = LocalFocusManager.current
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        RelayField(
+            search.hint.uppercase(),
+            search.query,
+            search.onQuery,
+            Modifier.weight(1f),
+            hint = search.hint,
+            kind = FieldKind.SEARCH,
+            named = false,
+            description = search.hint.replaceFirstChar(Char::uppercase),
+            onDone = search.onSearch,
+        )
+        search.onSearch?.let { start ->
+            TransportAction("SEARCH", "Search", true, { focus.clearFocus(); start() }, Modifier.padding(start = 12.dp).widthIn(min = 88.dp), kind = ActionKind.MAIN)
+        }
+    }
+}
+
+/** Tabs that are as wide as their names, in a row that can be pushed along. */
+@Composable
+private fun ScrollingTabs(tabs: StripTabs, places: TabPlaces, chosen: Color = Color.White) = Row(
+    Modifier.fillMaxWidth().height(TAB_ROW).horizontalScroll(places.scroll).padding(horizontal = START),
+) {
+    tabs.labels.forEachIndexed { index, _ ->
+        StripTab(tabs, index, Modifier.widthIn(min = 48.dp).onPlaced { places.of[index] = it.positionInParent().x to it.size.width.toFloat() }, chosen)
+    }
+}
 
 /** The same controls as an ordinary row of the page: half for the tabs and half for the search. */
 @Composable
-private fun ControlsInPage(tabs: StripTabs?, search: StripSearch?, inset: Dp, buttons: (@Composable () -> Unit)?) = Row(
+private fun ControlsInPage(tabs: StripTabs?, search: StripSearch?, inset: Dp, buttons: (@Composable () -> Unit)?) {
+    val places = rememberTabPlaces(tabs)
+    if (tabs == null || places == null) return ControlsInRow(tabs, search, inset, buttons)
+    Column {
+        ControlsInRow(null, search, inset, buttons)
+        ScrollingTabs(tabs, places, chosen = RelayColors.Signal)
+    }
+}
+
+@Composable
+private fun ControlsInRow(tabs: StripTabs?, search: StripSearch?, inset: Dp, buttons: (@Composable () -> Unit)?) = Row(
     verticalAlignment = Alignment.CenterVertically,
 ) {
     if (tabs != null) RelayTabs(tabs.labels, tabs.selected, tabs.onSelect, Modifier.weight(1f), small = tabs.labels.size > 3, inset = inset, description = tabs.description)
@@ -174,7 +257,7 @@ private fun ControlsInPage(tabs: StripTabs?, search: StripSearch?, inset: Dp, bu
 }
 
 @Composable
-private fun StripTab(tabs: StripTabs, index: Int, modifier: Modifier) {
+private fun StripTab(tabs: StripTabs, index: Int, modifier: Modifier, colour: Color = Color.White) {
     val haptics = LocalRelayHaptics.current
     val chosen = index == tabs.selected
     val label = tabs.labels[index]
@@ -191,7 +274,7 @@ private fun StripTab(tabs: StripTabs, index: Int, modifier: Modifier) {
                     tabs.onSelect(index)
                 }
             }
-            .padding(bottom = TAB_ROW - TAB),
+            .padding(start = if (tabs.scrolls) 14.dp else 0.dp, end = if (tabs.scrolls) 14.dp else 0.dp, bottom = TAB_ROW - TAB),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
@@ -200,7 +283,7 @@ private fun StripTab(tabs: StripTabs, index: Int, modifier: Modifier) {
                 fontSize = if (tabs.labels.size > 3) 15.sp else 18.sp,
                 lineHeight = 20.sp,
                 fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (chosen) Color.White else RelayColors.Muted.copy(alpha = OTHERS),
+                color = if (chosen) colour else RelayColors.Muted.copy(alpha = OTHERS),
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -213,7 +296,7 @@ private fun StripTab(tabs: StripTabs, index: Int, modifier: Modifier) {
  * name can be read on any cover. The rest of the strip is a darker band. The tab slides from one name to the next.
  */
 @Composable
-private fun Modifier.meltsInto(tabs: StripTabs?, height: Dp, end: Dp): Modifier {
+private fun Modifier.meltsInto(tabs: StripTabs?, places: TabPlaces?, height: Dp, end: Dp): Modifier {
     val still = rememberRelayReduceMotion() || RelayPresentation.reducedMotion
     val sharp = rememberGraphicsLayer()
     val frost = rememberGraphicsLayer()
@@ -230,8 +313,9 @@ private fun Modifier.meltsInto(tabs: StripTabs?, height: Dp, end: Dp): Modifier 
         sharp.record { this@drawWithContent.drawContent() }
         clipRect(bottom = top) { drawLayer(sharp) }
         val each = (size.width - START.toPx() - end.toPx()) / maxOf(count, 1)
-        val left = START.toPx() + each * at.value
-        if (count == 0) shape.reset() else shape.tab(left, left + each, top, top + TAB.toPx(), CORNER.toPx())
+        val even = START.toPx() + each * at.value
+        val (left, right) = if (places == null) even to even + each else places.edges(at.value)?.let { (from, to) -> START.toPx() + from to START.toPx() + to } ?: (0f to 0f)
+        if (count == 0 || right <= left) shape.reset() else shape.tab(left, right, top, top + TAB.toPx(), CORNER.toPx())
         // Around the tab, not under it: there the page's own background goes on.
         clipPath(shape, ClipOp.Difference) {
             drawRect(lerp(RelayColors.Ink, Color.Black, BAND_SHADE), Offset(0f, top), Size(size.width, size.height - top), alpha = BAND)

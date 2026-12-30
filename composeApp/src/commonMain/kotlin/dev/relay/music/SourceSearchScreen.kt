@@ -42,14 +42,16 @@ import dev.relay.music.ui.RelayColors
 import dev.relay.music.ui.RelayIconButton
 import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayType
-import kotlinx.coroutines.delay
 
 /** What was on screen, so that songs from a slower source go below the ones someone is reading. */
 private class ShownSongs {
     var keys = emptyList<String>()
 }
 
-/** One search over every source, answered as one list. The chips say how each source is doing and show it alone. */
+/**
+ * One search over every source, answered as one list. The tabs say how each source is doing and show it alone.
+ * Sources are asked only when someone presses search, picks a field for a search that is on screen, or wants more.
+ */
 @Composable
 internal fun SourceSearchScreen(
     results: List<ExtensionSourceResults>,
@@ -69,33 +71,56 @@ internal fun SourceSearchScreen(
     // Kept while a source's own page is open on top, for signing in.
     var query by rememberSaveable { mutableStateOf("") }
     var field by rememberSaveable { mutableStateOf(SourceSearchField.ALL) }
+    // What was last searched for, as typed at that time. Empty looks around in the sources, null is the start.
+    var asked by rememberSaveable { mutableStateOf(extensionId?.let { "" }) }
     var only by rememberSaveable { mutableStateOf<String?>(null) }
     // Selected browse listing: the extension that owns it plus the listing itself.
     var listing by remember { mutableStateOf<Pair<String, SourceListing>?>(null) }
     val list = rememberLazyListState()
-    val request = SourceBrowseRequest(query, field, listing?.first ?: extensionId, listing?.second?.id)
+    val request = asked?.let { SourceBrowseRequest(it, field, listing?.first ?: extensionId, listing?.second?.id) }
     val shown = remember(request, only) { ShownSongs() }
     LaunchedEffect(request) {
-        delay(300)
         list.scrollToItem(0)
-        onSearch(request)
+        request?.let(onSearch)
     }
     val source = only?.takeIf { id -> answers.any { it.extensionId == id } }
     val found = remember(results, request, source) {
         val scrolled = list.firstVisibleItemIndex > 0
-        foundSongs(results, query, field, source, if (scrolled) shown.keys else emptyList())
+        if (request == null) emptyList() else foundSongs(results, request.query, field, source, if (scrolled) shown.keys else emptyList())
     }
     SideEffect { shown.keys = found.map { trackKey(it.track) } }
     val searching = answers.any { it.state == SourceState.SEARCHING }
-    val troubled = answers.filter { it.message != null && it.state != SourceState.SEARCHING && (source == null || it.extensionId == source) }
+    val search = {
+        if (request != null && request.query == query && listing == null) {
+            // The same again: the sources whose answers were kept aren't asked.
+            if (!searching) onSearch(request)
+        } else {
+            asked = query
+            listing = null
+        }
+    }
+    val troubled = if (request == null) emptyList() else answers.filter { it.message != null && it.state != SourceState.SEARCHING && (source == null || it.extensionId == source) }
     val listings = results.filter { source == null || it.extensionId == source }
-        .takeIf { query.isBlank() }.orEmpty().flatMap { result -> result.listings.map { result to it } }
-    val more = results.any { it.hasNextPage && it.tracks.isNotEmpty() && (source == null || it.extensionId == source) }
+        .takeIf { request?.query?.isBlank() == true }.orEmpty().flatMap { result -> result.listings.map { result to it } }
+    val more = request != null && results.any { it.hasNextPage && it.tracks.isNotEmpty() && (source == null || it.extensionId == source) }
 
     Box(Modifier.fillMaxSize()) {
         StripPage(
-            tabs = StripTabs(SourceSearchField.entries.map { it.name.lowercase() }, field.ordinal, { "Search in $it" }) { field = SourceSearchField.entries[it] },
-            search = StripSearch("search music", query, always = true) { query = it; listing = null },
+            tabs = if (request == null || answers.size < 2) null else StripTabs(
+                labels = listOf("all") + answers.map { answer ->
+                    "${answer.name.lowercase()} ${answer.shortState(results.filter { it.extensionId == answer.extensionId }.sumOf { it.tracks.size })}"
+                },
+                selected = answers.indexOfFirst { it.extensionId == source } + 1,
+                scrolls = true,
+            ) { only = answers.getOrNull(it - 1)?.extensionId },
+            search = StripSearch("search music", query, always = true, onSearch = search) {
+                query = it
+                // An emptied field goes back to where the page began.
+                if (it.isEmpty()) {
+                    asked = extensionId?.let { "" }
+                    listing = null
+                }
+            },
             inset = 16.dp,
         ) { controls ->
             LazyColumn(state = list, modifier = Modifier.fillMaxSize().underTitle(), contentPadding = pageRoom()) {
@@ -103,14 +128,12 @@ internal fun SourceSearchScreen(
                     Column(Modifier.padding(top = 16.dp)) {
                         PageTitle("search", Modifier.padding(horizontal = 16.dp))
                         controls()
-                        if (answers.size > 1) {
-                            ChipRow {
-                                Chip("all", source == null, "Show every source") { only = null }
-                                answers.forEach { answer ->
-                                    val count = results.filter { it.extensionId == answer.extensionId }.sumOf { it.tracks.size }
-                                    Chip("${answer.name} ${answer.shortState(count)}", source == answer.extensionId, "Show ${answer.name} alone") {
-                                        only = if (source == answer.extensionId) null else answer.extensionId
-                                    }
+                        ChipRow {
+                            SourceSearchField.entries.forEach { candidate ->
+                                val name = if (candidate == SourceSearchField.ALL) "everything" else candidate.name.lowercase()
+                                Chip(name, field == candidate, "Search in $name") {
+                                    field = candidate
+                                    if (!asked.isNullOrBlank() && query.isNotBlank()) asked = query
                                 }
                             }
                         }
@@ -124,18 +147,22 @@ internal fun SourceSearchScreen(
                                 }
                             }
                         }
-                        val note = message ?: when {
+                        val note = message.takeIf { request != null } ?: when {
+                            request == null -> "Type a song, an artist or an album, then press search."
                             found.isNotEmpty() -> null
                             searching || answers.isEmpty() -> "searching…"
                             troubled.size == answers.size -> null
-                            query.isBlank() -> "Type a song, an artist or an album."
-                            else -> "Nothing found for \"$query\"."
+                            request.query.isBlank() -> "Type a song, an artist or an album."
+                            else -> "Nothing found for \"${request.query}\"."
                         }
                         note?.let { BasicText(it, style = RelayType.Metadata, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
+                        if (request == null) {
+                            TransportAction("BROWSE SOURCES", "Show what the sources offer without a search", true, { asked = "" }, Modifier.padding(horizontal = 16.dp))
+                        }
                     }
                 }
                 items(troubled, key = { "trouble:${it.extensionId}" }) { answer ->
-                    SourceTrouble(answer, onOpen = { onOpenSource(answer.extensionId) }, onRetry = { onSearch(request) })
+                    SourceTrouble(answer, onOpen = { onOpenSource(answer.extensionId) }, onRetry = { request?.let(onSearch) })
                 }
                 items(found, key = { trackKey(it.track) }) { song ->
                     val track = song.track
@@ -154,7 +181,7 @@ internal fun SourceSearchScreen(
                         if (searching) "LOADING" else "LOAD MORE",
                         "Load more songs",
                         !searching,
-                        { onSearch(request.copy(extensionId = source ?: request.extensionId, page = 2)) },
+                        { request?.let { onSearch(it.copy(extensionId = source ?: it.extensionId, page = 2)) } },
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     )
                 }

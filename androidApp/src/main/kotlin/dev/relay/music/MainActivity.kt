@@ -114,6 +114,7 @@ import dev.relay.music.platform.UserMessenger
 import androidx.lifecycle.Lifecycle
 import dev.relay.music.playback.insertInQueue
 import dev.relay.music.metadata.MusicBrainzApi
+import dev.relay.music.metadata.loadCoversOnline
 import dev.relay.music.metadata.credits
 import dev.relay.music.host.songFileInfo
 import dev.relay.music.model.SongInfo
@@ -794,6 +795,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        loadCoversOnline(this)
         dev.relay.music.ui.RelayPresentation.assetResolver = { packId, token -> themeAssets.resolve(packId, token) }
         colourSystemBars(lightIcons = true)
         AutomaticBackupFailureStore.consume(this)?.let { message ->
@@ -1868,7 +1870,7 @@ class MainActivity : ComponentActivity() {
                     status = SourceAccountStatus.SIGNED_OUT,
                     message = null,
                 ))
-                extensionSources.clearOrigins()
+                extensionSources.forget(extensionId)
                 ExtensionStreamResolver.clearCache()
             }
             return
@@ -1987,7 +1989,7 @@ class MainActivity : ComponentActivity() {
                     providerName = outcome.providerName,
                     status = SourceAccountStatus.CONNECTED,
                 ))
-                extensionSources.clearOrigins()
+                extensionSources.forget(outcome.extensionId)
                 ExtensionStreamResolver.clearCache()
                 messenger.info("Signed in to ${outcome.providerName}.", longLength = true)
             }
@@ -2049,7 +2051,7 @@ class MainActivity : ComponentActivity() {
                         providerName = outcome.providerName,
                         status = SourceAccountStatus.CONNECTED,
                     ))
-                    extensionSources.clearOrigins()
+                    extensionSources.forget(outcome.extensionId)
                     ExtensionStreamResolver.clearCache()
                     messenger.info("Signed in to ${outcome.providerName}.", longLength = true)
                 }

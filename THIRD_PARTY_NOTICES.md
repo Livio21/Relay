@@ -16,7 +16,7 @@ relicenses these dependencies.
 | androidx.room3:room3-runtime / room3-compiler | 3.0.0 | Apache-2.0 |
 | androidx.work:work-runtime-ktx | 2.11.2 | Apache-2.0 |
 | androidx.compose.ui:ui-tooling / ui-tooling-preview | 1.11.4 | Apache-2.0 |
-| io.coil-kt.coil3:coil-compose | 3.5.0 | Apache-2.0 |
+| io.coil-kt.coil3:coil-compose / coil-network-ktor3 | 3.5.0 | Apache-2.0 |
 | io.ktor:ktor-client-* / ktor-serialization-kotlinx-json | 3.5.1 | Apache-2.0 |
 | org.jetbrains.compose.* (Compose Multiplatform) | 1.11.1 | Apache-2.0 |
 | org.jetbrains.kotlinx:kotlinx-coroutines-core / -android | 1.11.0 | Apache-2.0 |

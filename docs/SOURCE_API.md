@@ -54,6 +54,8 @@ How Relay searches, with or without it:
 - Songs that fit the words better come first. Among equals your order stays, so return your best match first.
 - The same song from several sources is shown once, by title, artist and length. Return `durationMs` and `album` when you have them.
 - `getListings()` is called for an empty search only.
+- Relay asks when the user presses search, not while they type, and keeps an answer for 10 minutes.
+- When your service answers that it gets too many requests, throw an error that says `HTTP 429` and, if you know it, the wait, such as "Try again in 45 seconds". Relay then leaves the source alone for that long, or for a minute without a wait.
 
 ## Browser accounts (API level 3)
 

@@ -1,5 +1,6 @@
 package dev.relay.music.extension
 
+import android.os.SystemClock
 import dev.relay.music.model.Track
 import dev.relay.music.settings.AudioQuality
 import dev.relay.music.source.api.RelaySourceAccountSpec
@@ -22,11 +23,14 @@ internal class ExtensionSourceCoordinator(
     private val accounts: ExtensionAccountManager,
     private val audioQuality: () -> AudioQuality,
 ) {
-    private val origins = ConcurrentHashMap<String, LoadedRelaySource>()
+    private val origins: MutableMap<String, LoadedRelaySource> = ConcurrentHashMap()
+    private val memory = SourceMemory<KeptAnswer>(SystemClock::elapsedRealtime)
 
     /**
      * Asks every entry side by side and hands each one's answer to [onAnswer] as it comes, so a
-     * slow source holds nothing up. For a further page, [shown] says where each source is.
+     * slow source holds nothing up. For a further page, [shown] says where each source is. What a
+     * source answered a moment ago is handed over again without asking it, and one that said it is
+     * asked too often is left alone for a while.
      * Returns the sources that broke the contract, for the host to disable.
      */
     suspend fun query(
@@ -39,11 +43,43 @@ internal class ExtensionSourceCoordinator(
         val turns = Semaphore(SOURCES_AT_ONCE)
         entries.map { (installed, entry) ->
             async {
-                val outcome = turns.withPermit { ask(installed, entry, request, shown) }
+                val outcome = turns.withPermit { answerOf(installed, entry, request, shown) }
                 onAnswer(outcome.answer(entry), outcome.results)
                 outcome.failures.filter { it.contractViolation }
             }
         }.awaitAll().flatten()
+    }
+
+    private suspend fun answerOf(
+        installed: InstalledExtension,
+        entry: ExtensionCatalogEntry,
+        request: SourceBrowseRequest,
+        shown: List<ExtensionSourceResults>,
+    ): SourceOutcome {
+        val question = SourceQuestion(
+            extensionId = entry.id,
+            version = entry.version,
+            // The same question, whether all sources were asked or this one alone.
+            request = request.copy(query = request.query.trim(), extensionId = null),
+            pages = if (request.appendsResults) shown.filter { it.extensionId == entry.id }.associate { it.sourceKey to it.page } else emptyMap(),
+            settings = storedSettings(entry.id),
+            quality = audioQuality(),
+        )
+        memory.answerTo(question)?.let { kept ->
+            origins.putAll(kept.origins)
+            return SourceOutcome(kept.results, emptyList())
+        }
+        memory.pauseLeft(entry.id)?.let { left ->
+            val waiting = IllegalStateException(pauseMessage(entry.name, left))
+            return SourceOutcome(emptyList(), listOf(SourceQueryFailure(installed, entry.name, waiting, contractViolation = false)))
+        }
+        val outcome = ask(installed, entry, request, shown)
+        outcome.failures.mapNotNull { askedToWaitMs(it.error.message) }.maxOrNull()?.let { memory.pause(entry.id, it) }
+        if (outcome.failures.isEmpty()) {
+            val from = outcome.results.flatMap { it.tracks }.mapNotNull { track -> origins[track.key]?.let { track.key to it } }
+            memory.keep(question, KeptAnswer(outcome.results, from.toMap()))
+        }
+        return outcome
     }
 
     private suspend fun ask(
@@ -136,7 +172,11 @@ internal class ExtensionSourceCoordinator(
         )
     }
 
-    fun clearOrigins() = origins.clear()
+    /** After signing in or out, when what this extension answered may no longer hold. */
+    fun forget(extensionId: String) {
+        origins.keys.removeAll { it.startsWith("extension:$extensionId:") }
+        memory.forget(extensionId)
+    }
 
     /**
      * Applies a valid token before source work. An account source without a token is skipped
@@ -309,6 +349,9 @@ internal data class SourceQueryFailure(
     val error: Throwable,
     val contractViolation: Boolean,
 )
+
+/** An answer to give again, with the source of each song that needs no account. */
+private class KeptAnswer(val results: List<ExtensionSourceResults>, val origins: Map<String, LoadedRelaySource>)
 
 /** What one extension came back with. */
 private class SourceOutcome(
