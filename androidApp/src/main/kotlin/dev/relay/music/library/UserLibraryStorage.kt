@@ -311,6 +311,9 @@ data class RelaySettingsEntity(
     val hapticIntensity: String = HapticIntensity.MEDIUM.name,
     /** The user's own look on top of the theme; null until they change something. */
     val appearanceJson: String? = null,
+    /** These two are about this device, so backups leave them out. */
+    val extraFoldersJson: String = "[]",
+    val setupSeen: Boolean = false,
 ) {
     fun asSettings() = RelaySettings(
         schemaVersion = RELAY_SETTINGS_SCHEMA_VERSION,
@@ -349,6 +352,8 @@ data class RelaySettingsEntity(
         hapticIntensity = HapticIntensity.entries.firstOrNull { it.name == hapticIntensity } ?: HapticIntensity.MEDIUM,
         wallpaperPreset = wallpaperPresetJson?.let(::decodeWallpaperPreset)?.preset ?: legacyWallpaperPreset(),
         appearance = appearanceJson?.let(::decodeAppearance) ?: Appearance(),
+        extraFolderUris = org.json.JSONArray(extraFoldersJson).let { json -> List(json.length(), json::getString) },
+        setupSeen = setupSeen,
     )
 
     private fun legacyWallpaperPreset(): WallpaperPreset {
@@ -1148,6 +1153,8 @@ private fun mergeRestoredSettings(
         id = 0,
         schemaVersion = RELAY_SETTINGS_SCHEMA_VERSION,
         storageRootUri = current.storageRootUri,
+        extraFoldersJson = current.extraFoldersJson,
+        setupSeen = current.setupSeen,
     )
 }
 
@@ -1338,7 +1345,7 @@ private const val MAX_SETTINGS_JSON_CHARS = 256 * 1024
         OfflineDownloadEntity::class,
         SyncConflictEntity::class,
     ],
-    version = 36,
+    version = 37,
     exportSchema = false,
 )
 abstract class UserLibraryDatabase : RoomDatabase() {
@@ -1354,7 +1361,7 @@ object UserLibraryStore {
             context.applicationContext,
             UserLibraryDatabase::class.java,
             "user_library.db",
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36).build().also { database = it }
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37).build().also { database = it }
     }
 
     private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -1635,6 +1642,15 @@ object UserLibraryStore {
             }
         }
     }
+
+    internal val MIGRATION_36_37 = object : Migration(36, 37) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("ALTER TABLE relay_settings ADD COLUMN extraFoldersJson TEXT NOT NULL DEFAULT '[]'")
+            connection.execSQL("ALTER TABLE relay_settings ADD COLUMN setupSeen INTEGER NOT NULL DEFAULT 0")
+            // Whoever has a folder already set Relay up by hand.
+            connection.execSQL("UPDATE relay_settings SET setupSeen = 1 WHERE storageRootUri IS NOT NULL")
+        }
+    }
 }
 
 class RoomSettingsStore(private val dao: UserLibraryDao) : SettingsStore {
@@ -1691,6 +1707,8 @@ class RoomSettingsStore(private val dao: UserLibraryDao) : SettingsStore {
                 wallpaperSoundReactive = settings.wallpaperPreset.soundReactive,
                 wallpaperPresetJson = wallpaperPresetJson,
                 appearanceJson = encodeAppearance(settings.appearance),
+                extraFoldersJson = org.json.JSONArray(settings.extraFolderUris).toString(),
+                setupSeen = settings.setupSeen,
             ),
         )
         _settings.value = settings.copy(themePacks = dev.relay.music.extension.mergedThemePacks(settings.themePacks))

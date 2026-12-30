@@ -57,6 +57,9 @@ enum class HostFeature {
     MUSIC_FOLDER,
 }
 
+/** A folder that adds its songs to the library beside Relay's own. */
+data class MusicFolder(val uri: String, val name: String, val reachable: Boolean = true)
+
 /** Everything Relay renders. Platform hosts assemble this from their own services and storage. */
 data class RelayAppState(
     val tracks: List<Track>,
@@ -67,6 +70,11 @@ data class RelayAppState(
      */
     val livePositionMs: (() -> Long)? = null,
     val library: LibraryUiState,
+    /** Relay's own folder in words, or null before one is chosen. */
+    val mainFolderName: String? = null,
+    val extraFolders: List<MusicFolder> = emptyList(),
+    /** Whether the first setup covers the app. */
+    val setupOpen: Boolean = false,
     val favoriteTrackKeys: Set<String>,
     val trackFlags: Map<String, TrackFlags>,
     val settings: RelaySettings,
@@ -199,6 +207,12 @@ data class RelayAppActions(
     val onDeleteTracks: ((List<Track>) -> Unit)? = null,
     val onResumeQueueChange: (Boolean) -> Unit,
     val onChooseStorageRoot: () -> Unit,
+    /** Null where Relay reads one folder only. */
+    val onAddMusicFolder: (() -> Unit)? = null,
+    val onRemoveMusicFolder: (String) -> Unit = {},
+    val onFinishSetup: () -> Unit = {},
+    /** Null where there is no setup. */
+    val onRunSetup: (() -> Unit)? = null,
     val onBackupExport: () -> Unit,
     val onBackupImport: () -> Unit,
     val onSyncExport: (() -> Unit)? = null,

@@ -32,6 +32,21 @@ class UserLibraryMigrationTest {
         assertTrue(moved.all { it.startsWith("UPDATE ") && "WHERE" in it })
     }
 
+    @Test
+    fun version37SkipsTheSetupForWhoeverHasAFolder() {
+        val statements = mutableListOf<String>()
+        runBlocking { UserLibraryStore.MIGRATION_36_37.migrate(recording(statements)) }
+
+        assertEquals(
+            listOf(
+                "ALTER TABLE relay_settings ADD COLUMN extraFoldersJson TEXT NOT NULL DEFAULT '[]'",
+                "ALTER TABLE relay_settings ADD COLUMN setupSeen INTEGER NOT NULL DEFAULT 0",
+                "UPDATE relay_settings SET setupSeen = 1 WHERE storageRootUri IS NOT NULL",
+            ),
+            statements,
+        )
+    }
+
     private fun recording(statements: MutableList<String>): SQLiteConnection {
         val statement = fake<SQLiteStatement> { name, _ -> if (name == "step") false else null }
         return fake { name, arguments ->

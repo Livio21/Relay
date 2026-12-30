@@ -5,6 +5,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
+import androidx.documentfile.provider.DocumentFile
 import dev.relay.music.model.Track
 import dev.relay.music.source.MusicSource
 import java.io.File
@@ -16,7 +17,10 @@ import kotlinx.coroutines.withContext
 
 class LocalMusicSource(
     private val context: Context,
-    private val storageRootUri: () -> Uri?,
+    /** Relay's own folder. It also holds the downloads, the backups and sync. */
+    private val mainFolder: () -> Uri?,
+    /** Folders that only add their songs to the library. */
+    private val extraFolders: () -> List<Uri> = { emptyList() },
 ) : MusicSource {
     override val id = ID
     override val displayName = "Relay music"
@@ -24,38 +28,65 @@ class LocalMusicSource(
     /** Kept between starts. The phone's own backup leaves it out, as another phone has other files. */
     private val saved = RememberedSongs(FileSystem.SYSTEM, File(context.noBackupFilesDir, "library.json").toOkioPath())
 
+    /** The added folders that couldn't be read the last time, such as one on a card that is out. */
+    @Volatile
+    var awayFolders: Set<Uri> = emptySet()
+        private set
+
+    /** Whether the song's folder is only away, so that the song is not gone. */
+    fun isAway(track: Track): Boolean = awayFolders.any { track.isIn(it) }
+
     /** The songs as they were last read, without looking at the files, or none for another folder. */
     suspend fun remembered(): List<Track> = withContext(Dispatchers.IO) {
-        saved.songs(storageRootUri().toString()).values.sortedBy { it.title.lowercase() }
+        val folders = listOfNotNull(mainFolder()) + extraFolders()
+        saved.songs(mainFolder().toString()).values.filter { song -> folders.any { song.isIn(it) } }.sortedBy { it.title.lowercase() }
     }
 
     /** Only files that are new or changed since the last time are opened. */
     override suspend fun tracks(): List<Track> = withContext(Dispatchers.IO) {
-        val rootUri = storageRootUri() ?: return@withContext emptyList()
-        val musicDirectory = RelayStorage.musicDirectory(context, rootUri)
-            ?: error("Relay storage folder is unavailable. Choose it again in Settings.")
-        val downloadsDirectory = RelayStorage.downloadsDirectory(context, rootUri)
-        val files = listOfNotNull(musicDirectory, downloadsDirectory).flatMap { songFiles(it.uri) }.distinctBy { it.uri }
-        val known = saved.songs(rootUri.toString())
-        val readInFull = saved.readInFull
-        val firstTime = files.none { it.uri.toString() in known }
-        val now = System.currentTimeMillis()
-        val songs = files.mapNotNull { file ->
-            val before = known[file.uri.toString()]
-            val song = before?.takeIf { it.sourceRevision == file.revision && it.hasItsCover() && (it.releaseDate != null || readInFull) } ?: read(file) ?: return@mapNotNull null
-            song.copy(addedAtEpochMs = addedAt(before != null, before?.addedAtEpochMs, file.modifiedMs, firstTime, now))
+        val main = mainFolder() ?: return@withContext emptyList()
+        if (!main.isReadableFolder()) throw SecurityException("The Relay folder can't be read.")
+        // A song in two of the folders is one song, and it belongs to the first of them.
+        val seen = mutableSetOf<Pair<String?, String>>()
+        val away = mutableSetOf<Uri>()
+        val files = (listOf(main) + extraFolders()).map { folder ->
+            val found = if (folder == main) {
+                songFiles(folder, skipped = RelayStorage.foldersWithoutMusic)
+            } else {
+                runCatching { if (folder.isReadableFolder()) songFiles(folder) else null }.getOrNull() ?: emptyList<SongFile>().also { away += folder }
+            }
+            found.filter { seen.add(it.uri.authority to DocumentsContract.getDocumentId(it.uri)) }
         }
-        saved.keep(rootUri.toString(), songs)
+        awayFolders = away
+        val known = saved.songs(main.toString())
+        val readInFull = saved.readInFull
+        val now = System.currentTimeMillis()
+        val songs = files.flatMap { inFolder ->
+            val firstTime = inFolder.none { it.uri.toString() in known }
+            inFolder.mapNotNull { file ->
+                val before = known[file.uri.toString()]
+                val song = before?.takeIf { it.sourceRevision == file.revision && it.hasItsCover() && (it.releaseDate != null || readInFull) } ?: read(file) ?: return@mapNotNull null
+                song.copy(addedAtEpochMs = addedAt(before != null, before?.addedAtEpochMs, file.modifiedMs, firstTime, now))
+            }
+        }
+        // What is only away keeps the date it was added for when it comes back.
+        saved.keep(main.toString(), songs + known.values.filter(::isAway))
         songs.sortedBy { it.title.lowercase() }
     }
+
+    private fun Uri.isReadableFolder() = DocumentFile.fromTreeUri(context, this)?.let { it.isDirectory && it.canRead() } == true
+
+    /** Android puts the picked folder's own address in front of the address of every file in it. */
+    private fun Track.isIn(folder: Uri) = id.startsWith("$folder/document/")
 
     private class SongFile(val uri: Uri, val modifiedMs: Long, size: Long) {
         val revision = "$modifiedMs:$size"
     }
 
     /** Asks for a whole folder at once. Asking file by file takes many times longer in a large library. */
-    private fun songFiles(root: Uri): List<SongFile> {
-        val pending = ArrayDeque<Uri>().apply { add(root) }
+    private fun songFiles(tree: Uri, skipped: Set<String> = emptySet()): List<SongFile> {
+        val top = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        val pending = ArrayDeque<Uri>().apply { add(top) }
         return buildList {
             while (pending.isNotEmpty()) {
                 val folder = pending.removeLast()
@@ -74,7 +105,7 @@ class LocalMusicSource(
                         val name = it.getString(1)
                         val type = it.getString(2)
                         when {
-                            type == DocumentsContract.Document.MIME_TYPE_DIR -> pending.add(uri)
+                            type == DocumentsContract.Document.MIME_TYPE_DIR -> if (folder != top || name !in skipped) pending.add(uri)
                             // An interrupted download is not music, whatever its extension says.
                             name != null && RelayStorage.isPartialDownloadName(name) -> Unit
                             type?.startsWith("audio/") == true || name.isAudioFileName() -> add(SongFile(uri, it.getLong(3), it.getLong(4)))

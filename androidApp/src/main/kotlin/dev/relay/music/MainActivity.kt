@@ -252,7 +252,9 @@ private const val MINUTE_MS = 60_000L
 
 class MainActivity : ComponentActivity() {
     private val activityScope = MainScope()
-    private val localMusicSource by lazy { LocalMusicSource(this) { relaySettings.storageRootUri?.toUri() } }
+    private val localMusicSource by lazy {
+        LocalMusicSource(this, { relaySettings.storageRootUri?.toUri() }, { relaySettings.extraFolderUris.map { it.toUri() } })
+    }
     private val playerEngine by lazy { AndroidPlayerEngine(this) }
     private val lastFmApi by lazy { LastFmApi(BuildKeys.LASTFM_API_KEY, BuildKeys.LASTFM_SHARED_SECRET) }
     private val lastFmStore by lazy { AndroidAccountStore(this, TrackingPlace.LAST_FM) }
@@ -309,6 +311,8 @@ class MainActivity : ComponentActivity() {
     private var sourceSearchJob: Job? = null
     private var tracks by mutableStateOf(emptyList<Track>())
     private var libraryState by mutableStateOf<LibraryUiState>(LibraryUiState.StorageRequired)
+    private var awayFolders by mutableStateOf(emptySet<Uri>())
+    private var setupOpen by mutableStateOf(false)
     private var favoriteTrackKeys by mutableStateOf(emptySet<String>())
     private var trackFlags by mutableStateOf(emptyMap<String, TrackFlags>())
     private var relaySettings by mutableStateOf(RelaySettings())
@@ -744,9 +748,12 @@ class MainActivity : ComponentActivity() {
                 check(withContext(Dispatchers.IO) { RelayStorage.prepare(this@MainActivity, uri) }) {
                     "Relay could not create its folders here."
                 }
+                // An added folder that lies in the new main one is read with it.
+                val (inside, kept) = relaySettings.extraFolderUris.partition { RelayStorage.covers(uri, it.toUri()) }
                 withContext(Dispatchers.IO) {
-                    settingsStore.save(relaySettings.copy(storageRootUri = uri.toString()))
+                    settingsStore.save(relaySettings.copy(storageRootUri = uri.toString(), extraFolderUris = kept))
                 }
+                inside.filter { it != uri.toString() }.forEach { releaseFolder(it.toUri()) }
                 AutomaticBackupScheduler.update(this@MainActivity, relaySettings.backupSchedule)
             }
             messenger.info(
@@ -761,18 +768,73 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Adds a folder's songs beside the main folder, which keeps the downloads, backups and sync. */
+    private val musicFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        uri ?: return@registerForActivityResult
+        val main = relaySettings.storageRootUri?.toUri() ?: return@registerForActivityResult
+        val name = RelayStorage.folderName(uri)
+        if (uri.toString() != main.toString() && uri.toString() !in relaySettings.extraFolderUris &&
+            (listOf(main) + relaySettings.extraFolderUris.map { it.toUri() }).any { RelayStorage.covers(it, uri) }
+        ) {
+            messenger.info("The songs in $name are already in your library.", longLength = true)
+            return@registerForActivityResult
+        }
+        if (uri == main) {
+            messenger.info("$name is already your main folder.")
+            return@registerForActivityResult
+        }
+        activityScope.launch {
+            val result = runCatching {
+                // Writing is only for changing song details, so a folder that can only be read is fine too.
+                runCatching {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }.getOrElse { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                val (inside, kept) = relaySettings.extraFolderUris.partition { RelayStorage.covers(uri, it.toUri()) }
+                withContext(Dispatchers.IO) { settingsStore.save(relaySettings.copy(extraFolderUris = kept + uri.toString())) }
+                inside.filter { it != uri.toString() }.forEach { releaseFolder(it.toUri()) }
+            }
+            messenger.info(if (result.isSuccess) "$name was added to your library." else "Could not use that folder.")
+            if (result.isSuccess) refreshLibrary()
+        }
+    }
+
+    /** Takes a folder out of the library. Its files stay on the phone. */
+    private fun removeMusicFolder(folder: String) {
+        if (folder !in relaySettings.extraFolderUris) return
+        activityScope.launch {
+            withContext(Dispatchers.IO) { settingsStore.save(relaySettings.copy(extraFolderUris = relaySettings.extraFolderUris - folder)) }
+            releaseFolder(folder.toUri())
+            messenger.info("${RelayStorage.folderName(folder.toUri())} was taken out of your library.")
+            refreshLibrary()
+        }
+    }
+
+    private fun releaseFolder(folder: Uri) {
+        val held = contentResolver.persistedUriPermissions.firstOrNull { it.uri == folder } ?: return
+        val flags = (if (held.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+            (if (held.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+        runCatching { contentResolver.releasePersistableUriPermission(folder, flags) }
+    }
+
+    private fun finishSetup() {
+        setupOpen = false
+        if (relaySettings.setupSeen) return
+        activityScope.launch(Dispatchers.IO) { settingsStore.save(relaySettings.copy(setupSeen = true)) }
+    }
+
     private suspend fun offerFoundBackup(folder: Uri) {
         val found = backupRestore.newestBackup(folder) ?: return
         val day = android.text.format.DateUtils.formatDateTime(
             this, found.savedAtEpochMs, android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_MONTH,
         )
-        relayMessages.ask(
-            RelayQuestion(
-                "Found a backup from $day",
-                "This folder has a Relay backup. Do you want to restore it? You can choose what to bring back.",
-                yes = "RESTORE",
-                no = "NOT NOW",
-            ) { chooseRestoreSections(found.contents) },
+        chooseRestoreSections(
+            found.contents,
+            title = "Found a backup from $day",
+            text = "Do you want to restore it? Choose what to bring back.",
+            yes = "RESTORE",
+            no = "NOT NOW",
         )
     }
 
@@ -788,7 +850,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             result.fold(
-                onSuccess = ::chooseRestoreSections,
+                onSuccess = { chooseRestoreSections(it) },
                 onFailure = {
                     messenger.info("Backup is invalid or could not be read.", longLength = true)
                 },
@@ -898,6 +960,12 @@ class MainActivity : ComponentActivity() {
                     playback = playbackState,
                     livePositionMs = livePositionMs,
                     library = libraryState,
+                    mainFolderName = relaySettings.storageRootUri?.let { RelayStorage.folderName(it.toUri()) },
+                    extraFolders = relaySettings.extraFolderUris.map { folder ->
+                        val uri = folder.toUri()
+                        MusicFolder(folder, RelayStorage.folderName(uri), reachable = uri !in awayFolders)
+                    },
+                    setupOpen = setupOpen,
                     favoriteTrackKeys = favoriteTrackKeys,
                     trackFlags = trackFlags,
                     settings = relaySettings,
@@ -965,6 +1033,10 @@ class MainActivity : ComponentActivity() {
                     onDeleteTracks = ::deleteTracks,
                     onResumeQueueChange = ::setResumeQueue,
                     onChooseStorageRoot = { storageRootLauncher.launch(null) },
+                    onAddMusicFolder = { musicFolderLauncher.launch(null) },
+                    onRemoveMusicFolder = ::removeMusicFolder,
+                    onFinishSetup = ::finishSetup,
+                    onRunSetup = { setupOpen = true },
                     onBackupExport = ::exportBackup,
                     onBackupImport = { backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                     onSyncExport = ::exportSync,
@@ -1217,6 +1289,7 @@ class MainActivity : ComponentActivity() {
                 // What the library held last time is there at once; the files are looked at after it.
                 if (tracks.isEmpty()) localMusicSource.remembered().takeIf { it.isNotEmpty() }?.let { showSongs(it) }
                 val sourceTracks = localMusicSource.tracks()
+                awayFolders = localMusicSource.awayFolders
                 showSongs(sourceTracks)
                 forgetMissingSongs()
                 withContext(Dispatchers.IO) {
@@ -1261,6 +1334,7 @@ class MainActivity : ComponentActivity() {
         activityScope.launch {
             settingsStore.load()
             relaySettings = settingsStore.settings.value
+            setupOpen = !relaySettings.setupSeen
             val cachedCatalogs = withContext(Dispatchers.IO) {
                 relaySettings.trustedRepositories.mapNotNull { repository ->
                     repositoryCatalogClient.cachedCatalog(repository)?.let { repository.id to it.extensions }
@@ -1386,7 +1460,7 @@ class MainActivity : ComponentActivity() {
     private fun forgetMissingSongs() {
         val state = playerEngine.state.value
         val there = tracks.mapTo(mutableSetOf()) { it.key() }
-        val gone = state.queue.filter { it.sourceId == localMusicSource.id && it.key() !in there }.mapTo(mutableSetOf()) { it.key() }
+        val gone = state.queue.filter { it.sourceId == localMusicSource.id && it.key() !in there && !localMusicSource.isAway(it) }.mapTo(mutableSetOf()) { it.key() }
         if (state.isPlaying) state.currentTrack?.let { gone -= it.key() }
         val edit = removeAllFromQueue(state.queue, state.currentIndex, gone) ?: return
         applyQueueEdit(edit, state.isPlaying, state.positionMs, keepPosition = state.currentTrack?.key() !in gone)
@@ -2135,18 +2209,27 @@ class MainActivity : ComponentActivity() {
     private fun chooseBackupSections(
         title: String,
         available: Set<RelayBackupSection>,
+        text: String = "Choose what goes in.",
+        yes: String = "CONTINUE",
+        no: String = "CANCEL",
         onSelected: (Set<RelayBackupSection>) -> Unit,
     ) {
         val ordered = RelayBackupSection.entries.filter(available::contains)
         relayMessages.ask(
-            RelayQuestion(title, "Choose what goes in.", yes = "CONTINUE", choices = ordered.map { it.displayName }) { ticked ->
+            RelayQuestion(title, text, yes = yes, no = no, choices = ordered.map { it.displayName }) { ticked ->
                 onSelected(ticked.mapTo(mutableSetOf(), ordered::get))
             },
         )
     }
 
-    private fun chooseRestoreSections(contents: RelayBackupContents) {
-        chooseBackupSections("Restore backup", contents.sections) { selected ->
+    private fun chooseRestoreSections(
+        contents: RelayBackupContents,
+        title: String = "Restore backup",
+        text: String = "Choose what to bring back.",
+        yes: String = "CONTINUE",
+        no: String = "CANCEL",
+    ) {
+        chooseBackupSections(title, contents.sections, text, yes, no) { selected ->
             activityScope.launch {
                 backupRestore.buildRestorePlan(contents, selected, ::isPackageInstalled)
                     .fold(

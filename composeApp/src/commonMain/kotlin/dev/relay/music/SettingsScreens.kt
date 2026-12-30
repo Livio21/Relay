@@ -167,6 +167,8 @@ internal fun SettingsScreen(
     onOpenAlbumWallpaperPicker: (() -> Unit)? = null,
     supportsAudioQuality: Boolean = false,
     features: Set<HostFeature> = HostFeature.entries.toSet(),
+    folders: MusicFolders = MusicFolders(),
+    onRunSetup: (() -> Unit)? = null,
 ) {
     if (submenu == null) {
         Column(modifier = Modifier.pageScroll().padding(vertical = 16.dp)) {
@@ -185,6 +187,7 @@ internal fun SettingsScreen(
                 }
                 if (offered) SettingsMenuItem(item.title) { onOpenSubmenu(item) }
             }
+            onRunSetup?.let { SettingsMenuItem("run setup again", "Run the first setup again", it) }
         }
         return
     }
@@ -211,7 +214,7 @@ internal fun SettingsScreen(
                 MetadataSettings(incompleteTrackCount, metadataFillProgress, onFillMetadata, onReviewIncomplete)
             }
             SettingsSubmenu.STORAGE -> {
-                StorageSettings(settings, settings.storageRootUri != null, onChooseStorageRoot, offlineDownloads, onDeleteDownload, onDeleteAllDownloads, onDownloadLimitChange, onDownloadAutoCleanupChange, onEvictExceededDownloads, songsToFixCount, songFixProgress, onFixSongDetails, HostFeature.DOWNLOADS in features, HostFeature.MUSIC_FOLDER in features)
+                StorageSettings(settings, settings.storageRootUri != null, onChooseStorageRoot, offlineDownloads, onDeleteDownload, onDeleteAllDownloads, onDownloadLimitChange, onDownloadAutoCleanupChange, onEvictExceededDownloads, songsToFixCount, songFixProgress, onFixSongDetails, HostFeature.DOWNLOADS in features, HostFeature.MUSIC_FOLDER in features, folders)
             }
             SettingsSubmenu.BACKUP -> {
                 BackupSettings(settings, onBackupExport, onBackupImport, onBackupScheduleChange, onAutoBackupExpiryChange)
@@ -336,13 +339,13 @@ private fun LanDiscoveryControls(
 }
 
 @Composable
-internal fun SettingsMenuItem(label: String, onClick: () -> Unit) {
+internal fun SettingsMenuItem(label: String, description: String = "Open $label settings", onClick: () -> Unit) {
     val style = RelayType.HeroArtist.copy(fontSize = 26.sp, lineHeight = 28.sp, color = RelayColors.Paper)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .semantics { contentDescription = "Open $label settings" }
+            .semantics { contentDescription = description }
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1041,6 +1044,40 @@ internal fun fadeLabel(durationMs: Int): String = if (durationMs == 0) "OFF" els
 
 internal fun levelLabel(levelMb: Int): String = "${if (levelMb > 0) "+" else ""}${levelMb / 100} DB"
 
+/** The folders music comes from: Relay's own, and the ones that only add their songs. */
+internal class MusicFolders(
+    val mainName: String? = null,
+    val extra: List<MusicFolder> = emptyList(),
+    /** Null where Relay reads one folder only. */
+    val onAdd: (() -> Unit)? = null,
+    val onRemove: (String) -> Unit = {},
+)
+
+@Composable
+internal fun ExtraFolders(folders: MusicFolders) {
+    val add = folders.onAdd ?: return
+    if (folders.extra.isEmpty()) {
+        BasicText("Add other folders whose songs should be in your library too. Your main folder stays as it is.", style = RelayType.Metadata)
+    }
+    folders.extra.forEach { folder ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                BasicText(folder.name, style = RelayType.Track)
+                if (!folder.reachable) BasicText("Relay can't read this folder right now.", style = RelayType.Metadata.copy(color = RelayColors.Danger))
+            }
+            AskButton(
+                "REMOVE",
+                "Take ${folder.name} out of the library",
+                "remove ${folder.name}?",
+                "Its songs leave your library. The files stay on your phone.",
+                "REMOVE",
+                onYes = { folders.onRemove(folder.uri) },
+            )
+        }
+    }
+    TransportAction("ADD FOLDER", "Add another music folder", true, add, Modifier.fillMaxWidth().padding(top = 12.dp))
+}
+
 internal val EQUALIZER_BAND_LABELS = listOf("LOW", "LOW MID", "MID", "HIGH MID", "HIGH")
 
 @Composable
@@ -1059,6 +1096,7 @@ internal fun StorageSettings(
     onFixSongDetails: () -> Unit = {},
     downloadsMusic: Boolean = true,
     choosesFolder: Boolean = true,
+    folders: MusicFolders = MusicFolders(),
 ) {
     val totalDownloadBytes = downloads.sumOf { it.sizeBytes }
     val limitGb = settings.downloadStorageLimitGb
@@ -1069,7 +1107,7 @@ internal fun StorageSettings(
         BasicText(
             if (!choosesFolder) "Relay plays the songs in its own folder. In the Files app it is under On My iPhone, and songs you put there show up here."
             else if (!downloadsMusic) "Relay lists and plays the music in this folder and the folders inside it."
-            else if (hasStorageRoot) "Relay indexes music and downloads here. Sync and backups remain separate." else "Choose a Relay folder for music, downloads, sync, and backups.",
+            else if (hasStorageRoot) "Relay plays the songs in ${folders.mainName ?: "this folder"} and the folders inside it. Downloads, backups and sync files are saved here too." else "Choose a Relay folder for music, downloads, sync, and backups.",
             style = RelayType.Metadata,
         )
         TransportAction(
@@ -1079,6 +1117,10 @@ internal fun StorageSettings(
             onChooseStorageRoot,
             Modifier.fillMaxWidth().padding(top = 16.dp),
         )
+        if (hasStorageRoot && folders.onAdd != null) {
+            SettingsHeading("MORE MUSIC FOLDERS", top = 24.dp)
+            ExtraFolders(folders)
+        }
         if (!downloadsMusic) return@Column
 
         PickerRow(

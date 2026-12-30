@@ -326,7 +326,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
         val menuOpen = sectionMenu.open
         val alreadyBack = flow.swipedBack || flow.spent
         val canGoBack = navigation.canGoBack || alreadyBack
-        val pullsBack = closeNewest == null && !menuOpen && swipesBack && depth > 0 && !reduceMotion && !destination.wallpaperEditorOpen
+        val pullsBack = closeNewest == null && !menuOpen && swipesBack && depth > 0 && !reduceMotion && !destination.wallpaperEditorOpen && !state.setupOpen
         SideEffect {
             actions.onBackActionChanged(
                 when {
@@ -373,8 +373,14 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                 state.depthAddOn?.installed == true && state.settings.appearance.depthSource == DepthSource.DEPTH_ANYTHING
             },
         ) {
-            BeatEffects(state.settings.appearance, shown = destination.showsPlayer && !destination.wallpaperEditorOpen)
+            BeatEffects(state.settings.appearance, shown = destination.showsPlayer && !destination.wallpaperEditorOpen && !state.setupOpen)
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        if (state.setupOpen) {
+            SetupScreen(state, actions)
+            MessageLine(messages, Modifier.align(Alignment.BottomCenter).padding(bottom = SETUP_BAR + 12.dp))
+            MessageQuestion(messages)
+            return@BoxWithConstraints
+        }
         if (destination.wallpaperEditorOpen) {
             WallpaperEditorScreen(
                 initial = state.settings.wallpaperPreset,
@@ -990,6 +996,8 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                         )
                     },
                     onOpenAlbumWallpaperPicker = actions.onOpenAlbumWallpaperPicker,
+                    folders = MusicFolders(state.mainFolderName, state.extraFolders, actions.onAddMusicFolder, actions.onRemoveMusicFolder),
+                    onRunSetup = actions.onRunSetup,
                     submenu = page.settingsSubmenu,
                     onOpenSubmenu = { submenu ->
                         navigateTo(page.copy(view = SETTINGS_VIEW, settingsSubmenu = submenu))

@@ -65,6 +65,7 @@ import dev.relay.music.model.formatLrcTimestamp
 import dev.relay.music.model.parseLrc
 import dev.relay.music.model.prepareLrcForSave
 import dev.relay.music.model.stampLrcLine
+import dev.relay.music.player.PlayerLayout
 import dev.relay.music.player.PlayerPart
 import dev.relay.music.player.PressPoint
 import dev.relay.music.ui.ActionKind
@@ -193,6 +194,7 @@ internal fun PlayingScreen(
     /** The menu of the main sections, which a pull down anywhere on the player opens. */
     sectionMenu: Pull? = null,
     onOpenLibrary: (() -> Unit)? = null,
+    layout: PlayerLayout = RelayPresentation.layout,
 ) {
     if (player.track == null) {
         Box(modifier.fillMaxSize().then(if (sectionMenu != null) Modifier.pullsDown(sectionMenu) else Modifier).padding(top = titleHeight), contentAlignment = Alignment.Center) {
@@ -203,7 +205,6 @@ internal fun PlayingScreen(
         }
         return
     }
-    val layout = RelayPresentation.layout
     val landscape = LocalLandscape.current
     val side = if (landscape) layout.landscape else layout.portrait
     WithSubmenu(

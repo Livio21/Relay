@@ -46,6 +46,26 @@ internal fun AddRepositoryScreen(
     onTrust: (RepositoryDescriptor) -> Unit,
     onOpenRepository: (RepositoryDescriptor) -> Unit,
 ) {
+    Column(modifier = Modifier.pageScroll().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+        PageTitle(ExtensionsSubmenu.REPOSITORIES.title)
+        BasicText(
+            "A repository is a list of music sources that someone keeps. You see what is in it before you trust it, and nothing is installed by itself.",
+            style = RelayType.Metadata,
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
+        AddRepositoryForm(trusted, lookup, onLookUp, onTrust, onOpenRepository)
+    }
+}
+
+/** The address, the look at what is there and the button to trust it, without the page around them. */
+@Composable
+internal fun AddRepositoryForm(
+    trusted: List<RepositoryDescriptor>,
+    lookup: RepositoryLookup?,
+    onLookUp: (String) -> Unit,
+    onTrust: (RepositoryDescriptor) -> Unit,
+    onOpenRepository: (RepositoryDescriptor) -> Unit,
+) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf(lookup?.address.orEmpty()) }
@@ -68,13 +88,7 @@ internal fun AddRepositoryScreen(
     val found = shown?.repository
     val readable = repositoryDescriptorUrls(address).isNotEmpty()
 
-    Column(modifier = Modifier.pageScroll().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-        PageTitle(ExtensionsSubmenu.REPOSITORIES.title)
-        BasicText(
-            "A repository is a list of music sources that someone keeps. You see what is in it before you trust it, and nothing is installed by itself.",
-            style = RelayType.Metadata,
-            modifier = Modifier.padding(bottom = 12.dp),
-        )
+    Column {
         RelayField(
             "ADDRESS",
             address,

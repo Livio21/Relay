@@ -79,6 +79,10 @@ data class RelaySettings(
     val hapticIntensity: HapticIntensity = HapticIntensity.MEDIUM,
     /** The user's own look, on top of the active theme. */
     val appearance: Appearance = Appearance(),
+    /** More folders whose songs are in the library. Downloads, backups and sync stay in the main one. */
+    val extraFolderUris: List<String> = emptyList(),
+    /** Whether the first setup was finished or skipped on this device. */
+    val setupSeen: Boolean = false,
 )
 
 fun RelaySettings.activeShuffleProfile(): ShuffleProfile =

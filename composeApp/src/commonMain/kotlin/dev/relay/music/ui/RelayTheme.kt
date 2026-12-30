@@ -189,13 +189,15 @@ object RelayPresentation {
         }
 
     val layout: PlayerLayout
-        get() = when (layoutChoice) {
-            PlayerLayoutChoice.THEME -> themeLayout
-            PlayerLayoutChoice.STANDARD -> StandardLayout
-            PlayerLayoutChoice.WHEEL -> WheelLayout
-            PlayerLayoutChoice.CASSETTE -> CassetteLayout
-            PlayerLayoutChoice.POCKET -> PocketLayout
-        }
+        get() = layoutOf(layoutChoice)
+
+    fun layoutOf(choice: PlayerLayoutChoice): PlayerLayout = when (choice) {
+        PlayerLayoutChoice.THEME -> themeLayout
+        PlayerLayoutChoice.STANDARD -> StandardLayout
+        PlayerLayoutChoice.WHEEL -> WheelLayout
+        PlayerLayoutChoice.CASSETTE -> CassetteLayout
+        PlayerLayoutChoice.POCKET -> PocketLayout
+    }
 
     /**
      * Host-supplied resolver turning a validated pack asset token into a renderable URI.

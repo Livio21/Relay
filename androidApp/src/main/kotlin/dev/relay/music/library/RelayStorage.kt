@@ -2,6 +2,7 @@ package dev.relay.music.library
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import java.security.MessageDigest
 
@@ -12,6 +13,31 @@ object RelayStorage {
     )
 
     private val folders = listOf("music", "downloads", "sync", "backups")
+
+    /** Relay's own folders in the main folder that never hold songs. */
+    internal val foldersWithoutMusic = setOf("sync", "backups")
+
+    /** Whether the folder [inner] is [outer] or lies inside it, going by Android's addresses for them. */
+    internal fun covers(outer: Uri, inner: Uri): Boolean =
+        outer.authority == inner.authority && idCovers(DocumentsContract.getTreeDocumentId(outer), DocumentsContract.getTreeDocumentId(inner))
+
+    /** Such as "primary:Music" and "primary:Music/Live". */
+    internal fun idCovers(outer: String, inner: String): Boolean =
+        inner == outer || inner.startsWith(if (outer.endsWith(":")) outer else "$outer/")
+
+    /** A folder's place in words, such as "Music/Live" or "Music on the SD card". */
+    fun folderName(folder: Uri): String = idName(DocumentsContract.getTreeDocumentId(folder))
+
+    internal fun idName(id: String): String {
+        val path = id.substringAfter(':').trim('/')
+        return when {
+            id.startsWith("primary:") -> path.ifEmpty { "Phone storage" }
+            VOLUME_ID.containsMatchIn(id) -> if (path.isEmpty()) "SD card" else "$path on the SD card"
+            else -> path.ifEmpty { id }
+        }
+    }
+
+    private val VOLUME_ID = Regex("^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}:")
 
     fun prepare(context: Context, rootUri: Uri): Boolean {
         val root = DocumentFile.fromTreeUri(context, rootUri) ?: return false

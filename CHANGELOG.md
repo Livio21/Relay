@@ -34,6 +34,8 @@ versioning follows [SemVer](https://semver.org/).
   objects on a cover, on the phone and without the internet. It is a separate app of about 36 MB, so Relay's own download stays the same.
   Install it, choose it and remove it under Settings → appearance → cover → depth. Relay's own guess stays the default.
   The add-on's file isn't offered for download yet.
+- **A setup for the first time Relay opens:** the music folder, the look of the player, sources, and the gestures to try by hand. Every step can be skipped, and Settings has a row to run it again.
+- **More than one music folder,** in the setup and under Settings → storage. The songs of added folders join the library. Downloads, backups and sync stay in the main folder.
 
 ### Changed
 
@@ -42,6 +44,8 @@ versioning follows [SemVer](https://semver.org/).
 - **Answers from sources are kept for 10 minutes,** so the same search asks them only once in that time.
 - **A source that says it gets too many requests** is left alone until its wait is over, or for a minute when it names no wait. The search page says how long.
 - **Title, artist and album** are buttons above the results now.
+- Relay plays every song in the main folder and the folders inside it, not only those in its music and downloads folders.
+- A backup found in a new folder is offered in one question instead of two.
 - **Adding a repository** takes one address or a GitHub name. Relay shows what the repository offers before you trust it. The fields for typing everything by hand are still there, folded away.
 - A repository is removed on its own page.
 - **New widget** in three sizes, in the cover's colour or black, with shuffle and like on the large one. A tap on it opens now playing.

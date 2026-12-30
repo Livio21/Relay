@@ -10,6 +10,16 @@ The owner asked for this, because GitHub often has no free Mac and that failed n
 - **`android-release`** makes a release with the APK alone, unless "Also build the Mac app" is ticked. To make that the default again, set the
   `mac` input's `default` to `true`. A release started by pushing a tag never builds the Mac app.
 
+## First setup and several music folders (unreleased, 2026-12-30)
+
+- **`SetupScreen.kt`** has the five pages. `setupOpen` in `RelayAppState` shows them over everything; `setupSeen` in the settings keeps them from
+  coming back. Whoever already had a folder before the update doesn't get them. The look page changes the real appearance settings.
+- **Folders:** the main folder (`storageRootUri`) holds downloads, backups and sync. `extraFolderUris` only add songs. A folder inside another
+  one is refused, a song in two folders counts once, and a folder that can't be read keeps its songs' dates and places in playlists.
+- **Database:** version 37, two columns in `relay_settings`. Backups leave the folders out, as they are about one phone.
+
+**Not checked on a phone:** all of it, above all the folder picker, a card that is taken out, and the feel of the gestures.
+
 ## Lighter source search (unreleased, 2026-12-30)
 
 - **`extension/SourceMemory.kt`** keeps answers for 10 minutes and pauses a source that was asked too often. It lives in memory only, for any app

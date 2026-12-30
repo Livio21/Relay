@@ -337,7 +337,7 @@ internal fun Choice(label: String, selected: Boolean?, enabled: Boolean = true, 
 }
 
 @Composable
-private fun Swatch(label: String, color: Color, selected: Boolean, onClick: () -> Unit) {
+internal fun Swatch(label: String, color: Color, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .size(48.dp)
@@ -429,7 +429,7 @@ private fun AppearancePreview(
 
 /** Draws [content] as if it had a screen this wide, scaled to the room there is. */
 @Composable
-private fun AtWidth(width: Dp, content: @Composable () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+internal fun AtWidth(width: Dp, content: @Composable () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density * (maxWidth / width), density.fontScale)) {
         Box(Modifier.fillMaxSize()) { content() }
@@ -437,7 +437,7 @@ private fun AtWidth(width: Dp, content: @Composable () -> Unit) = BoxWithConstra
 }
 
 /** Every control is shown and none of them does anything. */
-private fun previewPlayer(playback: PlaybackState, artistPicture: String?, appearance: Appearance) = PlayerFunctions(
+internal fun previewPlayer(playback: PlaybackState, artistPicture: String?, appearance: Appearance) = PlayerFunctions(
     playback = playback,
     lyricsText = SAMPLE_LYRICS,
     artistPicture = artistPicture,
@@ -462,7 +462,7 @@ private val TintStrength.label
         TintStrength.STRONG -> "Strong"
     }
 
-private val AccentChoice.label
+internal val AccentChoice.label
     get() = when (this) {
         AccentChoice.THEME -> "Theme"
         AccentChoice.BLUE -> "Blue"
@@ -471,7 +471,7 @@ private val AccentChoice.label
         AccentChoice.COVER -> "From cover"
     }
 
-private val PlayerLayoutChoice.label
+internal val PlayerLayoutChoice.label
     get() = when (this) {
         PlayerLayoutChoice.THEME -> "Theme"
         PlayerLayoutChoice.STANDARD -> "Standard"
@@ -499,12 +499,12 @@ internal val LibraryDensity.choiceLabel
 private const val TEXT_STEP = 5
 private const val PREVIEW_SHAPE = 268f / 176f
 private const val SIDEWAYS_SHAPE = 2.1f
-private val UPRIGHT = 390.dp
+internal val UPRIGHT = 390.dp
 private val SIDEWAYS = 660.dp
 
 private const val SAMPLE_LINE_MS = 6_000L
 private const val SAMPLE_LYRICS = "[00:00.00]The words before\n[00:05.00]The line being sung\n[00:10.00]The words that follow\n[00:15.00]And the ones after"
-private val SAMPLE_PLAYBACK = PlaybackState(
+internal val SAMPLE_PLAYBACK = PlaybackState(
     queue = listOf(Track("preview", "preview", "", "Song title", "Artist")),
     currentIndex = 0,
     positionMs = 60_000,
