@@ -2,6 +2,14 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Mac builds are off for now (2026-12-30)
+
+The owner asked for this, because GitHub often has no free Mac and that failed normal builds and two tries at releasing 1.7.0.
+
+- **`macos-app`** runs only by hand. The comment at its top says how to run it for every push again.
+- **`android-release`** makes a release with the APK alone, unless "Also build the Mac app" is ticked. To make that the default again, set the
+  `mac` input's `default` to `true`. A release started by pushing a tag never builds the Mac app.
+
 ## Lighter source search (unreleased, 2026-12-30)
 
 - **`extension/SourceMemory.kt`** keeps answers for 10 minutes and pauses a source that was asked too often. It lives in memory only, for any app

@@ -1,6 +1,7 @@
 name: android-release
 
-# Publishes one release with the Android app and the Mac app.
+# Publishes one release with the Android app, and with the Mac app when that box is ticked. The Mac app is off by default
+# since Dec 30, 2026, because GitHub often has no free Mac and the whole release then fails.
 
 concurrency:
   group: android-release-${{ github.ref }}
@@ -14,6 +15,10 @@ on:
       version:
         description: "New version to build (MAJOR.MINOR.PATCH)"
         required: true
+      mac:
+        description: "Also build the Mac app"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -57,11 +62,14 @@ jobs:
 
   mac:
     needs: version
+    if: ${{ inputs.mac }}
     uses: ./.github/workflows/macos-app.yml
     secrets: inherit
 
   release:
     needs: [version, mac]
+    # Goes on without the Mac app when it was not asked for, but not when it was asked for and failed.
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.mac.result == 'success' || needs.mac.result == 'skipped') }}
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -115,19 +123,28 @@ jobs:
           sha256sum "Relay-$VERSION.apk" > "Relay-$VERSION.apk.sha256"
 
       - name: Get the Mac app
+        if: ${{ inputs.mac }}
         uses: actions/download-artifact@v4
         with:
           name: relay-macos
           path: mac
 
-      - name: Name the Mac app and write the notes
+      - name: Name the Mac app
+        if: ${{ inputs.mac }}
         run: |
           mv mac/*.dmg "Relay-$VERSION-mac.dmg"
           sha256sum "Relay-$VERSION-mac.dmg" > "Relay-$VERSION-mac.dmg.sha256"
+
+      - name: Write the notes
+        run: |
           {
             echo "**Android:** Relay-$VERSION.apk"
             echo
-            echo "**Mac (Apple silicon):** Relay-$VERSION-mac.dmg. It has no Apple certificate, so macOS stops it the first time. Open it once, then choose System Settings > Privacy & Security > Open Anyway."
+            if [ -f "Relay-$VERSION-mac.dmg" ]; then
+              echo "**Mac (Apple silicon):** Relay-$VERSION-mac.dmg. It has no Apple certificate, so macOS stops it the first time. Open it once, then choose System Settings > Privacy & Security > Open Anyway."
+            else
+              echo "**Mac:** this release has no new Mac app. The last one is in an earlier release."
+            fi
             echo
             awk -v start="## [$VERSION]" 'index($0, start) == 1 { on = 1; next } /^## \[/ { on = 0 } on' CHANGELOG.md
           } > notes.md
@@ -144,5 +161,5 @@ jobs:
           files: |
             Relay-${{ env.VERSION }}.apk
             Relay-${{ env.VERSION }}.apk.sha256
-            Relay-${{ env.VERSION }}-mac.dmg
-            Relay-${{ env.VERSION }}-mac.dmg.sha256
+            ${{ inputs.mac && format('Relay-{0}-mac.dmg', env.VERSION) || '' }}
+            ${{ inputs.mac && format('Relay-{0}-mac.dmg.sha256', env.VERSION) || '' }}

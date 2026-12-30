@@ -1,9 +1,10 @@
 name: macos-app
 
 # Builds Relay for Apple silicon Macs. It isn't signed with an Apple certificate, see docs/MACOS.md.
+# Off for pushes since Dec 30, 2026, because GitHub often has no free Mac. To build every push again, add:
+#   push:
+#     branches: [main, test]
 on:
-  push:
-    branches: [main, test]
   workflow_dispatch:
   workflow_call:
 
