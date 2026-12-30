@@ -161,5 +161,6 @@ class PlayerGesturesTest {
         PlayerLayoutChoice.WHEEL to Offset(600f, 1_335f),
         PlayerLayoutChoice.CASSETTE to Offset(648f, 1_250f),
         PlayerLayoutChoice.POCKET to Offset(592f, 1_005f),
+        PlayerLayoutChoice.LAGOON to Offset(420f, 1_330f),
     )
 }

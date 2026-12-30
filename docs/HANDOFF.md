@@ -2,6 +2,18 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Lagoon player and theme (2026-12-30, not released)
+
+The owner asked for a player like the media player that came with computers around 2001. It is Relay's own drawing, with no logo, icon or name from it.
+
+- **`LagoonPlayer.kt`** draws the whole player as one part, `PlayerPart.LAGOON`, like Pocket. Everything goes through `PlayerFunctions`.
+- **The window** shows whatever `SoundPicture` draws for `VisualizerChoice`, so a new visualizer appears there by itself. The arrows step through
+  `VisualizerChoice.entries`. `Appearance.withLayout` switches a visualizer on when Lagoon is picked and none was on.
+- **The theme** is `relay.theme.lagoon` in `BuiltInThemePacks.kt`: dark blue colours for the other screens, with this player.
+- **Left out:** a stop button, the title and menu bar, and the radio, disc and skin pages. Relay has nothing behind them.
+
+**Not checked on a phone:** all of it.
+
 ## Mac builds are off for now (2026-12-30)
 
 The owner asked for this, because GitHub often has no free Mac and that failed normal builds and two tries at releasing 1.7.0.

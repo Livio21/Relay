@@ -265,20 +265,13 @@ private fun PanelButtons(player: PlayerFunctions, underlined: Boolean = false) =
 
 @Composable
 private fun VolumeSlider(player: PlayerFunctions, length: Dp, modifier: Modifier = Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-    var width by remember { mutableStateOf(0) }
-    val newest by rememberUpdatedState(player)
-    fun turn(x: Float) { if (width > 0) newest.turnTo(TurnPoint.VOLUME, (x / width).coerceIn(0f, 1f)) }
     RelayIcon(RelayIcons.Volume, description = null, tint = RelayColors.Muted, size = 18.dp)
     Column(
         Modifier
             .padding(start = 10.dp)
             .width(length)
             .height(24.dp)
-            .onSizeChanged { width = it.width }
-            .pointerInput(Unit) { detectTapGestures { turn(it.x) } }
-            .dragAlong { turn(it) }
-            .turnSemantics(player, TurnPoint.VOLUME)
-            .turnsWithKeys(player, TurnPoint.VOLUME),
+            .slidesVolume(player),
         verticalArrangement = Arrangement.Center,
     ) { Bar(3.dp, RelayColors.Paper) { player.fraction(TurnPoint.VOLUME) } }
 }

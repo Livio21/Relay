@@ -5,7 +5,7 @@ Android-first music player built with Kotlin Multiplatform and Compose Multiplat
 Relay plays local libraries and remote sources through signed extensions,
 scrobbles to Last.fm, repairs metadata with MusicBrainz, renders timed lyrics,
 syncs between your own devices, and stays a local-first listening utility.
-The playing screen comes in four layouts (Standard, Wheel, Cassette and Pocket)
+The playing screen comes in five layouts (Standard, Wheel, Cassette, Pocket and Lagoon)
 with visualisers and a sleep timer. Songs and albums can be deleted from the
 phone, after a question that says how many files go.
 

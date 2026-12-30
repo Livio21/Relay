@@ -9,6 +9,7 @@ import dev.relay.music.player.PlayerPart.COVER
 import dev.relay.music.player.PlayerPart.HINT
 import dev.relay.music.player.PlayerPart.KEY
 import dev.relay.music.player.PlayerPart.LABEL
+import dev.relay.music.player.PlayerPart.LAGOON
 import dev.relay.music.player.PlayerPart.LYRICS
 import dev.relay.music.player.PlayerPart.PANEL
 import dev.relay.music.player.PlayerPart.PICTURE
@@ -162,4 +163,11 @@ val PocketLayout = PlayerLayout(
     landscape = LayoutSide(800, 360, listOf(PlacedPart(POCKET, 8, 6, 784, 348, press = POCKET_POINTS, turn = EITHER))),
 )
 
-val builtInLayouts: List<PlayerLayout> = listOf(StandardLayout, WheelLayout, CassetteLayout, PocketLayout)
+/** A media player in a silver and blue frame. The part draws all of it, so it is alone on its side. */
+val LagoonLayout = PlayerLayout(
+    name = "LAGOON",
+    portrait = LayoutSide(390, 668, listOf(PlacedPart(LAGOON, 8, 6, 374, 652, press = LAGOON_POINTS, turn = EITHER))),
+    landscape = LayoutSide(800, 360, listOf(PlacedPart(LAGOON, 8, 6, 784, 348, press = LAGOON_POINTS, turn = EITHER))),
+)
+
+val builtInLayouts: List<PlayerLayout> = listOf(StandardLayout, WheelLayout, CassetteLayout, PocketLayout, LagoonLayout)

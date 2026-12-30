@@ -193,6 +193,7 @@ private fun Part(
         PlayerPart.STRIP -> point?.let { StripPart(player, it) }
         PlayerPart.CASSETTE -> CassettePart(player)
         PlayerPart.POCKET -> PocketPart(player)
+        PlayerPart.LAGOON -> LagoonPart(player)
     }
 }
 
@@ -228,7 +229,7 @@ internal fun rememberTicks(action: HapticAction, everyMs: Int): () -> Unit {
 
 /** The cover, always in sight, with the picture of the music on it when the listener has chosen one. */
 @Composable
-internal fun CoverAndPicture(player: PlayerFunctions, modifier: Modifier, whole: Boolean) = TiltingCover(
+internal fun CoverAndPicture(player: PlayerFunctions, modifier: Modifier, whole: Boolean, picture: Boolean = true) = TiltingCover(
     player.cover,
     modifier,
     whole,
@@ -246,7 +247,7 @@ internal fun CoverAndPicture(player: PlayerFunctions, modifier: Modifier, whole:
         emptyLabel = "NO ARTWORK",
         onShown = onShown,
     )
-    if (!player.held.visualizerFills) SoundPicture(choice, Modifier.fillMaxSize(), overCover = true, strength = fade)
+    if (picture && !player.held.visualizerFills) SoundPicture(choice, Modifier.fillMaxSize(), overCover = true, strength = fade)
 }
 
 /** What a screen reader gets for anything that turns or slides. */
@@ -388,6 +389,19 @@ private fun SpacedBarTransport(player: PlayerFunctions) {
             }
         }
     }
+}
+
+/** A tap, a slide or the keys set the volume to the place along the control. */
+@Composable
+internal fun Modifier.slidesVolume(player: PlayerFunctions): Modifier {
+    var width by remember { mutableStateOf(0) }
+    val newest by rememberUpdatedState(player)
+    fun turn(x: Float) { if (width > 0) newest.turnTo(TurnPoint.VOLUME, (x / width).coerceIn(0f, 1f)) }
+    return onSizeChanged { width = it.width }
+        .pointerInput(Unit) { detectTapGestures { turn(it.x) } }
+        .dragAlong { turn(it) }
+        .turnSemantics(player, TurnPoint.VOLUME)
+        .turnsWithKeys(player, TurnPoint.VOLUME)
 }
 
 /** Reports where the finger is while it slides sideways. */

@@ -82,6 +82,8 @@ internal fun PlayerProgress(
     modifier: Modifier = Modifier,
     text: Boolean = true,
     hold: SeekHold = rememberSeekHold(player),
+    /** Draws the line, for a layout with one of its own. */
+    line: @Composable (known: Boolean, large: Boolean, fraction: () -> Float) -> Unit = { known, large, fraction -> SeekLine(known, large, fraction = fraction) },
 ) {
     val newest by rememberUpdatedState(player)
     val tick = rememberTicks(HapticAction.SEEK_TICK, everyMs = 150)
@@ -121,7 +123,7 @@ internal fun PlayerProgress(
         modifier.then(touch).turnSemantics(player, TurnPoint.POSITION).turnsWithKeys(player, TurnPoint.POSITION),
         verticalArrangement = Arrangement.Center,
     ) {
-        SeekLine(handle = known, large = pressed || hold.held != null) { hold.place ?: player.fraction(TurnPoint.POSITION) }
+        line(known, pressed || hold.held != null) { hold.place ?: player.fraction(TurnPoint.POSITION) }
         if (text) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             TimeNow(player, RelayType.Utility, hold = hold)
             BasicText(formatDuration(player.playback.durationMs), style = RelayType.Utility)

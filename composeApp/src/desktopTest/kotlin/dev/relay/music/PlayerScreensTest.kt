@@ -6,6 +6,7 @@ import dev.relay.music.model.Track
 import dev.relay.music.settings.Appearance
 import dev.relay.music.settings.LandscapeChoice
 import dev.relay.music.settings.PlayerLayoutChoice
+import dev.relay.music.settings.VisualizerChoice
 import dev.relay.music.ui.applyThemePack
 import kotlin.test.AfterTest
 import androidx.compose.ui.unit.Constraints
@@ -58,6 +59,18 @@ class PlayerScreensTest : AppScreens() {
 
     @Test
     fun cassette() = bothWays("cassette", PlayerLayoutChoice.CASSETTE)
+
+    @Test
+    fun lagoon() {
+        bothWays("lagoon", PlayerLayoutChoice.LAGOON)
+        val look = Appearance(playerLayout = PlayerLayoutChoice.LAGOON, visualizer = VisualizerChoice.FLOW)
+        upright("lagoon-flow", state(appearance = look))
+        sideways("lagoon-flow-sideways", state(appearance = look))
+        val themed = state(theme = "relay.theme.lagoon", appearance = Appearance(visualizer = VisualizerChoice.FLOW))
+        upright("lagoon-theme", themed)
+        sideways("lagoon-theme-sideways", themed)
+        upright("lagoon-theme-library", themed, RelayDestination(LIBRARY_VIEW))
+    }
 
     @Test
     fun pocket() {
@@ -133,6 +146,10 @@ class SidewaysScreensTest : AppScreens() {
         assertEquals(listOf("previous", "play", "next"), on(PlayerLayoutChoice.WHEEL) { tap(1018f, 360f); tap(1236f, 360f); tap(1454f, 360f); tap(1546f, 60f) })
         assertEquals(listOf("previous", "play", "next"), on(PlayerLayoutChoice.CASSETTE) { tap(232f, 590f); tap(988f, 590f); tap(1366f, 590f); tap(1536f, 64f) })
         assertEquals(listOf("previous", "play", "next"), on(PlayerLayoutChoice.POCKET) { tap(1013f, 360f); tap(1219f, 573f); tap(1425f, 360f); tap(1519f, 660f) })
+        assertEquals(
+            listOf("previous", "play", "next", "song 1", "seek", "volume -40"),
+            on(PlayerLayoutChoice.LAGOON) { tap(252f, 632f); tap(106f, 632f); tap(368f, 632f); tap(1200f, 256f); tap(1200f, 522f); tap(1104f, 632f) },
+        )
     }
 
     @Test

@@ -18,7 +18,7 @@ enum class AccentChoice(val argb: Long? = null) {
     COVER,
 }
 
-enum class PlayerLayoutChoice { THEME, STANDARD, WHEEL, CASSETTE, POCKET }
+enum class PlayerLayoutChoice { THEME, STANDARD, WHEEL, CASSETTE, POCKET, LAGOON }
 
 /** How far one step of a wheel goes: percents of the volume, or seconds of the song. Larger steps are further apart. */
 enum class WheelStep(val size: Int, val degrees: Float) { ONE(1, 6f), TWO(2, 8f), FIVE(5, 12f) }

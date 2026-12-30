@@ -25,7 +25,7 @@ class BuiltInThemePacksTest {
     @Test
     fun bundledThemesAreValidAndCannotBeOverridden() {
         assertEquals(
-            setOf("relay.theme.material3", "relay.theme.zune", "relay.theme.ipod-classic", "relay.theme.cassette"),
+            setOf("relay.theme.material3", "relay.theme.zune", "relay.theme.ipod-classic", "relay.theme.cassette", "relay.theme.lagoon"),
             builtInThemePacks.map { it.id }.toSet(),
         )
         assertTrue(builtInThemePacks.all { it.validate() == null })

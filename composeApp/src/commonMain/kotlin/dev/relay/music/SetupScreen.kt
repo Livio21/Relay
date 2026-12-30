@@ -315,6 +315,8 @@ private const val WALL_SQUARES = 10
 private fun LookStep(state: RelayAppState, onChange: (Appearance) -> Unit) {
     val appearance by rememberUpdatedState(state.settings.appearance)
     val layouts = PlayerLayoutChoice.entries - PlayerLayoutChoice.THEME
+    // Paging past Lagoon switches a visualizer on; the next layout gets the listener's own back.
+    val visualizer = remember { state.settings.appearance.visualizer }
     val start = layouts.indexOf(appearance.playerLayout).takeIf { it >= 0 }
         ?: layouts.indexOfFirst { RelayPresentation.layoutOf(it) == RelayPresentation.layout }.coerceAtLeast(0)
     val pager = rememberPagerState(start) { layouts.size }
@@ -322,7 +324,7 @@ private fun LookStep(state: RelayAppState, onChange: (Appearance) -> Unit) {
     val still = rememberRelayReduceMotion()
     // Only a layout the finger or a press went to is a choice; the one it opens on is not.
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.drop(1).collect { onChange(appearance.copy(playerLayout = layouts[it])) }
+        snapshotFlow { pager.settledPage }.drop(1).collect { onChange(appearance.copy(visualizer = visualizer).withLayout(layouts[it])) }
     }
     Lead("How should the player look?")
     val playback = remember(state.tracks) { state.tracks.firstOrNull { it.artworkUri != null }?.let { SAMPLE_PLAYBACK.copy(queue = listOf(it)) } ?: SAMPLE_PLAYBACK }

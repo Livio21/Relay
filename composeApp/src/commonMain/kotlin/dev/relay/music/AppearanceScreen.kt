@@ -215,7 +215,7 @@ private fun ColourChoices(appearance: Appearance, change: (PreviewOf, Appearance
 private fun PlayerChoices(appearance: Appearance, change: (PreviewOf, Appearance) -> Unit) {
     Setting("layout") {
         PlayerLayoutChoice.entries.forEach {
-            Choice(it.label, appearance.playerLayout == it) { change(PreviewOf.PLAYER, appearance.copy(playerLayout = it)) }
+            Choice(it.label, appearance.playerLayout == it) { change(PreviewOf.PLAYER, appearance.withLayout(it)) }
         }
     }
     if (RelayPresentation.layout.hasWheel) Setting("wheel steps") {
@@ -471,6 +471,12 @@ internal val AccentChoice.label
         AccentChoice.COVER -> "From cover"
     }
 
+/** Lagoon is built round its window, so it opens with a picture in it. Its own buttons bring the large cover back. */
+internal fun Appearance.withLayout(layout: PlayerLayoutChoice): Appearance {
+    val opens = layout == PlayerLayoutChoice.LAGOON && playerLayout != layout && visualizer == VisualizerChoice.OFF
+    return copy(playerLayout = layout, visualizer = if (opens) VisualizerChoice.FLOW else visualizer)
+}
+
 internal val PlayerLayoutChoice.label
     get() = when (this) {
         PlayerLayoutChoice.THEME -> "Theme"
@@ -478,6 +484,7 @@ internal val PlayerLayoutChoice.label
         PlayerLayoutChoice.WHEEL -> "Wheel"
         PlayerLayoutChoice.CASSETTE -> "Cassette"
         PlayerLayoutChoice.POCKET -> "Pocket"
+        PlayerLayoutChoice.LAGOON -> "Lagoon"
     }
 
 private val LandscapeChoice.label get() = if (this == LandscapeChoice.PLAYER) "Player" else "Cover Flow"

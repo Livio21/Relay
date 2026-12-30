@@ -564,6 +564,7 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                         playTracks(visibleTracks, PLAY_ALL)
                     },
                     onOpenSettings = { navigateTo(RelayDestination(SETTINGS_VIEW)) },
+                    onOpenLibrary = { navigateTo(RelayDestination(LIBRARY_VIEW)) },
                     onLeave = { actions.onAppearanceChange(settings.appearance.copy(playerLayout = PlayerLayoutChoice.STANDARD)) },
                 ),
             )
@@ -1163,7 +1164,8 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
                 hasSources = HostFeature.SOURCES in state.features,
                 ask = messages::ask,
                 behindPlayer = { shown ->
-                    if (state.settings.appearance.visualizerFills && state.playback.currentTrack != null) PictureBehindPlayer(state.settings.appearance.visualizer, shown)
+                    val ownWindow = RelayPresentation.layout.portrait.parts.any { it.part == PlayerPart.LAGOON }
+                    if (state.settings.appearance.visualizerFills && !ownWindow && state.playback.currentTrack != null) PictureBehindPlayer(state.settings.appearance.visualizer, shown)
                 },
             ) { toRoot ->
                 if (showsColumns) LibraryColumns(
@@ -1195,8 +1197,10 @@ private fun RelayPages(state: RelayAppState, hostActions: RelayAppActions, deskt
         }
         state.window?.let { SideEffect { it.onCommand = ::goTo } }
         // A layout without a cover has nowhere else to show the picture of the music.
-        val layoutHasCover = RelayPresentation.layout.let { if (landscape) it.landscape else it.portrait }.parts.any { it.part == PlayerPart.COVER }
-        if (state.playback.currentTrack != null && (state.settings.appearance.visualizerFills || !layoutHasCover)) {
+        val layoutParts = RelayPresentation.layout.let { if (landscape) it.landscape else it.portrait }.parts
+        val layoutHasCover = layoutParts.any { it.part == PlayerPart.COVER }
+        // Lagoon has a window for the picture and covers the rest of the page.
+        if (state.playback.currentTrack != null && layoutParts.none { it.part == PlayerPart.LAGOON } && (state.settings.appearance.visualizerFills || !layoutHasCover)) {
             PictureBehindPlayer(state.settings.appearance.visualizer) {
                 flow.blend { index ->
                     if (index == 0) pagerState.blend { if (it % PAGE_TITLES.size == NOW_PLAYING_VIEW) 1f else 0f }

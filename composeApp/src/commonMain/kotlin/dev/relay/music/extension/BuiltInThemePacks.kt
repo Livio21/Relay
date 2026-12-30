@@ -1,6 +1,7 @@
 package dev.relay.music.extension
 
 import dev.relay.music.player.CassetteLayout
+import dev.relay.music.player.LagoonLayout
 import dev.relay.music.player.WheelLayout
 
 /**
@@ -104,6 +105,28 @@ val builtInThemePacks = listOf(
             haptics = ThemeHapticsMapping(mapOf("KEY_DOWN" to "THUD")),
         ),
         playerLayout = CassetteLayout,
+    ),
+    ThemePack(
+        schemaVersion = 3,
+        id = "relay.theme.lagoon",
+        name = "Lagoon",
+        colors = ThemeColors(
+            ink = "#0B1A3A",
+            panel = "#17305F",
+            line = "#4C6CA8",
+            paper = "#F3F7FF",
+            muted = "#B4C4E2",
+            signal = "#6DB4FF",
+            danger = "#FF8A7A",
+        ),
+        presentation = ThemePresentation(
+            background = ThemeBackground.NONE,
+            typography = ThemeTypography(ThemeFont.SANS, ThemeFont.SANS),
+            chrome = ThemeChrome(borderWidthDp = 1, cornerRadiusDp = 8, buttonRadiusDp = 24, fill = ThemeFill.PANEL, shadow = ThemeShadow.SOFT),
+            transportLayout = ThemeTransportLayout.CENTERED_ICONS,
+            haptics = ThemeHapticsMapping(mapOf("TRANSPORT_PRESS" to "CLICK")),
+        ),
+        playerLayout = LagoonLayout,
     ),
 )
 

@@ -149,12 +149,12 @@ private fun LeaveButton(player: PlayerFunctions, u: Dp) = Column(
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     RelayIcon(RelayIcons.Close, description = null, tint = METAL_DARK, size = u * 18)
-    BasicText("exit", style = print(u, 11f, METAL_DARK), maxLines = 1)
+    BasicText("exit", style = bodyText(u, 11f, METAL_DARK), maxLines = 1)
 }
 
-/** Text on the player grows with the listener's text size, as far as its place allows. */
+/** Text on a player that draws its own body grows with the listener's text size, as far as its place allows. */
 @Composable
-private fun print(u: Dp, size: Float, colour: Color, align: TextAlign = TextAlign.Start): TextStyle {
+internal fun bodyText(u: Dp, size: Float, colour: Color, align: TextAlign = TextAlign.Start): TextStyle {
     val density = LocalDensity.current
     return RelayType.Track.copy(
         color = colour,
@@ -175,7 +175,7 @@ private fun PocketScreen(player: PlayerFunctions, menu: PocketMenu, u: Dp, shown
     ) {
         BasicText(
             pocketTitle(menu.spot, player.pocket).lowercase(),
-            style = print(u, 13f, RelayColors.Paper),
+            style = bodyText(u, 13f, RelayColors.Paper),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -223,7 +223,7 @@ private fun PocketList(player: PlayerFunctions, menu: PocketMenu, spot: PocketSp
             .draggable(pull, Orientation.Vertical, enabled = rows.size > shown, onDragStarted = { pulled = 0f }),
     ) {
         if (rows.isEmpty()) {
-            BasicText(pocketEmpty(spot, player.pocket), style = print(u, 14f, RelayColors.Muted), modifier = Modifier.padding(u * 12))
+            BasicText(pocketEmpty(spot, player.pocket), style = bodyText(u, 14f, RelayColors.Muted), modifier = Modifier.padding(u * 12))
             return@Box
         }
         // A list can get shorter while it is open, for example after a song is deleted.
@@ -269,7 +269,7 @@ private fun BoxScope.FastLetter(name: String, index: Int, u: Dp) {
     val letter = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: return
     if (!fast) return
     Box(Modifier.align(Alignment.Center).size(u * 76).background(RelayColors.Panel, RoundedCornerShape(u * 8)), contentAlignment = Alignment.Center) {
-        BasicText(letter, style = print(u, 42f, RelayColors.Signal))
+        BasicText(letter, style = bodyText(u, 42f, RelayColors.Signal))
     }
 }
 
@@ -285,13 +285,13 @@ private fun PocketLine(row: PocketRow, chosen: Boolean, u: Dp, modifier: Modifie
             .padding(start = u * 10, end = u * 9),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val style = print(u, 15f, if (row.playing && !chosen) RelayColors.Signal else ink)
+        val style = bodyText(u, 15f, if (row.playing && !chosen) RelayColors.Signal else ink)
         if (chosen) {
             RelayMarqueeText(row.text, style, Modifier.weight(1f))
         } else {
             BasicText(row.text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
-        if (row.value.isNotEmpty()) BasicText(row.value, style = print(u, 12f, ink.copy(alpha = 0.72f)), maxLines = 1, modifier = Modifier.padding(start = u * 6))
+        if (row.value.isNotEmpty()) BasicText(row.value, style = bodyText(u, 12f, ink.copy(alpha = 0.72f)), maxLines = 1, modifier = Modifier.padding(start = u * 6))
         if (row.opens != null) RelayIcon(RelayIcons.ChevronRight, description = null, tint = ink.copy(alpha = 0.72f), size = u * 13)
     }
 }
@@ -302,17 +302,17 @@ private fun PocketNow(player: PlayerFunctions, u: Dp, turning: TurnPoint) = Colu
     Row(Modifier.fillMaxWidth().weight(1f)) {
         CoverAndPicture(player, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true).coverPress(player, PressPoint.LYRICS), whole = true)
         Column(Modifier.weight(1f).fillMaxHeight().padding(start = u * 12), verticalArrangement = Arrangement.Center) {
-            RelayMarqueeText(player.title, print(u, 18f, RelayColors.Paper))
-            RelayMarqueeText(player.artist, print(u, 14f, RelayColors.Muted), Modifier.padding(top = u * 3))
-            RelayMarqueeText(player.album, print(u, 12f, RelayColors.Muted), Modifier.padding(top = u * 3))
+            RelayMarqueeText(player.title, bodyText(u, 18f, RelayColors.Paper))
+            RelayMarqueeText(player.artist, bodyText(u, 14f, RelayColors.Muted), Modifier.padding(top = u * 3))
+            RelayMarqueeText(player.album, bodyText(u, 12f, RelayColors.Muted), Modifier.padding(top = u * 3))
             if (player.playback.queue.size > 1) {
-                BasicText("${player.playback.currentIndex + 1} of ${player.playback.queue.size}", style = print(u, 12f, RelayColors.Muted), modifier = Modifier.padding(top = u * 8))
+                BasicText("${player.playback.currentIndex + 1} of ${player.playback.queue.size}", style = bodyText(u, 12f, RelayColors.Muted), modifier = Modifier.padding(top = u * 8))
             }
         }
     }
     val seeking = turning == TurnPoint.POSITION
     Row(Modifier.fillMaxWidth().padding(top = u * 10, bottom = u * 5), horizontalArrangement = Arrangement.SpaceBetween) {
-        val style = print(u, 12f, RelayColors.Muted)
+        val style = bodyText(u, 12f, RelayColors.Muted)
         if (seeking) TimeNow(player, style) else BasicText(player.name(turning), style = style)
         BasicText(if (seeking) formatDuration(player.playback.durationMs) else player.reading(turning), style = style)
     }
@@ -378,7 +378,7 @@ private fun PocketWheel(player: PlayerFunctions, menu: PocketMenu, shown: Int, t
             Modifier.align(Alignment.TopCenter).absoluteOffset(y = inset).size(whole * 0.3f, key)
                 .tapAndHold("Back in the menu", { menu.back() }, "Go to the first page of the menu", menu::home),
             contentAlignment = Alignment.Center,
-        ) { BasicText("menu", style = print(whole / 306f, 16f, WHEEL_PRINT), maxLines = 1) }
+        ) { BasicText("menu", style = bodyText(whole / 306f, 16f, WHEEL_PRINT), maxLines = 1) }
         Box(Modifier.align(Alignment.CenterStart).absoluteOffset(inset).size(key)) { ButtonPart(player, PressPoint.PREVIOUS, WHEEL_PRINT) { winding = it } }
         Box(Modifier.align(Alignment.CenterEnd).absoluteOffset(-inset).size(key)) { ButtonPart(player, PressPoint.NEXT, WHEEL_PRINT) { winding = it } }
         Box(Modifier.align(Alignment.BottomCenter).absoluteOffset(y = -inset).size(key)) { ButtonPart(player, PressPoint.PLAY_PAUSE, WHEEL_PRINT) }

@@ -36,6 +36,8 @@ versioning follows [SemVer](https://semver.org/).
   The add-on's file isn't offered for download yet.
 - **A setup for the first time Relay opens:** the music folder, the look of the player, sources, and the gestures to try by hand. Every step can be skipped, and Settings has a row to run it again.
 - **More than one music folder,** in the setup and under Settings → storage. The songs of added folders join the library. Downloads, backups and sync stay in the main folder.
+- **Lagoon,** a player layout like the computer media players of around 2001: a blue and silver frame with round buttons, a black window for the visualizer, your queue beside or under it, and a volume slider. The arrows step through the visualizers and the album art. It works upright and sideways.
+- **Lagoon theme,** which uses that player and gives the other screens dark blue colours.
 
 ### Changed
 

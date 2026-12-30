@@ -100,7 +100,7 @@ class DesktopViewTest {
         window.send(DesktopCommand.LYRICS); window.send(DesktopCommand.QUEUE); window.send(DesktopCommand.LYRICS); window.send(DesktopCommand.FULL_PLAYER)
     }
     @Test fun otherLayouts() {
-        for (layout in listOf(PlayerLayoutChoice.WHEEL, PlayerLayoutChoice.CASSETTE, PlayerLayoutChoice.POCKET)) {
+        for (layout in listOf(PlayerLayoutChoice.WHEEL, PlayerLayoutChoice.CASSETTE, PlayerLayoutChoice.POCKET, PlayerLayoutChoice.LAGOON)) {
             val other = state.copy(settings = state.settings.copy(appearance = state.settings.appearance.copy(playerLayout = layout)))
             screenshot("desktop/layout-${layout.name.lowercase()}.png", 2880, 1800, {
                 settle(500)

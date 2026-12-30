@@ -43,6 +43,8 @@ enum class PlayerPart(val controls: Boolean = false) {
     CASSETTE(controls = true),
     /** A whole small player: a screen with a menu, and a wheel that moves through it. */
     POCKET(controls = true),
+    /** A whole media player in a frame: page names, a window for the picture, the queue and round buttons. */
+    LAGOON(controls = true),
 }
 
 /** The edge a part keeps its distance to when the screen is taller than the layout. */
@@ -111,9 +113,11 @@ private fun PlacedPart.problem(side: LayoutSide): String? = when {
     stretch && part != PlayerPart.COVER && part != PlayerPart.LYRICS -> "only the cover or the lyrics can stretch."
     part == PlayerPart.POCKET && press != POCKET_POINTS -> "the pocket player needs play or pause, previous, next and options."
     part == PlayerPart.POCKET && minOf(width, height) < 300 -> "the pocket player must be at least 300 dp."
-    part != PlayerPart.POCKET && press.size > (if (part == PlayerPart.WHEEL || part == PlayerPart.TRANSPORT) 3 else 1) -> "a part has too many press points."
+    part == PlayerPart.LAGOON && press != LAGOON_POINTS -> "the lagoon player needs all of its buttons."
+    part == PlayerPart.LAGOON && minOf(width, height) < 300 -> "the lagoon player must be at least 300 dp."
+    part != PlayerPart.POCKET && part != PlayerPart.LAGOON && press.size > (if (part == PlayerPart.WHEEL || part == PlayerPart.TRANSPORT) 3 else 1) -> "a part has too many press points."
     hold.size > (if (part == PlayerPart.KEY) 1 else 0) -> "only a key can be held."
-    turn.size > (if (part == PlayerPart.WHEEL || part == PlayerPart.READOUT || part == PlayerPart.POCKET) 2 else 1) -> "a part has too many turn points."
+    turn.size > (if (part == PlayerPart.WHEEL || part == PlayerPart.READOUT || part == PlayerPart.POCKET || part == PlayerPart.LAGOON) 2 else 1) -> "a part has too many turn points."
     turn.distinct().size != turn.size -> "a part names a turn point twice."
     part in PRESSED && press.isEmpty() -> "a button has nothing to do."
     part == PlayerPart.TRANSPORT && press != TRANSPORT_POINTS -> "the button row needs previous, play or pause, and next."
@@ -127,9 +131,11 @@ private fun PlacedPart.problem(side: LayoutSide): String? = when {
 
 val TRANSPORT_POINTS = listOf(PressPoint.PREVIOUS, PressPoint.PLAY_PAUSE, PressPoint.NEXT)
 val POCKET_POINTS = listOf(PressPoint.PLAY_PAUSE, PressPoint.PREVIOUS, PressPoint.NEXT, PressPoint.OPTIONS)
-private val PRESSED = setOf(PlayerPart.POCKET, PlayerPart.COVER, PlayerPart.TRANSPORT, PlayerPart.BUTTON, PlayerPart.KEY, PlayerPart.WHEEL)
+val LAGOON_POINTS = POCKET_POINTS +
+    listOf(PressPoint.SHUFFLE, PressPoint.REPEAT, PressPoint.FAVOURITE, PressPoint.LYRICS, PressPoint.QUEUE)
+private val PRESSED = setOf(PlayerPart.POCKET, PlayerPart.LAGOON, PlayerPart.COVER, PlayerPart.TRANSPORT, PlayerPart.BUTTON, PlayerPart.KEY, PlayerPart.WHEEL)
 private val TURNED =
-    setOf(PlayerPart.PROGRESS, PlayerPart.READOUT, PlayerPart.LABEL, PlayerPart.WHEEL, PlayerPart.STRIP, PlayerPart.CASSETTE, PlayerPart.POCKET)
+    setOf(PlayerPart.PROGRESS, PlayerPart.READOUT, PlayerPart.LABEL, PlayerPart.WHEEL, PlayerPart.STRIP, PlayerPart.CASSETTE, PlayerPart.POCKET, PlayerPart.LAGOON)
 
 /** Panels lie behind other parts and the faded picture may reach over the cover. Nothing else overlaps. */
 private fun PlacedPart.collidesWith(other: PlacedPart): Boolean {

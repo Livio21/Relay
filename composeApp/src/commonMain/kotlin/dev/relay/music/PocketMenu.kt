@@ -25,6 +25,7 @@ internal class PocketLibrary(
     val onPlayPlaylist: (Long, Int) -> Unit = { _, _ -> },
     val onShuffleAll: () -> Unit = {},
     val onOpenSettings: () -> Unit = {},
+    val onOpenLibrary: () -> Unit = {},
     /** Goes back to the standard player. */
     val onLeave: () -> Unit = {},
 )

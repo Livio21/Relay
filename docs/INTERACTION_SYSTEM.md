@@ -162,7 +162,7 @@ without touching what a button does.
 - `PlayerLayout` is a portrait and a landscape list of parts with a place and size
   (`player/PlayerLayout.kt`). `problem()` refuses one without play and pause, previous,
   next, options and a way to move through the song, or whose controls overlap.
-- `Standard`, `Wheel`, `Cassette` and `Pocket` are in `player/BuiltInLayouts.kt`. A theme names one or
+- `Standard`, `Wheel`, `Cassette`, `Pocket` and `Lagoon` are in `player/BuiltInLayouts.kt`. A theme names one or
   brings its own in `layouts.player` (`extension/ThemeLayouts.kt`); one that can't be used
   falls back to Standard and never refuses the theme.
 - The listener's pick under appearance wins over the theme's.
@@ -170,6 +170,7 @@ without touching what a button does.
 - A wheel moves in even steps with a tick for each step that changed something. `WheelStep` sets the size: 1%, 2% or 5%, or as many seconds. On `Wheel` the bright ring is the one it turns.
 - `Pocket` has a menu of its own on its small screen. Menu goes back one page, holding it goes to the first page, and "exit"
   always leaves for `Standard`.
+- `Lagoon` keeps the picture of the music in its own window, so Relay draws none behind the page. The cover moves beside the title while a picture shows.
 
 ## 9. Surfaces
 
@@ -195,7 +196,7 @@ render all of these into `composeApp/build/screenshots/` on every desktop test r
 | submenus and dragging | `Submenu.kt`, `PullTest.kt`, `PlayerSheetScreensTest.kt` |
 | song rows and their options | `LibraryScreens.kt` (`TrackList`, `TrackOptions`) |
 | player functions, parts and layouts | `PlayerFunctions.kt`, `PlayerParts.kt`, `player/`, `PlayerScreens.kt` |
-| Pocket and Cassette | `PocketMenu.kt`, `PocketPlayer.kt`, `CassettePart.kt` |
+| Pocket, Cassette and Lagoon | `PocketMenu.kt`, `PocketPlayer.kt`, `CassettePart.kt`, `LagoonPlayer.kt` |
 | lyrics page | `LyricsPage.kt` |
 | background, accent, listener's choices | `ui/RelayBackdrop.kt`, `ui/Accent.kt`, `ui/RelayTheme.kt`, `settings/Appearance.kt`, `AppearanceScreen.kt` |
 | picker / editor sheets | `SettingsScreens.kt` (`RelaySheet`, `ValuePickerDialog`, `ShuffleProfileEditorDialog`) |

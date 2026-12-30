@@ -106,6 +106,12 @@ class EdgesTest {
             /** The sun on the sample cover. Nothing else on the page has its pink, so it says where the cover is. */
             fun BufferedImage.sun() = (0 until height step 4).flatMap { y -> (0 until width step 4).map { x -> x to y } }
                 .filter { (x, y) -> getRGB(x, y).let { abs((it shr 16 and 255) - 232) + abs((it shr 8 and 255) - 93) + abs((it and 255) - 158) } < 60 }
+            // Lagoon moves the cover beside the title to make room for the picture, so it is looked for there.
+            if (layout == PlayerLayoutChoice.LAGOON) {
+                val moved = shot("cover-moved-$landscape", playing, Appearance(playerLayout = layout, visualizer = VisualizerChoice.FLOW), landscape).sun()
+                assertTrue(moved.size > 20, "$layout, sideways $landscape: no cover beside the title")
+                continue
+            }
             val sun = shot("cover-off-$layout-$landscape", playing, Appearance(playerLayout = layout), landscape).sun()
             assertTrue(sun.size > 20, "$layout, sideways $landscape: no cover to look at")
             for (fills in if (layout == PlayerLayoutChoice.STANDARD) listOf(false, true) else listOf(false)) {
