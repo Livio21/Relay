@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Relay, the music player for albums you love</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="description"
+      content="Relay is the music player that makes every album feel like something you can pick up and hold. Free for personal use on Android and Mac."
+    />
+    <meta property="og:title" content="Fall in love with your albums all over again" />
+    <meta
+      property="og:description"
+      content="Relay is the music player that makes every album feel like something you can pick up and hold."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://livio21.github.io/relay/" />
+    <meta property="og:image" content="https://livio21.github.io/relay/share.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="An album cover with its record sliding out, circled by a ring of smaller covers" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://livio21.github.io/relay/" />
+    <meta name="theme-color" content="#1550c0" />
+    <link rel="icon" href="icon.png" />
+    <link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
+    <script type="module" src="relay.js"></script>
+  </head>
+  <body>
+    <div id="track">
+      <main id="stage">
+        <canvas id="gl" aria-hidden="true"></canvas>
+        <nav id="ts" aria-label="Sections">
+          <a href="#relay">relay</a><a href="#players">players</a><a href="#covers">covers</a><a href="#visuals">visuals</a
+          ><a href="#music">music</a><a href="#yours">yours</a><a href="#get-relay">get relay</a>
+        </nav>
+        <section class="tx" id="relay" data-ground="m" data-show="orbit">
+          <h1>Fall in love with your albums all over again.</h1>
+          <p>Relay is the music player that makes every one of them feel like something you can pick up and hold.</p>
+          <p class="get">
+            <a class="go" href="https://github.com/Livio21/relay/releases/download/v1.7.0/Relay-1.7.0.apk"
+              >Download for Android</a
+            >
+            <a class="lk mac" href="https://github.com/Livio21/relay/releases/download/v1.6.0/Relay-1.6.0-mac.dmg">Mac version</a>
+          </p>
+          <p class="note">
+            Relay is for Macs with Apple silicon. Your Mac will stop it the first time, so open it once, then go to System
+            Settings, Privacy &amp; Security and choose Open Anyway.
+          </p>
+        </section>
+        <section class="tx" id="players" data-ground="l">
+          <h2>Choose a player you’ll love to hold.</h2>
+          <p>Turn a wheel or wind a cassette, and feel closer to the song you’re playing.</p>
+          <div class="steps">
+            <button type="button" data-show="dust" data-player="standard">Standard</button>
+            <button type="button" data-show="dust" data-player="wheel">Wheel</button>
+            <button type="button" data-show="dust" data-player="cassette">Cassette</button>
+            <button type="button" data-show="dust" data-player="pocket">Pocket</button>
+          </div>
+        </section>
+        <section class="tx" id="covers" data-ground="d">
+          <h2>Your favourite albums deserve to look this good.</h2>
+          <p>Dress each one in foil, a CD case or a worn sleeve, then tilt your phone and watch it catch the light.</p>
+          <div class="steps">
+            <button type="button" data-show="none" data-mat="cd">CD case</button>
+            <button type="button" data-show="none" data-mat="foil">Foil</button>
+            <button type="button" data-show="none" data-mat="worn">Worn</button>
+          </div>
+        </section>
+        <section class="tx frost" id="visuals" data-ground="m">
+          <h2>See how your music feels.</h2>
+          <p>Colours from the cover move with every beat, and they can fill your whole screen.</p>
+          <div class="steps">
+            <button type="button" data-show="halo">Halo</button>
+            <button type="button" data-show="hills">Hills</button>
+            <button type="button" data-show="tunnel">Tunnel</button>
+          </div>
+        </section>
+        <section class="tx" id="music" data-ground="d">
+          <h2>All the music you love, finally in one place.</h2>
+          <p>Bring the songs on your phone and the sources you add together, then let colour choose what plays next.</p>
+          <div class="steps">
+            <button type="button" data-show="apart">Apart</button>
+            <button type="button" data-show="together">Together</button>
+            <button type="button" data-show="colour">By colour</button>
+          </div>
+        </section>
+        <section class="tx" id="yours" data-ground="a">
+          <h2>Look back on the music that made your year.</h2>
+          <p>
+            Relay turns your listening into pictures worth sharing, and your history stays on your phone until you decide to share
+            it.
+          </p>
+          <div class="steps">
+            <button type="button" data-show="collage">Cover collage</button>
+            <button type="button" data-show="year">Your year</button>
+          </div>
+        </section>
+        <section class="tx" id="get-relay" data-ground="m" data-show="heart">
+          <h2>Your albums have missed you too.</h2>
+          <p>Relay is free for personal use. There’s no account to make, and nobody tracks what you listen to.</p>
+          <p class="get">
+            <a class="go" href="https://github.com/Livio21/relay/releases/download/v1.7.0/Relay-1.7.0.apk"
+              >Download for Android</a
+            >
+            <a class="lk mac" href="https://github.com/Livio21/relay/releases/download/v1.6.0/Relay-1.6.0-mac.dmg">Mac version</a>
+          </p>
+          <p class="note">
+            Relay is for Macs with Apple silicon. Your Mac will stop it the first time, so open it once, then go to System
+            Settings, Privacy &amp; Security and choose Open Anyway.
+          </p>
+          <p class="foot">
+            <a href="https://github.com/Livio21/relay">Source code</a>
+            <a href="https://github.com/Livio21/relay/blob/main/PRIVACY.md">Privacy</a>
+            <a href="https://github.com/Livio21/relay/blob/main/LICENSE">Licence</a>
+          </p>
+        </section>
+        <div id="bar">
+          <i id="pr" aria-hidden="true"></i>
+          <button type="button" id="pp" aria-label="Play" aria-pressed="false">
+            <svg class="a" viewBox="0 0 24 24"><path d="M6 3v18l15-9z" /></svg
+            ><svg class="b" viewBox="0 0 24 24"><path d="M5 3h5v18H5zM14 3h5v18h-5z" /></svg>
+          </button>
+          <div id="who"><b class="tt"></b><span class="nn"></span></div>
+          <button type="button" id="nx" aria-label="Next album" title="Next album">
+            <svg viewBox="0 0 24 24"><path d="M17 5h2v14h-2zM4 5v14l11-7z" /></svg>
+          </button>
+        </div>
+      </main>
+    </div>
+    <!-- Music. For random songs from Audius, name a playlist: data-playlist="https://audius.co/...".
+         For one file of your own, name it instead: src="music.mp3". With neither, the page keeps a steady, silent pulse. -->
+    <audio id="song" preload="none" crossorigin="anonymous"></audio>
+  </body>
+</html>
