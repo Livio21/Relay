@@ -1,7 +1,7 @@
 /* Relay website. One scroll position moves everything: titles, words, colours and the 3D stage. */
 import * as T from "./three.module.min.js";
 import { LOOK_START, LOOK_END, HALO, HILLS, TUNNEL } from "./visuals.js";
-import { themes, themed, songs, drawCover, wallCover, hueOf, screens, coloursOf, rolls, wheelFace, wheelDisc, wheelKeys, clickWheel, brushed, wear, sheen } from "./pictures.js";
+import { themes, themed, songs, drawCover, wallCover, hueOf, real, screens, coloursOf, rolls, wheelFace, wheelDisc, wheelKeys, clickWheel, brushed, wear, sheen } from "./pictures.js";
 
 const $ = (s, e = document) => e.querySelector(s),
   $$ = (s, e = document) => [...e.querySelectorAll(s)],
@@ -389,7 +389,7 @@ const N = 170,
   COLS = 10,
   WALL = 96,
   atlas = picture(2000);
-for (let i = 0; i < WALL; i++) {
+function shelve(i) {
   atlas.g.save();
   atlas.g.translate((i % COLS) * 200, floor(i / COLS) * 200);
   atlas.g.beginPath();
@@ -398,6 +398,7 @@ for (let i = 0; i < WALL; i++) {
   wallCover(atlas.g, 200, i);
   atlas.g.restore();
 }
+for (let i = 0; i < WALL; i++) shelve(i);
 const tileG = new T.BoxGeometry(1, 1, 1),
   aCov = new T.InstancedBufferAttribute(new Float32Array(N), 1),
   aUv = new T.InstancedBufferAttribute(new Float32Array(N * 2), 2);
@@ -506,52 +507,90 @@ function play(v) {
   ac.resume();
   audio.play().catch(() => {});
   if (from() && !track) nextTrack();
+  fill();
 }
-/* each genre has its own songs, credited in the bar. Until one plays, its invented album stands in */
+/* each genre has its own songs, credited in the bar. Its invented album stands in until the first one is here */
 const kinds = $$("#kinds button"),
   lists = {};
 let genre = 0,
   track = null,
   misses = 0;
-const from = () => audio.dataset.songs && kinds[genre].dataset.from;
+const from = (g = genre) => audio.dataset.songs && kinds[g].dataset.from;
+/* the songs of a genre, in a random order */
+const listOf = (g) =>
+  (lists[g] ??= import("./songs.js")
+    .then((m) => m.songsFrom(from(g)))
+    .then((all) => all.map((t) => [Math.random(), { ...t }]).sort((a, b) => a[0] - b[0]).map((p) => p[1]))
+    .catch((e) => (delete lists[g], Promise.reject(e))));
 async function nextTrack(back) {
-  const g = genre,
-    name = from();
-  if (!name) return;
+  const g = genre;
+  if (!from()) return;
   try {
-    lists[g] ??= (await import("./songs.js")).songsFrom(name);
-    const list = await lists[g];
+    const list = await listOf(g);
     if (g !== genre || !on || !list.length) return;
     // the song that plays is the last of the list
     if (back) list.unshift(list.pop());
     else list.push(list.shift());
     track = list.at(-1);
   } catch {
-    delete lists[g]; // no songs today: the steady pulse carries on, and the next press tries again
-    return;
+    return; // no songs today: the steady pulse carries on, and the next press tries again
   }
   const t = track;
   audio.src = t.src;
   audio.play().catch(() => {});
   who();
-  if (!t.d) await dress(t);
+  if (!t.d) await dress(t, g);
   if (t === track) setSong(t);
 }
 /* a real cover, and the page's colours from it */
-async function dress(t) {
-  Object.assign(t, { ...songs[genre], t: t.t, n: t.n });
-  for (const src of t.art) {
-    const im = new Image();
-    im.crossOrigin = "anonymous"; // without it the page may show a picture but not read its colours
-    im.src = src;
-    try {
-      await im.decode();
-      const p = canvas(48).getContext("2d");
-      p.drawImage(im, 0, 0, 48, 48);
-      Object.assign(t, coloursOf(p.getImageData(0, 0, 48, 48).data), { img: im });
-      return;
-    } catch {} // the next address of the same picture
-  }
+async function dress(t, g) {
+  const { d, m, l, a, hue } = songs[g];
+  Object.assign(t, { g: songs[g].g, d, m, l, a, hue }, await seen(t.art));
+}
+async function seen(urls) {
+  const img = await (await import("./songs.js")).picture(urls);
+  if (!img) return {};
+  const p = canvas(48).getContext("2d");
+  p.drawImage(img, 0, 0, 48, 48);
+  return { img, ...coloursOf(p.getImageData(0, 0, 48, 48).data) };
+}
+/* real covers everywhere: first the next song of each genre in place of its invented album, then the shelves,
+   a few at a time, with the genres taking turns. Where Audius does not answer, the invented ones stay. */
+let filled = false;
+async function fill() {
+  if (filled || !audio.dataset.songs) return;
+  filled = true;
+  const all = await Promise.all(kinds.map((_, g) => listOf(g).catch(() => [])));
+  await Promise.all(
+    all.map(async ([t], g) => {
+      if (!t) return;
+      if (!t.d) await dress(t, g);
+      if (!t.img) return;
+      Object.assign(songs[g], t);
+      if (g === genre && !track) setSong(songs[g]);
+    }),
+  );
+  const m = await import("./songs.js"),
+    rows = await Promise.all(kinds.map((_, g) => m.songsFrom(from(g)).catch(() => []))), // as Audius ranks them, so the kept copies are used again
+    want = port ? WALL / 2 : WALL,
+    queue = rows[0] && Array.from({ length: want * 2 }, (_, i) => rows[i % rows.length][floor(i / rows.length)]).filter((t) => t?.tile.length);
+  const worker = async () => {
+    for (let t; real.length < want && (t = queue.shift()); ) {
+      const got = await seen(t.tile);
+      if (!got.img || real.length >= want) continue;
+      shelve(real.push({ t: t.t, n: t.n, link: t.link, img: got.img, hue: got.hue }) - 1);
+      if (real.length % 12 === 0) {
+        atlas.t.needsUpdate = true;
+        arrange();
+      }
+    }
+  };
+  await Promise.all([1, 2, 3, 4, 5, 6].map(worker));
+  const n = real.length;
+  if (n < 12) filled = false; // hardly any came: try again at the next press
+  else for (let i = n; i < WALL; i++) shelve(real.push(real[i % n]) - 1);
+  atlas.t.needsUpdate = true;
+  setSong(cur);
 }
 function setGenre(k) {
   genre = (k + kinds.length) % kinds.length;
@@ -614,14 +653,15 @@ function arrange() {
 function who() {
   const b = $("#who b"),
     n = $("#who span");
-  if (on && track) {
+  const s = track || cur;
+  if (s.link) {
     const a = document.createElement("a");
-    a.href = track.link;
+    a.href = s.link;
     a.target = "_blank";
     a.rel = "noopener";
-    a.textContent = track.t;
+    a.textContent = s.t;
     b.replaceChildren(a);
-    n.textContent = track.n + ", on Audius";
+    n.textContent = s.n + ", on Audius";
   } else {
     b.textContent = on ? cur.t : "Press play";
     n.textContent = on ? cur.n : "and watch it listen";
@@ -963,11 +1003,16 @@ const letters = tb.map((b) => {
   return $$("i", b);
 });
 const go = (k) => scrollTo({ top: k * L + 1, behavior: calm ? "auto" : "smooth" });
+let aim = { i: 0, t: -1e4 }; // where the page is on its way to, so swipes in a row count from there
+const open = (i) => {
+  aim = { i, t: performance.now() };
+  history.replaceState(null, "", tb[i].getAttribute("href"));
+  go(first[i]);
+};
 tb.forEach((b, i) =>
   b.addEventListener("click", (ev) => {
     ev.preventDefault();
-    history.replaceState(null, "", b.getAttribute("href"));
-    go(first[i]);
+    open(i);
   }),
 );
 steps.forEach((l, i) => {
@@ -1015,6 +1060,23 @@ const drop = (ev) => {
 };
 $("#gl").addEventListener("pointerup", drop);
 $("#gl").addEventListener("pointercancel", drop);
+/* a quick swipe sideways opens the next section, or the one before. A slow drag on the picture turns it, and the
+   player and the genres are left alone. */
+let swipe = null;
+stage.addEventListener("pointerdown", (ev) => {
+  swipe = ev.pointerType === "touch" && ev.isPrimary && !ev.target.closest("#bar,#kinds") ? { x: ev.clientX, y: ev.clientY, t: ev.timeStamp } : null;
+});
+stage.addEventListener("pointerup", (ev) => {
+  if (!swipe) return;
+  const dx = ev.clientX - swipe.x,
+    quick = ev.timeStamp - swipe.t < 400;
+  if (quick && abs(dx) > 45 && abs(dx) > 1.5 * abs(ev.clientY - swipe.y)) {
+    const i = (performance.now() - aim.t < 900 ? aim.i : stops[near].i) - Math.sign(dx);
+    if (tb[i]) open(i);
+  }
+  swipe = null;
+});
+stage.addEventListener("pointercancel", () => (swipe = null));
 /* on phones, tilting the phone tilts what is in it */
 addEventListener("deviceorientation", (ev) => {
   if (ev.gamma == null) return;
@@ -1037,6 +1099,7 @@ document.fonts?.ready.then(() => {
   setSong(cur); // draw the screens again with the real letters
   measure();
   named();
+  if (!navigator.connection?.saveData) fill();
 });
 let last = 0;
 gl.setAnimationLoop((t) => {

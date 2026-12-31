@@ -140,6 +140,7 @@ button {
   height: 100svh;
   overflow: hidden;
   overflow: clip;
+  touch-action: pan-y pinch-zoom; /* sideways is a swipe to the next section */
 }
 #gl {
   position: absolute;
@@ -532,6 +533,20 @@ button {
     flex: 1;
     max-width: none;
     margin: 0 8px 0 12px;
+  }
+}
+/* on phones the address bar comes and goes: what sits at the bottom is held to the edge of the screen, the picture stays put */
+@media (pointer: coarse) {
+  .js :is(#bar, #band, #kinds) {
+    position: fixed;
+  }
+}
+@media (pointer: coarse) and (max-aspect-ratio: 1/1), (pointer: coarse) and (max-width: 760px) and (min-height: 521px) {
+  .js .tx {
+    position: fixed;
+    top: auto;
+    height: 100vh;
+    height: 100svh;
   }
 }
 /* a phone on its side */

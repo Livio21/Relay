@@ -107,7 +107,7 @@ export function drawCover(g, s, song, titled = true) {
   if (song.img) return g.drawImage(song.img, 0, 0, s, s);
   g.save();
   g.scale(s / 100, s / 100);
-  art[songs.indexOf(song)](g);
+  art[songs.findIndex((o) => o.g === song.g)](g);
   if (titled) {
     g.fillStyle = "#fff";
     g.font = FONT(300, 8);
@@ -132,8 +132,11 @@ const shades = [
   [150, "#12301d", "#3f7d4d", "#9bc98a", "#f7efc9"],
   [28, "#402013", "#c86a3b", "#f3b184", "#24435c"],
 ];
-export const hueOf = (i) => shades[(i * 7) % shades.length][0] + i * 0.01;
+/* the songs whose real covers take these places, once they are here */
+export const real = [];
+export const hueOf = (i) => (real[i]?.hue ?? shades[(i * 7) % shades.length][0]) + i * 0.01;
 export function wallCover(g, s, i) {
+  if (real[i]) return g.drawImage(real[i].img, 0, 0, s, s);
   const [d, a, b, c] = shades[(i * 7) % shades.length].slice(1),
     k = floorMod(i * 3 + ((i / 10) | 0), 10);
   g.save();
@@ -377,7 +380,7 @@ export const screens = {
       ["ARTISTS", "ALBUMS", "SONGS"].forEach((t, i) => head(t, [16, 174, 386][i]));
       box(g, 0, 162, 160, 26, "#1d1d1c");
       box(g, 0, 162, 3, 26, APP.signal);
-      const names = [...new Set(songs.map((o) => o.n))];
+      const names = [...new Set([...songs, ...real].map((o) => o.n))].slice(0, 15);
       ["All artists", ...names].forEach((t, i) => say(g, t, 16, 179 + i * 26, 136, 12, i ? 400 : 600, i ? APP.muted : APP.paper));
       for (let i = 0; i < 9; i++) {
         const o = songs[i % songs.length],
@@ -387,15 +390,15 @@ export const screens = {
         g.beginPath();
         g.rect(0, 0, 38, 38);
         g.clip();
-        i < songs.length ? drawCover(g, 38, o) : wallCover(g, 38, i * 5);
+        i < songs.length ? drawCover(g, 38, o) : wallCover(g, 38, i);
         g.restore();
-        say(g, i < songs.length ? o.t : MORE[i], 222, y + 17, 138, 12, 600);
-        say(g, i < songs.length ? o.n : names[i % names.length], 222, y + 32, 138, 10.5, 400, APP.muted);
+        say(g, i < songs.length ? o.t : real[i]?.t || MORE[i], 222, y + 17, 138, 12, 600);
+        say(g, i < songs.length ? o.n : real[i]?.n || names[i % names.length], 222, y + 32, 138, 10.5, 400, APP.muted);
       }
       for (let i = 0; i < 18; i++) {
         const y = 179 + i * 24;
-        say(g, i ? MORE[i % MORE.length] : s.t, 386, y, 250, 12, 600, i ? APP.paper : APP.signal);
-        say(g, i ? names[i % names.length] : s.n, 650, y, 180, 11, 400, APP.muted);
+        say(g, i ? real[i + 8]?.t || MORE[i % MORE.length] : s.t, 386, y, 250, 12, 600, i ? APP.paper : APP.signal);
+        say(g, i ? real[i + 8]?.n || names[i % names.length] : s.n, 650, y, 180, 11, 400, APP.muted);
         mono(g, time(i), 890, y, 10.5);
         box(g, 386, y + 7, 556, 0.6, "#262625");
       }
