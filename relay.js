@@ -1,6 +1,7 @@
 /* Relay website. One scroll position moves everything: titles, words, colours and the 3D stage. */
 import * as T from "./three.module.min.js";
-import { songs, drawCover, wallCover, hueOf, label, screens, wear, foilBumps, sheen } from "./pictures.js";
+import { LOOK_START, LOOK_END, HALO, HILLS, TUNNEL } from "./visuals.js";
+import { themes, themed, songs, drawCover, wallCover, hueOf, screens, coloursOf, rolls, wheelFace, wheelDisc, wheelKeys, clickWheel, brushed, wear, sheen } from "./pictures.js";
 
 const $ = (s, e = document) => e.querySelector(s),
   $$ = (s, e = document) => [...e.querySelectorAll(s)],
@@ -20,9 +21,16 @@ const root = document.documentElement,
   tb = $$("#ts a"),
   ids = tx.map((t) => t.id),
   steps = tx.map((t) => $$(".steps button", t)),
-  stops = tx.flatMap((t, i) => (steps[i].length ? steps[i] : [t]).map((b, j) => ({ i, j, show: b.dataset.show, mat: b.dataset.mat, player: b.dataset.player }))),
-  first = ids.map((_, i) => stops.findIndex((s) => s.i === i)),
-  grounds = tx.map((t) => t.dataset.ground);
+  /* show, mat and player are lists of names that take turns: n is the one showing, e how far the next one has come */
+  stops = tx.flatMap((t, i) =>
+    (steps[i].length ? steps[i] : [t]).map((b, j) => {
+      const [show, mat, player] = ["show", "mat", "player"].map((k) => b.dataset[k]?.split(" ") || []);
+      return { i, j, show, mat, player, ground: b.dataset.ground || t.dataset.ground, turns: max(show.length, mat.length, player.length), n: 0, e: 0, since: 0 };
+    }),
+  ),
+  coming = (s, k) => s[k][(s.n + 1) % s[k].length],
+  share = (s, k, name) => (s[k][s.n % s[k].length] === name ? 1 - ease(s.e) : 0) + (coming(s, k) === name ? ease(s.e) : 0),
+  first = ids.map((_, i) => stops.findIndex((s) => s.i === i));
 
 /* ---------- 3D stage ---------- */
 let gl;
@@ -93,17 +101,24 @@ function picture(w, h, colour = true) {
 }
 const cover = picture(1024),
   small = picture(256),
-  std = picture(512, 1066),
-  whl = picture(512, 1066),
-  pock = picture(640, 480),
-  tape = picture(1024, 520),
+  std = picture(780, 1676),
+  whl = picture(780, 1676),
+  pock = picture(978, 738),
+  tape = picture(1210, 580),
+  card = picture(960, 1200),
+  mac = picture(1440, 900),
+  shelf = [0, 1].map(() => picture(780, 1676)), // the community, inside the app
+  skins = themes.map(() => picture(585, 1257)),
   wearT = picture(1024),
-  bumps = picture(512, 512, false),
-  sheenT = picture(512);
+  sheenT = picture(512),
+  drawn = (w, h, draw) => {
+    // a picture that never changes
+    const p = picture(w, h);
+    draw(p.g, w, h);
+    return p.t;
+  };
 wear(wearT.g, 1024);
-foilBumps(bumps.g, 512);
 sheen(sheenT.g, 512);
-bumps.t.wrapS = bumps.t.wrapT = T.RepeatWrapping;
 
 /* ---------- shapes ---------- */
 function rounded(w, h, r, S = T.Shape) {
@@ -150,7 +165,7 @@ const std3 = (o) => new T.MeshPhysicalMaterial(o),
 const album = new T.Group(),
   disc = new T.Group();
 const edge = std3({ roughness: 0.6 }),
-  face = std3({ map: cover.t, roughness: 0.5, bumpMap: bumps.t, bumpScale: 0 });
+  face = std3({ map: cover.t, roughness: 0.5, envMapIntensity: 0.8 });
 put(album, slab(2, 2, 0.07, 0.03, 0.012), edge);
 put(album, new T.PlaneGeometry(1.975, 1.975), face, 0, 0, 0.0365);
 const caseG = new T.Group(),
@@ -179,34 +194,43 @@ album.add(caseG, wornM);
   disc.userData.spin = spin;
   album.add(disc);
 }
-/* light sliding over the front: a white band on plastic, a whole rainbow on foil */
+/* light sliding over the front: a white band on plastic, or the app's foil, small shards that each split the light their own way */
 const shine = new T.Mesh(
   new T.PlaneGeometry(1.975, 1.975),
   new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    blending: T.AdditiveBlending,
-    uniforms: { foil: { value: 0 }, k: { value: 0 }, tilt: { value: new T.Vector2() }, bump: { value: bumps.t } },
+    blending: T.CustomBlending,
+    blendSrc: T.OneFactor,
+    blendDst: T.OneMinusSrcAlphaFactor,
+    uniforms: { foil: { value: 0 }, k: { value: 0 }, tilt: { value: new T.Vector2() } },
     vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-    fragmentShader: `varying vec2 u;uniform float foil,k;uniform vec2 tilt;uniform sampler2D bump;
-      void main(){float w=(texture2D(bump,u*1.5).r-.5)*foil;
-      float s=u.x*.8+u.y*.45+tilt.x*1.7+tilt.y*.7+w*1.1;
-      float a=smoothstep(.0,.13,s)*(1.-smoothstep(.2,.34,s)),b=smoothstep(.42,.45,s)*(1.-smoothstep(.47,.52,s));
-      vec3 white=vec3(a*.2+b*.12);
-      vec3 rain=.5+.5*cos(6.283*(s*1.35+vec3(0.,.33,.67)));
-      float glow=.3+.7*pow(.5+.5*cos(6.283*(s*.9+.1)),3.);
-      gl_FragColor=vec4(mix(white,rain*rain*glow*.6,foil)*k,1.);}`,
+    fragmentShader: `varying vec2 u;uniform float foil,k;uniform vec2 tilt;
+      float speck(vec2 p){vec3 q=fract(vec3(p.x,p.y,p.x)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+      float glow(vec2 d,float w){return exp(-dot(d,d)/(w*w));}
+      void main(){vec3 c;float hides=0.;
+      if(foil>.5){
+        vec2 p=(u*2.-1.)*vec2(1.,-1.),d=p*.3+tilt*.6+vec2(.08,.1),g=p*10.,cell=floor(g),mine;float first=9.,second=9.;
+        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 q=cell+vec2(x,y),o=q+vec2(speck(q+40.),speck(q+83.))-g;float far=dot(o,o);
+          if(far<first){second=first;first=far;mine=q;}else if(far<second)second=far;}
+        float turn=6.2832*speck(mine+61.);vec2 way=vec2(cos(turn),sin(turn));
+        float order=dot(d,way)*3.6+2.2*length(d)+.22*speck(mine+17.);
+        vec3 bands=.5+.5*cos(6.2832*(order+vec3(0.,.33,.67)));
+        float flash=pow(.5+.5*cos(dot(d,way)*21.+turn),3.),seam=1.-smoothstep(0.,.05,sqrt(second)-sqrt(first)),near=.3+.9*glow(d,.4);
+        c=(.12+.88*bands)*near*(.12+.75*flash)+.24*glow(d,.08)+.05*seam*near;hides=.08+.3*near*flash;
+      }else{float s=u.x*.8+u.y*.45+tilt.x*1.7+tilt.y*.7;
+        float a=smoothstep(.0,.13,s)*(1.-smoothstep(.2,.34,s)),b=smoothstep(.42,.45,s)*(1.-smoothstep(.47,.52,s));c=vec3(a*.2+b*.12);}
+      gl_FragColor=vec4(c*k,hides*k);}`,
   }),
 );
 album.add(shine);
 scene.add(album);
 
 /* ---------- the players ---------- */
-const accent = std3({ roughness: 0.35, clearcoat: 0.6 }),
-  shell = std3({ roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.15 }),
-  metal = std3({ color: 0x9aa1a9, metalness: 1, roughness: 0.28 }),
+const metal = std3({ color: 0x9aa1a9, metalness: 1, roughness: 0.28 }),
   black = std3({ color: 0x0a0b0d, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.08 }),
-  cream = std3({ color: 0xf3f1ea, roughness: 0.5 });
+  cream = std3({ color: 0xede8dc, roughness: 0.5 }),
+  flatPic = (t) => new T.MeshBasicMaterial({ map: t, transparent: true, toneMapped: false, depthWrite: false });
 const turning = []; // things that turn with the song
 function phone(map) {
   const g = new T.Group();
@@ -220,87 +244,148 @@ const players = {};
 players.standard = phone(std.t);
 players.wheel = phone(whl.t);
 {
+  // the app's wheel, standing a little out of the screen
   const w = new T.Group();
-  put(w, new T.TorusGeometry(0.74, 0.05, 16, 96), new T.MeshBasicMaterial({ color: 0x33383e }));
-  const arc = put(w, new T.TorusGeometry(0.74, 0.052, 16, 96, PI * 1.25), accent);
-  arc.rotation.z = PI / 2 - PI * 1.25;
+  put(w, new T.CircleGeometry(0.776, 96), flatPic(drawn(1024, 1024, wheelFace)));
   const kn = new T.Group();
-  put(kn, new T.CylinderGeometry(0.58, 0.6, 0.09, 72), black).rotation.x = PI / 2;
-  put(kn, new T.SphereGeometry(0.06, 20, 14), accent, 0, 0.42, 0.05);
+  put(kn, new T.CylinderGeometry(0.545, 0.55, 0.05, 96), black).rotation.x = PI / 2;
+  put(kn, new T.CircleGeometry(0.543, 96), flatPic(drawn(1024, 1024, wheelDisc)), 0, 0, 0.0255);
   w.add(kn);
   turning.push([kn, 0.5]);
-  put(w, new T.CylinderGeometry(0.24, 0.24, 0.1, 48), accent, 0, 0, 0.02).rotation.x = PI / 2;
-  const tri = new T.Shape([new T.Vector2(-0.06, -0.09), new T.Vector2(0.1, 0), new T.Vector2(-0.06, 0.09)]);
-  put(w, new T.ShapeGeometry(tri), new T.MeshBasicMaterial({ color: 0x0a0b0c }), 0, 0, 0.074);
-  w.scale.setScalar(0.94);
-  w.position.set(0, -1.06, 0.13);
+  put(w, new T.CircleGeometry(0.776, 96), flatPic(drawn(1024, 1024, wheelKeys)), 0, 0, 0.027);
+  w.position.set(0, -0.86, 0.118);
   players.wheel.add(w);
 }
 {
+  /* the cassette, in the app's own measures: 268 by 172, dark grey, the cover on its label */
   const g = (players.cassette = new T.Group()),
-    hole = (x) => new T.Path().absarc(x, 0.02, 0.2, 0, PI * 2);
-  put(g, slab(4.1, 2.6, 0.32, 0.14, 0.04, [hole(-0.85), hole(0.85)]), shell);
-  {
-    const s = rounded(3.6, 1.84, 0.07);
-    s.holes = [rounded(2.3, 0.62, 0.3, T.Path)];
-    const geo = new T.ShapeGeometry(s, 20),
-      p = geo.attributes.position,
-      u = geo.attributes.uv;
-    for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 3.6 + 0.5, p.getY(i) / 1.84 + 0.5);
-    put(g, geo, std3({ map: tape.t, roughness: 0.75 }), 0, 0.12, 0.163);
-  }
-  const glass = std3({ color: 0xffffff, transparent: true, opacity: 0.14, roughness: 0.03, clearcoat: 1, depthWrite: false });
-  put(g, sheet(2.28, 0.6, 0.29), black, 0, 0.12, 0.1605);
-  for (const s of [-1, 1]) {
+    k = 4.1 / 268,
+    px = (x) => (x - 134) * k,
+    py = (y) => (86 - y) * k,
+    grey = std3({ color: 0x3a3c40, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.4 }),
+    darker = std3({ color: 0x25272a, roughness: 0.4, clearcoat: 0.3 });
+  put(g, slab(4.1, 172 * k, 0.32, 9 * k, 0.045), grey);
+  put(g, sheet(242 * k, 116 * k, 4 * k), std3({ map: tape.t, roughness: 0.8 }), px(134), py(69), 0.163);
+  put(g, sheet(160 * k, 46 * k, 22.9 * k), lit(drawn(1280, 368, rolls)), px(134), py(87), 0.166);
+  for (const x of [77, 191]) {
     const reel = new T.Group();
-    put(reel, new T.CylinderGeometry(0.2, 0.2, 0.05, 40), cream).rotation.x = PI / 2;
-    put(reel, new T.CylinderGeometry(0.12, 0.12, 0.054, 32), black).rotation.x = PI / 2;
-    for (let i = 0; i < 6; i++) {
-      const t = put(reel, new T.BoxGeometry(0.035, 0.07, 0.056), cream, sin((i * PI) / 3) * 0.105, cos((i * PI) / 3) * 0.105, 0);
-      t.rotation.z = (-i * PI) / 3;
-    }
-    reel.position.set(s * 0.82, 0.12, 0.2);
+    put(reel, new T.CylinderGeometry(16.6 * k, 16.6 * k, 0.05, 48), cream).rotation.x = PI / 2;
+    put(reel, new T.CylinderGeometry(10.6 * k, 10.6 * k, 0.054, 40), black).rotation.x = PI / 2;
+    for (let i = 0; i < 6; i++) put(reel, new T.BoxGeometry(3.4 * k, 4.9 * k, 0.058), cream, sin((i * PI) / 3) * 8.6 * k, cos((i * PI) / 3) * 8.6 * k, 0).rotation.z = (-i * PI) / 3;
+    reel.position.set(px(x), py(87), 0.185);
     g.add(reel);
     turning.push([reel, 1.4]);
   }
-  /* the tape itself, seen through the window */
-  const brown = std3({ color: 0x4a3226, roughness: 0.4 });
-  const wind = new T.Shape().absarc(0, 0, 0.28, 0, PI * 2);
-  put(g, new T.ShapeGeometry(wind, 48), brown, -0.82, 0.12, 0.166);
-  put(g, new T.ShapeGeometry(new T.Shape().absarc(0, 0, 0.235, 0, PI * 2), 48), brown, 0.82, 0.12, 0.166);
-  put(g, sheet(2.28, 0.6, 0.29), glass, 0, 0.12, 0.235);
-  const trap = new T.Shape([new T.Vector2(-1.35, -1.29), new T.Vector2(1.35, -1.29), new T.Vector2(1.16, -0.9), new T.Vector2(-1.16, -0.9)]);
-  put(g, new T.ExtrudeGeometry(trap, { depth: 0.05, bevelThickness: 0.02, bevelSize: 0.02 }), shell, 0, 0, 0.15);
-  for (const x of [-0.8, -0.35, 0.35, 0.8]) put(g, new T.CircleGeometry(0.055, 24), black, x, -1.1, 0.222);
-  for (const x of [-1.88, 1.88])
-    for (const y of [-1.14, 1.14]) {
-      put(g, new T.CylinderGeometry(0.065, 0.065, 0.03, 20), metal, x, y, 0.158).rotation.x = PI / 2;
-      put(g, new T.BoxGeometry(0.09, 0.016, 0.01), black, x, y, 0.175).rotation.z = 0.7;
-    }
+  put(g, sheet(160 * k, 46 * k, 22.9 * k), std3({ color: 0xffffff, transparent: true, opacity: 0.1, roughness: 0.03, clearcoat: 1, depthWrite: false }), px(134), py(87), 0.225);
+  const trap = new T.Shape([[58, 171], [210, 171], [202, 136], [66, 136]].map(([x, y]) => new T.Vector2(px(x), py(y))));
+  put(g, new T.ExtrudeGeometry(trap, { depth: 0.05, bevelThickness: 0.02, bevelSize: 0.02 }), darker, 0, 0, 0.15);
+  for (const x of [84, 184]) put(g, new T.CircleGeometry(4.6 * k, 28), black, px(x), py(157), 0.2215);
+  for (const x of [108, 160]) put(g, new T.PlaneGeometry(7.2 * k, 7.2 * k), black, px(x), py(158), 0.2215);
+  for (const [x, y, z] of [[7, 7, 0.16], [261, 7, 0.16], [7, 165, 0.16], [261, 165, 0.16], [134, 146, 0.22]]) {
+    put(g, new T.CylinderGeometry(0.06, 0.06, 0.03, 20), metal, px(x), py(y), z).rotation.x = PI / 2;
+    for (const a of [0.7, 0.7 + PI / 2]) put(g, new T.BoxGeometry(0.075, 0.014, 0.01), black, px(x), py(y), z + 0.014).rotation.z = a;
+  }
 }
 {
-  const g = (players.pocket = new T.Group());
-  put(g, slab(2.5, 4.16, 0.4, 0.26, 0.09), shell);
-  put(g, slab(2.12, 1.62, 0.02, 0.09, 0.004), black, 0, 1.05, 0.2);
-  put(g, sheet(1.98, 1.48, 0.05), lit(pock.t), 0, 1.05, 0.2125);
-  const w = new T.Group(),
-    face2 = picture(512);
-  label(face2.g, 512);
-  put(w, new T.CylinderGeometry(0.9, 0.92, 0.05, 80), black).rotation.x = PI / 2;
-  put(w, new T.CircleGeometry(0.88, 80), new T.MeshBasicMaterial({ map: face2.t, transparent: true, toneMapped: false }), 0, 0, 0.027);
-  put(w, new T.CylinderGeometry(0.33, 0.34, 0.07, 48), shell).rotation.x = PI / 2;
-  const kn = new T.Group();
-  put(kn, new T.SphereGeometry(0.045, 16, 12), accent, 0, 0.8, 0.025);
-  w.add(kn);
-  turning.push([kn, 0.5]);
-  w.position.set(0, -0.95, 0.205);
+  /* the pocket player: 358 by 652, brushed silver */
+  const g = (players.pocket = new T.Group()),
+    k = 2.3 / 358,
+    silver = std3({ color: 0xcfd2d6, metalness: 0.85, roughness: 0.34 });
+  put(g, slab(2.3, 652 * k, 0.36, 24 * k, 0.05), silver);
+  put(g, sheet(2.2, 652 * k - 0.1, 16 * k), std3({ map: drawn(716, 1304, brushed), metalness: 0.25, roughness: 0.42 }), 0, 0, 0.181);
+  put(g, sheet(332 * k, 252 * k, 14 * k), black, 0, 187 * k, 0.1825);
+  put(g, sheet(320 * k, 240 * k, 7 * k), lit(pock.t), 0, 187 * k, 0.1845);
+  const w = new T.Group();
+  put(w, new T.CylinderGeometry(153 * k, 154 * k, 0.03, 96), black).rotation.x = PI / 2;
+  put(w, new T.CircleGeometry(152.5 * k, 96), flatPic(drawn(1024, 1024, clickWheel)), 0, 0, 0.0155);
+  put(w, new T.CylinderGeometry(50 * k, 51 * k, 0.045, 64), black).rotation.x = PI / 2;
+  put(w, new T.CylinderGeometry(48 * k, 48 * k, 0.05, 64), silver).rotation.x = PI / 2;
+  w.position.set(0, -117 * k, 0.185);
   g.add(w);
 }
-const pnames = Object.keys(players);
+{
+  /* the picture of your year */
+  const g = (players.year = new T.Group());
+  put(g, slab(3.36, 4.2, 0.06, 0.03, 0.012), black);
+  put(g, sheet(3.32, 4.15, 0.02), lit(card.t), 0, 0, 0.0315);
+}
+/* phones side by side */
+const row = (gap, ...maps) => {
+  const g = new T.Group();
+  maps.forEach((m, i) => {
+    const p = phone(m),
+      x = i - (maps.length - 1) / 2;
+    p.position.set(x * gap, 0, -abs(x) * 0.4);
+    p.rotation.y = -x * 0.22;
+    g.add(p);
+  });
+  return g;
+};
+players.two = row(2.7, std.t, skins[1].t);
+players.gallery = row(2.7, ...shelf.map((p) => p.t));
+players.themes = row(2.35, ...skins.map((p) => p.t));
+{
+  // a Mac and a phone, with the same library
+  const g = (players.devices = new T.Group()),
+    lid = new T.Group(),
+    p = phone(std.t);
+  put(lid, slab(4.9, 3.14, 0.1, 0.12, 0.03), metal);
+  put(lid, slab(4.82, 3.06, 0.02, 0.1, 0.004), black, 0, 0, 0.045);
+  put(lid, sheet(4.64, 2.9, 0.05), lit(mac.t), 0, 0, 0.0565);
+  lid.position.set(-0.6, 0.12, 0);
+  put(g, slab(5.3, 0.12, 1.3, 0.05, 0.03), metal, -0.6, -1.5, 0.6);
+  p.scale.setScalar(0.46);
+  p.position.set(2.75, -0.55, 0.7);
+  p.rotation.y = -0.15;
+  g.add(lid, p);
+}
+/* how wide each one is; those not named are as wide as they are tall */
+const wide = { cassette: 4.3, two: 5.1, gallery: 5.1, themes: 6.7, devices: 6.6 },
+  pnames = Object.keys(players);
 pnames.forEach((k) => scene.add(players[k]));
 
-/* ---------- 365 tiles, one for every day of a year, play every other part ---------- */
-const N = 365,
+/* ---------- the app's own visualisers, over the whole stage ---------- */
+const SIDE = 64, // rows of sound: the newest, then the last two seconds
+  sound = new T.DataTexture(new Uint8Array(SIDE * SIDE), SIDE, SIDE, T.RedFormat);
+sound.minFilter = sound.magFilter = T.LinearFilter;
+const looks = Object.fromEntries(
+    Object.entries({ halo: [HALO, 0.5], hills: [HILLS, 0.8], tunnel: [TUNNEL, 24] }).map(([k, [body, own]]) => [
+      k,
+      new T.ShaderMaterial({
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        uniforms: { v: { value: new Float32Array(8) }, c: { value: [0, 1, 2].map(() => new T.Vector3()) }, sound: { value: sound }, cover: { value: small.t }, own: { value: own }, at: { value: new T.Vector4() }, w: { value: 0 } },
+        vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,1.,1.);}",
+        fragmentShader: LOOK_START + body + LOOK_END,
+      }),
+    ]),
+  ),
+  stageG = new T.PlaneGeometry(2, 2);
+for (const k in looks) {
+  const m = (looks[k].mesh = new T.Mesh(stageG, looks[k]));
+  m.frustumCulled = false;
+  m.renderOrder = -9;
+  scene.add(m);
+}
+let sinceRow = 0;
+/* what the visualisers hear */
+function remember(dt) {
+  const d = sound.image.data;
+  sinceRow += dt * 30;
+  for (let n = min(61, floor(sinceRow)); n > 0; n--) d.copyWithin(SIDE * 2, SIDE, SIDE * 62);
+  const fresh = sinceRow >= 1;
+  sinceRow %= 1;
+  for (let x = 0; x < SIDE; x++) {
+    const v = calm ? 0.45 : clamp((heard(x / (SIDE - 1)) - 0.12) * mix(2.4, 1.15, power)) ** 1.25;
+    d[x] = v * 255;
+    if (fresh) d[SIDE + x] = d[x];
+  }
+  sound.needsUpdate = true;
+}
+
+/* ---------- the shelves: every small cover on the page ---------- */
+const N = 170,
   COLS = 10,
   WALL = 96,
   atlas = picture(2000);
@@ -339,7 +424,7 @@ scene.add(tiles);
 
 /* ---------- the song ---------- */
 let on = false,
-  cur = 0,
+  cur = songs[0],
   time = 0,
   beat = 0,
   soft = 0,
@@ -408,7 +493,7 @@ function play(v) {
   $("#pp").setAttribute("aria-pressed", on);
   $("#pp").setAttribute("aria-label", on ? "Pause" : "Play");
   who();
-  if (!audio.dataset.playlist && !audio.getAttribute("src")) return;
+  if (!from() && !audio.getAttribute("src")) return;
   if (!on) return audio.pause();
   if (!ac) {
     ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -420,35 +505,70 @@ function play(v) {
   }
   ac.resume();
   audio.play().catch(() => {});
-  if (audio.dataset.playlist && !queue) {
-    queue = [];
-    import("./songs.js")
-      .then((m) => m.playlist(audio.dataset.playlist))
-      .then((p) => {
-        queue = p.songs;
-        nextTrack();
-      })
-      .catch(() => (queue = null)); // no songs today: the steady pulse carries on, and the next press tries again
-  }
+  if (from() && !track) nextTrack();
 }
-/* random songs from a playlist, credited in the bar */
-let queue = null,
+/* each genre has its own songs, credited in the bar. Until one plays, its invented album stands in */
+const kinds = $$("#kinds button"),
+  lists = {};
+let genre = 0,
   track = null,
   misses = 0;
-function nextTrack() {
-  if (!queue?.length) return;
-  track = queue.shift();
-  queue.push(track);
-  audio.src = track.src;
-  if (on) audio.play().catch(() => {});
+const from = () => audio.dataset.songs && kinds[genre].dataset.from;
+async function nextTrack(back) {
+  const g = genre,
+    name = from();
+  if (!name) return;
+  try {
+    lists[g] ??= (await import("./songs.js")).songsFrom(name);
+    const list = await lists[g];
+    if (g !== genre || !on || !list.length) return;
+    // the song that plays is the last of the list
+    if (back) list.unshift(list.pop());
+    else list.push(list.shift());
+    track = list.at(-1);
+  } catch {
+    delete lists[g]; // no songs today: the steady pulse carries on, and the next press tries again
+    return;
+  }
+  const t = track;
+  audio.src = t.src;
+  audio.play().catch(() => {});
   who();
+  if (!t.d) await dress(t);
+  if (t === track) setSong(t);
+}
+/* a real cover, and the page's colours from it */
+async function dress(t) {
+  Object.assign(t, { ...songs[genre], t: t.t, n: t.n });
+  for (const src of t.art) {
+    const im = new Image();
+    im.crossOrigin = "anonymous"; // without it the page may show a picture but not read its colours
+    im.src = src;
+    try {
+      await im.decode();
+      const p = canvas(48).getContext("2d");
+      p.drawImage(im, 0, 0, 48, 48);
+      Object.assign(t, coloursOf(p.getImageData(0, 0, 48, 48).data), { img: im });
+      return;
+    } catch {} // the next address of the same picture
+  }
+}
+function setGenre(k) {
+  genre = (k + kinds.length) % kinds.length;
+  kinds.forEach((b, i) => b.setAttribute("aria-pressed", i === genre));
+  $("#kinds").style.setProperty("--i", genre);
+  track = null;
+  if (audio.dataset.songs) audio.pause();
+  setSong(songs[genre]);
+  if (on) nextTrack();
 }
 audio.addEventListener("playing", () => (misses = 0));
-audio.addEventListener("ended", nextTrack);
+audio.addEventListener("ended", () => nextTrack());
 audio.addEventListener("error", () => {
+  if (!track) return;
   track = null;
   who();
-  if (audio.dataset.playlist && ++misses < 4) nextTrack();
+  if (from() && ++misses < 4) nextTrack();
 });
 
 /* ---------- colours of the album ---------- */
@@ -462,46 +582,49 @@ const lightGround = { l: 1, a: 1 };
 const inks = { d: ["m", "l", "a"], m: ["l", "d", "a"], l: ["m", "d", "paper"], a: ["m", "d", "paper"] };
 let sorted = [],
   shown = WALL;
-function setSong(k) {
-  cur = (k + songs.length) % songs.length;
-  const s = songs[cur];
+const bare = canvas(640).getContext("2d");
+function setSong(s) {
+  cur = s;
   drawCover(cover.g, 1024, s);
   drawCover(small.g, 256, s);
+  drawCover($("#cv").getContext("2d"), 168, s);
+  drawCover($("#bk").getContext("2d"), 96, s);
   screens.standard(std.g, std.w, std.h, s, cover.g.canvas);
   screens.wheel(whl.g, whl.w, whl.h, s, cover.g.canvas);
   screens.pocket(pock.g, pock.w, pock.h, s, cover.g.canvas);
-  screens.tape(tape.g, tape.w, tape.h, s);
-  [cover, small, std, whl, pock, tape].forEach((p) => (p.t.needsUpdate = true));
+  screens.tape(tape.g, tape.w, tape.h, s, cover.g.canvas);
+  shelf.forEach((p, i) => screens.shelf(p.g, p.w, p.h, i));
+  screens.mac(mac.g, mac.w, mac.h, s, cover.g.canvas);
+  skins.forEach((p, i) => themed(themes[i], () => screens.standard(p.g, p.w, p.h, s, cover.g.canvas)));
+  drawCover(bare, 640, s, false); // the year has words of its own
+  screens.year(card.g, card.w, card.h, s, bare.canvas);
+  [cover, small, std, whl, pock, tape, card, mac, ...skins, ...shelf].forEach((p) => (p.t.needsUpdate = true));
   for (const k of ["d", "m", "l", "a"]) goal[k] = new T.Color(s[k]);
   arrange();
   who();
 }
 /* the shelves in the order of the colour wheel, starting from the album that is playing */
 function arrange() {
-  const h = (i) => (hueOf(i) - songs[cur].hue + 380) % 360;
+  const h = (i) => (hueOf(i) - cur.hue + 380) % 360;
   sorted = [];
   Array.from({ length: shown }, (_, i) => i)
     .sort((a, b) => h(a) - h(b))
     .forEach((id, place) => (sorted[id] = place));
 }
 function who() {
-  const s = songs[cur],
-    b = $("#who b"),
+  const b = $("#who b"),
     n = $("#who span");
   if (on && track) {
-    const a = document.createElement("a"),
-      l = document.createElement("a");
+    const a = document.createElement("a");
     a.href = track.link;
-    l.href = "https://openaudiofoundation.org/open-music-license.pdf";
-    a.target = l.target = "_blank";
-    a.rel = l.rel = "noopener";
-    a.textContent = track.title;
-    l.textContent = "Open Music License";
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = track.t;
     b.replaceChildren(a);
-    n.replaceChildren(track.artist + ", on Audius under the ", l);
+    n.textContent = track.n + ", on Audius";
   } else {
-    b.textContent = on ? s.t : "Press play";
-    n.textContent = on ? s.n : "and watch the page listen";
+    b.textContent = on ? cur.t : "Press play";
+    n.textContent = on ? cur.n : "and watch it listen";
   }
 }
 
@@ -522,78 +645,22 @@ const grid = (n, w, h) => {
   }
   return best;
 };
-const heart = [];
-{
-  // whole covers set out in the shape of a heart
-  const g = 0.153;
-  for (let y = 1.3; y > -1.3; y -= g)
-    for (let x = -8 * g; x <= 8.01 * g; x += g) {
-      const a = x * x * 0.92 + y * y - 0.82;
-      if (a * a * a - x * x * y * y * y * 1.02 < 0 && heart.length < N) heart.push([x, y]);
-    }
-}
 const TAU = PI * 2;
 const places = {
   /* a ring of albums around the one you hold */
   orbit(o, i) {
+    if (i >= 66) return hide(o);
     const lane = i % 3,
-      big = i < 66,
-      a = (i / (big ? 66 : N)) * TAU * (big ? 1 : 5) + time * (0.22 - lane * 0.03) + lane,
-      r = R * (big ? 0.98 + lane * 0.13 : 0.92 + rnd(i) * 0.42) * (1 + beat * 0.04 * (1 + lane)),
+      a = (i / 66) * TAU + time * (0.22 - lane * 0.03) + lane,
+      r = R * (0.98 + lane * 0.13) * (1 + beat * 0.04 * (1 + lane)),
       tl = 0.36,
-      s = R * (big ? 0.13 + 0.04 * rnd(i, 3) : 0.012 + 0.02 * rnd(i, 4)) * (1 + heard(rnd(i, 7)) * 0.2 * power),
+      s = R * (0.13 + 0.04 * rnd(i, 3)) * (1 + heard(rnd(i, 7)) * 0.2 * power),
       x = cos(a) * r,
       z = sin(a) * r;
-    flat(o, X + x * (port ? 0.8 : 0.98) + z * 0.1, Y - z * sin(tl) + x * 0.2 + (rnd(i, 5) - 0.5) * R * 0.14, z * cos(tl), s, s, s * (big ? 0.08 : 1), 0.2 * sin(a), 0.45 * cos(a + i), 0.2 + (big ? 0 : a), big ? 1 : 0, i % 3);
-  },
-  /* bits of light thrown out while a player is in your hands */
-  dust(o, i) {
-    if (i > 70) return hide(o);
-    const a = i * 2.399 + time * 0.07,
-      r = R * (1.02 + 0.55 * rnd(i, 2)) * (1 + beat * 0.12),
-      s = R * (0.012 + 0.035 * rnd(i, 3) * (0.6 + heard(rnd(i, 4))));
-    flat(o, X + cos(a) * r * (port ? 0.95 : 1.12), Y + sin(a) * r * 0.92, -2 + rnd(i, 6) * 2, s, s, s, a, a * 2, 0, 0, i % 3);
+    flat(o, X + x * (port ? 0.7 : 0.98) + z * 0.1, Y - z * sin(tl) + x * 0.2 + (rnd(i, 5) - 0.5) * R * 0.14, z * cos(tl), s, s, s * 0.08, 0.2 * sin(a), 0.45 * cos(a + i), 0.2, 1, 0);
   },
   none(o) {
     hide(o);
-  },
-  /* the sound, standing around the cover */
-  halo(o, i) {
-    const ring = i % 3,
-      n = 121,
-      k = floor(i / 3),
-      a = ((k + ring / 3) / n) * TAU + time * 0.06 * (ring - 1),
-      v = heard(abs(((k / n) * 2 + ring * 0.13) % 2 - 1)),
-      r0 = R * (0.62 + ring * 0.05),
-      len = R * (0.05 + v * (0.62 - ring * 0.12)),
-      r = r0 + len / 2;
-    flat(o, X + cos(a) * r, Y + sin(a) * r, -0.4 - ring * 0.5, len, R * 0.021, R * 0.05, 0, 0, a, 0, ring);
-  },
-  /* a landscape that the song raises */
-  hills(o, i) {
-    const nx = 28,
-      x = i % nx,
-      z = floor(i / nx),
-      sp = (hw * 2.7) / nx,
-      u = x / (nx - 1) - 0.5,
-      far = z / 12,
-      v = heard(abs(u) * 1.5 + far * 0.25) * (0.35 + 0.65 * sin(x * 0.55 + z * 0.7 + time * 1.4) ** 2),
-      h = 0.25 + v * (1.2 + far * 3.4);
-    if (z > 12) return hide(o, 0, -hh, -4);
-    const y0 = -hh * (port ? 0.42 : 0.98) + far * 2.4;
-    flat(o, u * sp * nx * (1 + far * 0.35), y0 + h / 2, 0.6 - far * 11, sp * 0.97, h, sp * 0.97, 0.12, 0, 0, 0, z < 5 ? 0 : z < 9 ? 2 : 1);
-  },
-  /* flying through it */
-  tunnel(o, i) {
-    const n = 20,
-      ring = floor(i / n),
-      a = ((i % n) / n) * TAU + ring * 0.09 + time * 0.12,
-      z = ((ring * 2.6 + time * 5) % 47) - 36,
-      v = heard((i % n) / n),
-      r = R * 1.2 - v * R * 0.3 * power,
-      grow = clamp((z + 36) / 10),
-      see = (DIST - z) / DIST; // keeps the far end behind the cover
-    flat(o, X * see + cos(a) * r, Y * see + sin(a) * r, z, R * 0.36 * grow, 0.1, 1.7 * grow, 0, 0, a + PI / 2, 0, ring % 3);
   },
   /* three collections, each on its own */
   apart(o, i) {
@@ -624,59 +691,37 @@ const places = {
   colour(o, i) {
     places.together(o, i, sorted[i] ?? 0);
   },
-  /* nine favourites */
-  collage(o, i) {
-    if (i >= 9) return hide(o, X, Y, -2);
-    const c = (R * 1.86) / 3,
-      x = (i % 3) - 1,
-      y = 1 - floor(i / 3),
-      v = heard(rnd(i, 9)) * power;
-    flat(o, X + x * c, Y + y * c, v * 0.5, c * 0.955, c * 0.955, 0.12, -y * 0.05, x * 0.05, 0, 1, 0);
+  /* one collection, all of it */
+  own(o, i) {
+    if (i >= shown) return hide(o);
+    const y = 1 - (2 * (i + 0.5)) / shown,
+      q = Math.sqrt(1 - y * y),
+      a = i * 2.399 + time * 0.25,
+      s = R * (port ? 0.27 : 0.2) * (1 + soft * 0.03),
+      r = R * 0.8;
+    flat(o, X + cos(a) * q * r, Y + y * r, sin(a) * q * r, s, s, s * 0.08, -y * 0.5, cos(a) * q * 0.9, 0, 1, 0);
   },
-  /* one bar for every day of the year */
-  year(o, i) {
-    const a = PI / 2 - (i / N) * TAU - time * 0.03,
-      sea = 0.45 + 0.3 * sin((i / N) * TAU * 2 + 1) + 0.25 * sin((i / N) * TAU * 5),
-      day = clamp(0.12 + 0.6 * sea * (0.35 + 0.65 * rnd(i, 11)) + (i % 7 > 4 ? 0.14 : 0)),
-      len = R * (0.05 + 0.44 * day) * (1 + heard(i / N) * 0.22 * power),
-      r = R * 0.5 + len / 2;
-    flat(o, X + cos(a) * r, Y + sin(a) * r, -0.1, len, R * 0.0092, R * 0.05, 0, 0, a, 0, floor((i / N) * 12) % 2);
-  },
-  /* your albums, glad to have you back */
-  heart(o, i) {
-    const r = R - up,
-      y0 = Y + up;
-    if (i >= heart.length) {
-      const a = i * 2.399,
-        q = (time * 0.12 + rnd(i)) % 1,
-        s = r * 0.03 * sin(q * PI) * power * rnd(i, 8) * 1.6;
-      return flat(o, X + cos(a) * r * (0.7 + q * 0.6), y0 + sin(a) * r * (0.6 + q * 0.5), 1 + q, s, s, s, a, q * 9, 0, 0, i % 3);
-    }
-    const [x, y] = heart[i],
-      b = 1 + (calm ? 0 : 0.03 * sin(time * 2) * (1 - power)) + soft * 0.09,
-      s = r * 0.135 * b;
-    flat(o, X + x * r * 0.84 * b, y0 + (y - 0.06) * r * 0.84 * b, 0.7 * (1.3 - hypot(x, y)) + heard(rnd(i, 2)) * 0.35 * power, s, s, s * 0.12, y * 0.12, -x * 0.25, 0, 1, 0);
+  /* covers on their way from one phone to the other */
+  between(o, i) {
+    if (i >= 10) return hide(o);
+    const t = (time * 0.13 + i / 10) % 1,
+      dir = i % 2 ? 1 : -1,
+      s = R * 0.24 * ease(min(t, 1 - t) * 5);
+    flat(o, X + dir * mix(-0.5, 0.5, t) * R, Y - dir * R * (0.12 + sin(t * PI) * 0.3), R * (0.25 + sin(t * PI) * 0.35), s, s, s * 0.08, 0, dir * cos(t * PI) * 0.7, 0, 1, 0);
   },
 };
 let wall = {};
 /* where the album is at each stop: x y z size, turn y, how far the record is out */
 function albumAt(s) {
-  switch (s.show) {
-    case "orbit":
-      return [X - R * 0.12 * (0.6 + power * 0.4), Y, 0, R * 0.56, -0.42, 0.55 + 0.35 * power];
-    case "halo":
-      return [X, Y, 0, R * 0.4, 0, 0];
-    case "hills":
-      return [X, Y + R * (port ? 0.42 : 0.3), 0, R * 0.42, -0.3, 0.5];
-    case "tunnel":
-      return [X, Y, -1.5, R * 0.42, 0, 0];
-    case "year":
-      return [X, Y, 0, R * 0.29, 0, 0];
-    default:
-      if (s.mat) return [X, Y, 0, R * 0.8, 0, 0];
-      return [X, Y, -1.5, 0.0001, 1.2, 0];
-  }
+  if (s.show[0] === "orbit") return [X - R * 0.12 * (0.6 + power * 0.4), Y, 0, R * 0.56, -0.42, 0.55 + 0.35 * power];
+  if (s.mat.length) return [X, Y, 0, R * 0.8, 0, 0];
+  return [X, Y, -1.5, 0.0001, 1.2, 0];
 }
+/* how tall the words of a section are, without the strip of tabs under them */
+const wordsOf = (t) => {
+  const all = [...t.children].filter((e) => !e.matches(".steps,.foot") && e.offsetHeight);
+  return all.at(-1).offsetTop + all.at(-1).offsetHeight - all[0].offsetTop;
+};
 function measure() {
   W = root.clientWidth;
   H = $("#stage").clientHeight;
@@ -686,19 +731,21 @@ function measure() {
   hw = (5 * W) / H;
   const u = 10 / H,
     top = tb[0].offsetHeight + H * 0.03,
-    words = port ? max(...tx.slice(1, 6).map((t) => t.offsetHeight)) : 0,
-    foot = H - (flatPhone ? 58 : 78) - (port ? words + 8 : flatPhone ? 6 : 20),
+    tall = tx.map(wordsOf),
+    words = port ? max(...tall.slice(1, -1)) : 0,
+    foot = H - (port ? 142 + words + 10 : flatPhone ? 64 : 104),
     x0 = port ? 0 : W * (flatPhone ? 0.44 : 0.38),
     cy = (top + foot) / 2;
   X = ((port ? 0.5 : flatPhone ? 0.71 : 0.675) * W - W / 2) * u;
   Y = (H / 2 - cy) * u;
   R = min((foot - top) / 2, port ? W * 0.47 : W * 0.29) * u;
-  up = port ? (max(0, tx[6].offsetHeight - words) / 2) * u : 0; // the last section has more words below its picture
+  up = port ? (max(0, tall.at(-1) - words) / 2) * u : 0; // the last section has more words below its picture
   const ww = (W - x0 - W * (port ? 0.08 : 0.05)) * u,
     wh = (foot - top) * u * 0.94;
   wall = { x: ((x0 + W * (port ? 1 : 0.97)) / 2 - W / 2) * u, y: Y, w: ww, h: wh };
   shown = port ? 48 : WALL;
   wall.g = grid(shown, ww * 0.94, wh);
+  setVar("--words", port ? tall[ids.indexOf("looks")] : 0);
   arrange();
   camera.aspect = W / H;
   camera.updateProjectionMatrix();
@@ -746,17 +793,28 @@ function frame(dt) {
     k = k0 + (f > 0.3), // words change colour as the new ground passes behind them
     at = stops[k];
 
+  /* the things of one stop take turns while it is in view */
+  if (at.turns > 1) {
+    at.since += dt;
+    if (at.since > 3.4) at.e += calm ? 1 : dt / 1.1;
+    if (at.e >= 1) (at.n++, (at.e = at.since = 0));
+  }
+
   /* words, titles, colours */
   if (k !== near) {
     near = k;
     tb.forEach((b, i) => (i === at.i ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current")));
-    steps.forEach((l, i) => l.forEach((b, j) => b.setAttribute("aria-current", i === at.i && j === at.j)));
-    const g = grounds[at.i],
+    steps[at.i].forEach((b, j) => b.setAttribute("aria-current", j === at.j));
+    steps[at.i][0]?.parentNode.style.setProperty("--i", at.j);
+    tx.forEach((t, i) => t.classList.toggle("on", i === at.i && at.show[0] in looks));
+    $("#kinds").classList.toggle("off", steps[at.i].length > 0 || at.i === tx.length - 1);
+    const g = at.ground,
       light = lightGround[g];
     setVar("--bg", `var(--${g})`);
     setVar("--fg", light ? "#0a0b0c" : "#f8f8f3");
-    setVar("--go", light ? "var(--d)" : g === "m" ? "#f8f8f3" : "var(--l)");
-    setVar("--on", light ? "#f8f8f3" : "#0a0b0c");
+    // the app's orange, or its paper where a cover is orange itself and the button would be lost
+    const c = goal[g].clone().convertLinearToSRGB();
+    setVar("--go", hypot(c.r - 1, c.g - 0.31, c.b) < 0.42 ? "var(--paper)" : "var(--signal)");
     $("meta[name=theme-color]").content = "#" + goal[g].getHexString();
   }
   const li = floor(p),
@@ -765,7 +823,7 @@ function frame(dt) {
   $("#ts").style.transform = `translate3d(${-lx}px,0,0)`;
   tb.forEach((b, i) => {
     const w = clamp(1 - abs(i - p));
-    b.style.opacity = 0.22 + 0.78 * w;
+    b.style.opacity = 0.32 + 0.68 * w;
     if (!calm)
       letters[i].forEach((e, j) => {
         const v = w > 0.05 ? mix(e.v || 0, heard((j + 0.5) / letters[i].length) * power * w, 0.08) : 0;
@@ -779,25 +837,36 @@ function frame(dt) {
     t.style.opacity = o;
     t.style.setProperty("--tx", d * W * 0.42 + "px");
   });
-  $("#pr").style.transform = `scaleX(${q / (stops.length - 1)})`;
+  $("#pr i").style.transform = `scaleX(${q / (stops.length - 1)})`;
 
   for (const n in goal) C[n].lerp(goal[n], 1 - 0.002 ** dt);
+  remember(dt);
+  const sees = [["d", "m", 0.45], ["m", "l", 0.12], ["l", "a", 0.4]].map(([p, q, t]) => ca.copy(C[p]).lerp(C[q], t).clone().convertLinearToSRGB());
+  for (const n in looks) {
+    const u = looks[n].uniforms,
+      w = mix(share(s0, "show", n), share(s1, "show", n), f);
+    looks[n].mesh.visible = w > 0.003;
+    if (w <= 0.003) continue;
+    u.w.value = w;
+    const near = R * (n === "halo" ? 1.2 : 1); // the ring fills its place, as the cover before it did
+    u.at.value.set((X / hw + 1) / 2, (Y / hh + 1) / 2, (hw * 2) / near, (hh * 2) / near);
+    u.v.value.set([calm ? 0 : time, sound.image.data[4] / 255, beat, clamp(0.25 + 0.6 * power), sinceRow]);
+    u.c.value.forEach((v, i) => v.set(sees[i].r, sees[i].g, sees[i].b));
+  }
   const U = ground.material.uniforms;
-  U.a.value.copy(C[grounds[s0.i]]);
-  U.b.value.copy(C[grounds[s1.i]]);
+  U.a.value.copy(C[s0.ground]);
+  U.b.value.copy(C[s1.ground]);
   U.r.value = f * (hypot(max(W / H, 1), 1) * 1.25);
   U.o.value.set((X / hw + 1) / 2, (Y / hh + 1) / 2);
   U.t.value = time;
   U.k.value = 0.6 + beat;
   U.size.value = R / 10;
   U.ring.value.fromArray(hits);
-  const g0 = inks[grounds[s0.i]],
-    g1 = inks[grounds[s1.i]];
+  const g0 = inks[s0.ground],
+    g1 = inks[s1.ground];
   now.forEach((c, i) => c.copy(C[g0[i]]).lerp(C[g1[i]], f));
   U.rc.value.copy(now[0]);
   edge.color.copy(C.m).multiplyScalar(0.8);
-  accent.color.copy(C.l);
-  shell.color.copy(C.m);
 
   /* hand: the pointer leans things, a drag turns them */
   gx = mix(gx, px, 1 - 0.01 ** dt);
@@ -818,16 +887,16 @@ function frame(dt) {
   const a0 = albumAt(s0),
     a1 = albumAt(s1),
     pose = a0.map((v, i) => mix(v, a1[i], f)),
-    hop = s0.mat && s1.mat && k0 !== k1 ? f * TAU : 0;
+    hop = at.mat.length ? ease(at.e) * TAU : 0;
   album.visible = pose[3] > 0.01;
   album.position.set(pose[0], pose[1] + sway * 0.03, pose[2]);
   album.scale.setScalar(pose[3] * (1 + soft * 0.012));
-  const matW = mix(s0.mat ? 1 : 0, s1.mat ? 1 : 0, f);
+  const matW = mix(s0.mat.length && 1, s1.mat.length && 1, f);
   album.rotation.set(gy * 0.35 + lean * 0.04 + matW * lean * 0.1, pose[4] + turn + hop + gx * 0.5 + sway * mix(0.05, 0.26, matW), sway * 0.02);
   disc.position.set(pose[5] * 1.05, 0, -0.012);
   disc.visible = pose[5] > 0.01;
   disc.userData.spin.rotation.z = -spinA;
-  const mat = (at.mat || "") + "";
+  const mat = (at.e > 0.5 ? coming(at, "mat") : at.mat[at.n % at.mat.length]) || "";
   caseG.visible = mat === "cd";
   wornM.visible = mat === "worn";
   const su = shine.material.uniforms;
@@ -836,29 +905,30 @@ function frame(dt) {
   su.foil.value = mat === "foil" ? 1 : 0;
   su.k.value = matW * (1 + soft * 0.15);
   su.tilt.value.set(album.rotation.y - 0.25, album.rotation.x);
-  face.metalness = mat === "foil" ? 0.35 : 0;
-  face.roughness = { foil: 0.2, worn: 0.95 }[mat] ?? 0.42;
-  face.bumpScale = mat === "foil" ? 2.2 : 0;
-  face.envMapIntensity = mat === "foil" ? 2.1 : 0.8;
+  face.metalness = mat === "foil" ? 0.2 : 0;
+  face.roughness = { foil: 0.3, worn: 0.95 }[mat] ?? 0.42;
 
   /* players arrive from the right, leave to the left, turning as they go */
   pnames.forEach((n) => {
     const o = players[n],
-      w = mix(s0.player === n ? 1 : 0, s1.player === n ? 1 : 0, f),
-      dir = s1.player === n && s0.player !== n ? 1 : -1;
+      w0 = share(s0, "player", n),
+      w1 = share(s1, "player", n),
+      w = mix(w0, w1, f),
+      dir = at.e > 0 && at.player.length > 1 ? (coming(at, "player") === n ? 1 : -1) : w1 > w0 ? 1 : -1;
     o.visible = w > 0.005;
     if (!o.visible) return;
     const out = 1 - w,
-      size = ((R * 2) / (n === "cassette" ? (port ? 4.3 : 4.25) : 4.5)) * 0.97;
-    o.position.set(X + dir * out * R * 1.5, Y + sway * 0.06, -out * 3);
+      last = n === "devices" ? up : 0, // the last section has more words below its picture
+      size = min((wide[n] ? wall.w * (port ? 1.06 : 0.92) : 99) / (wide[n] || 1), ((R - last) * 2) / (n === "cassette" ? 4.3 : 4.5)) * 0.97;
+    o.position.set(X + dir * out * R * 1.5, Y + last + sway * 0.06, -out * 3);
     o.scale.setScalar(size * ease(w * 1.6) * (1 + soft * 0.008));
-    o.rotation.set(0.1 + gy * 0.3 + lean * 0.05, -0.42 + dir * out * 2.4 + turn + gx * 0.5 + sway * 0.12, n === "cassette" ? 0.08 : 0.03);
+    o.rotation.set(0.1 + gy * 0.3 + lean * 0.05, (wide[n] > 5 ? -0.12 : -0.42) + dir * out * 2.4 + turn + gx * 0.5 + sway * 0.12, n === "cassette" ? 0.08 : 0.03);
   });
   turning.forEach(([o, r]) => (o.rotation.z = -spinA * r));
 
   /* tiles */
-  const F0 = places[s0.show],
-    F1 = places[s1.show],
+  const F0 = places[s0.show[0]] || places.none,
+    F1 = places[s1.show[0]] || places.none,
     moving = f > 0 && f < 1 && F0 !== F1;
   for (let i = 0; i < N; i++) {
     let t = f;
@@ -900,12 +970,21 @@ tb.forEach((b, i) =>
     go(first[i]);
   }),
 );
-steps.forEach((l, i) => l.forEach((b, j) => b.addEventListener("click", () => go(first[i] + j))));
-$("#pp").addEventListener("click", () => play(!on));
-$("#nx").addEventListener("click", () => {
-  nextTrack();
-  setSong(cur + 1);
+steps.forEach((l, i) => {
+  l[0]?.parentNode.style.setProperty("--n", l.length);
+  l.forEach((b, j) =>
+    b.addEventListener("click", () => {
+      const k = first[i] + j;
+      if (k === near) stops[k].since = 99; // pressed again: on to the next one
+      go(k);
+    }),
+  );
 });
+$("#pp").addEventListener("click", () => play(!on));
+$("#nx").addEventListener("click", () => (track ? nextTrack() : setGenre(genre + 1)));
+$("#pv").addEventListener("click", () => (track ? nextTrack(true) : setGenre(genre - 1)));
+$("#kinds").style.setProperty("--n", kinds.length);
+kinds.forEach((b, i) => b.addEventListener("click", () => setGenre(i)));
 $$(".mac").forEach((a) => a.addEventListener("click", () => $(".note", a.closest(".tx")).classList.add("on")));
 const stage = $("#stage");
 stage.addEventListener("pointermove", (ev) => {
@@ -944,7 +1023,7 @@ addEventListener("deviceorientation", (ev) => {
 });
 
 /* ---------- start ---------- */
-setSong(0);
+setGenre(0);
 for (const k in goal) C[k].copy(goal[k]);
 setVar("--d", songs[0].d);
 measure();
@@ -963,7 +1042,7 @@ let last = 0;
 gl.setAnimationLoop((t) => {
   const dt = clamp((t - last) / 1000, 0.001, 0.05);
   last = t;
-  const s = songs[cur];
+  const s = cur;
   if (root.dataset.song !== s.t) {
     root.dataset.song = s.t;
     for (const k of ["d", "m", "l", "a"]) setVar("--" + k, s[k]);

@@ -1,0 +1,207 @@
+/* the information pages: the app's near-black, its large light titles, thin rules and small orange heads */
+@font-face {
+  font-family: Inter;
+  src: url(inter.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --ink: #050505;
+  --panel: #121211;
+  --line: #414141;
+  --paper: #fbfbf5;
+  --muted: #c4c4ba;
+  --signal: #ff4f00;
+  --side: max(20px, 6vw);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--ink);
+  color: var(--paper);
+  font: 400 17px/1.55 Inter, system-ui, sans-serif;
+}
+a {
+  color: inherit;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--signal);
+}
+a:hover {
+  color: var(--signal);
+}
+a:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 3px;
+}
+header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 0 var(--side);
+  background: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+header a {
+  display: inline-block;
+  padding: 14px 0 12px;
+  text-decoration: none;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+}
+header .home {
+  color: var(--paper);
+  font-weight: 600;
+  white-space: nowrap;
+}
+nav {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+nav [aria-current] {
+  color: var(--paper);
+  font-weight: 600;
+  border-color: var(--signal);
+}
+main {
+  max-width: 760px;
+  margin-left: var(--side);
+  margin-right: var(--side);
+  padding: 48px 0 72px;
+}
+h1 {
+  margin: 0 0 20px;
+  font-size: 80px;
+  font-weight: 200;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+.lead {
+  font-size: 21px;
+  line-height: 1.45;
+  font-weight: 300;
+}
+h2 {
+  margin: 48px 0 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  font-size: 26px;
+  font-weight: 300;
+  line-height: 1.2;
+}
+p {
+  margin: 0 0 16px;
+}
+.tag {
+  color: var(--signal);
+}
+dl {
+  margin: 0;
+}
+dt {
+  font-weight: 600;
+}
+dd {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+dd a {
+  color: var(--paper);
+}
+ul,
+ol {
+  margin: 0 0 16px;
+  padding-left: 22px;
+}
+li {
+  margin-bottom: 8px;
+}
+li::marker {
+  color: var(--signal);
+}
+.wide {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.35;
+}
+th,
+td {
+  padding: 11px 12px 11px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+thead th {
+  color: var(--signal);
+}
+td {
+  color: var(--muted);
+}
+tbody th {
+  font-weight: 400;
+}
+footer {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 24px var(--side) 40px;
+  border-top: 1px solid var(--line);
+}
+.act {
+  padding: 13px 22px;
+  background: var(--signal);
+  color: #050505;
+  text-decoration: none;
+}
+.act:hover {
+  background: var(--paper);
+  color: #050505;
+}
+@media (max-width: 760px) {
+  body {
+    font-size: 16px;
+  }
+  header {
+    position: static;
+    display: block;
+    padding-top: 6px;
+  }
+  header a {
+    padding: 10px 0 8px;
+  }
+  nav {
+    gap: 0 18px;
+  }
+  main {
+    padding: 32px 0 56px;
+  }
+  h1 {
+    font-size: 56px;
+  }
+  .lead {
+    font-size: 19px;
+  }
+  table {
+    font-size: 13px;
+  }
+  th,
+  td {
+    padding-right: 8px;
+  }
+}
+.under {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 15px;
+}

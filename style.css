@@ -4,8 +4,14 @@
   font-weight: 100 900;
   font-display: swap;
 }
+@property --bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1550c0;
+}
 :root,
 :root[data-theme] {
+  transition: --bg 0.35s;
   color-scheme: dark;
   --d: #07182c; /* the album's dark, main and light colours */
   --m: #1550c0;
@@ -13,8 +19,11 @@
   --fg: #f8f8f3; /* words on the ground of this section */
   --a: #f3dcab;
   --bg: var(--m);
-  --go: #f8f8f3; /* the main button, and the words on it */
-  --on: #0a0b0c;
+  --signal: #ff4f00; /* the app's own orange, ink, paper and muted */
+  --ink: #050505;
+  --paper: #fbfbf5;
+  --muted: #c4c4ba;
+  --go: var(--signal); /* the main button */
   --side: 6vw;
 }
 * {
@@ -53,8 +62,77 @@ button {
 }
 :focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: 4px;
+  outline-offset: -2px;
 }
+
+/* Relay's controls. .act is a button: square, a thin line around it, .main filled with the accent.
+   .tab is one of a row of choices: plain words, with a line under the chosen one. */
+.act,
+.tab,
+.ico {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  font-size: 16px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    transform 0.22s,
+    background-color 0.22s;
+  -webkit-tap-highlight-color: transparent;
+}
+.act {
+  padding: 0 24px;
+  font-weight: 500;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+}
+.act.main {
+  color: var(--ink);
+  background: var(--go);
+  border-color: transparent;
+  font-weight: 600;
+}
+.tab {
+  opacity: 0.8;
+}
+.tab::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--line, currentColor);
+  transform: scaleX(0);
+  transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.tab:is([aria-current="true"], [aria-pressed="true"]) {
+  opacity: 1;
+  font-weight: 600;
+}
+.tab:is([aria-current="true"], [aria-pressed="true"])::after {
+  transform: none;
+}
+@media (hover: hover) {
+  .tab:hover {
+    opacity: 1;
+  }
+  :is(.act, .ico):hover {
+    background-color: color-mix(in srgb, currentColor 9%, transparent);
+  }
+  .act.main:hover {
+    background-color: color-mix(in srgb, var(--paper) 12%, var(--go));
+  }
+}
+:is(.act, .ico):active {
+  transform: scale(0.97);
+  background-color: color-mix(in srgb, var(--signal) 26%, transparent);
+  transition-duration: 0.06s;
+}
+.act.main:active {
+  background-color: color-mix(in srgb, var(--ink) 22%, var(--go));
+}
+
 #stage {
   position: sticky;
   top: 0;
@@ -122,36 +200,31 @@ button {
   text-wrap: balance;
 }
 .tx p {
+  text-wrap: pretty;
   font-size: 17px;
   text-wrap: pretty;
+}
+.tx .soon {
+  font-size: 13px;
+  margin-bottom: 6px;
+  opacity: 0.8;
 }
 .steps {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 20px;
-  margin-top: 16px;
-}
-.steps button {
-  min-height: 44px;
-  font-size: 16px;
-  opacity: 0.62;
-  transition: opacity 0.25s;
-}
-.steps button:hover {
-  opacity: 1;
-}
-.steps button[aria-current="true"] {
-  opacity: 1;
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 8px;
+  gap: 0 24px;
+  width: max-content;
+  max-width: 88vw;
+  margin-top: 14px;
 }
 .frost {
   padding: 26px 28px 18px;
   margin-left: -28px;
   width: calc(27vw + 56px);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--m) 62%, transparent);
+  transition: background-color 0.35s;
+}
+.frost.on {
+  background: color-mix(in srgb, var(--d) 62%, transparent);
   -webkit-backdrop-filter: blur(26px) saturate(1.3);
   backdrop-filter: blur(26px) saturate(1.3);
 }
@@ -159,30 +232,11 @@ button {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 24px;
+  gap: 12px;
+  width: max-content;
+  max-width: 88vw;
   margin-top: 26px;
   font-size: 16px;
-}
-.go {
-  display: inline-flex;
-  align-items: center;
-  min-height: 52px;
-  padding: 0 26px;
-  border-radius: 26px;
-  background: var(--go);
-  color: var(--on);
-  font-weight: 500;
-  text-decoration: none;
-  transition: transform 0.2s;
-}
-.go:hover {
-  transform: scale(1.04);
-}
-.lk {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  text-underline-offset: 6px;
 }
 .tx .note {
   font-size: 14px;
@@ -193,53 +247,92 @@ button {
 }
 .tx .foot {
   display: flex;
-  gap: 20px;
-  margin-top: 14px;
-  font-size: 14px;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  width: max-content;
+  max-width: 88vw;
+  margin-top: 10px;
 }
-.foot a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  text-underline-offset: 4px;
+.foot .tab {
+  font-size: 15px;
 }
 
-/* the bar that stays */
+/* the bar that stays: the app's own, over the blurred cover of the song. On a computer the song is at the left
+   and the buttons in the middle with the line under them, on a phone the line is on top. */
 #bar {
   position: absolute;
   inset: auto 0 0;
-  height: 70px;
+  height: 86px;
   padding: 0 var(--side);
   display: flex;
   align-items: center;
   gap: 14px;
   z-index: 5;
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
-  -webkit-backdrop-filter: blur(26px) saturate(1.3);
-  backdrop-filter: blur(26px) saturate(1.3);
+  overflow: hidden;
+  color: var(--paper);
+  background: var(--ink);
+  border-top: 1px solid #414141;
+}
+#bar > * {
+  position: relative;
+}
+#bk {
+  position: absolute !important;
+  inset: -40px;
+  width: calc(100% + 80px);
+  height: calc(100% + 80px);
+  filter: blur(30px);
+  opacity: 0.42;
 }
 #pr {
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  background: currentColor;
+  position: absolute !important;
+  left: 50%;
+  width: min(320px, 22vw);
+  transform: translateX(-50%);
+  bottom: 14px;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--paper) 28%, transparent);
+  overflow: hidden;
+}
+#pr i {
+  display: block;
+  height: 100%;
+  background: var(--signal);
   transform: scaleX(0);
   transform-origin: 0 0;
 }
-#pp {
-  position: relative;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--go);
-  display: grid;
-  place-items: center;
+#cv {
+  width: 52px;
+  height: 52px;
   flex: none;
 }
+.ico {
+  width: 48px;
+  flex: none;
+}
+.ico svg {
+  width: 26px;
+  height: 26px;
+  fill: currentColor;
+}
+#pp {
+  color: var(--signal);
+}
 #pp svg {
-  width: 20px;
-  height: 20px;
-  fill: var(--on);
+  width: 32px;
+  height: 32px;
+}
+#bar .ico {
+  position: absolute;
+  top: 10px;
+  left: calc(50% - 24px);
+}
+#bar #pv {
+  margin-left: -64px;
+}
+#bar #nx {
+  margin-left: 64px;
 }
 #pp .b,
 .playing #pp .a {
@@ -248,28 +341,17 @@ button {
 .playing #pp .b {
   display: block;
 }
-body:not(.playing) #pp::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 2px solid var(--go);
-  animation: call 2.4s ease-out infinite;
-}
-@keyframes call {
-  60%,
-  to {
-    transform: scale(1.7);
-    opacity: 0;
-  }
-}
 #who {
   min-width: 0;
+  max-width: calc(44vw - 170px);
   line-height: 1.3;
-  font-size: 15px;
+  font-size: 16px;
 }
 #who b {
-  font-weight: 500;
+  font-weight: 400;
+}
+#who a {
+  text-decoration: none;
 }
 #who b,
 #who span {
@@ -279,32 +361,136 @@ body:not(.playing) #pp::after {
   white-space: nowrap;
 }
 #who span {
-  font-size: 14px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 300;
 }
-#nx {
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  margin-left: 4px;
+#kinds {
+  position: absolute;
+  right: var(--side);
+  bottom: 19px;
+  z-index: 6;
+  display: flex;
+  gap: 24px;
+  color: var(--muted);
 }
-#nx svg {
-  width: 22px;
-  height: 22px;
-  fill: currentColor;
+#kinds .tab {
+  opacity: 1;
+  font-size: 15px;
+}
+#kinds [aria-pressed="true"] {
+  color: var(--signal);
 }
 
+/* Upright, the choices are the app's strip: a black band above the bar, with the page hanging into it as the chosen tab */
 @media (max-width: 760px) and (min-height: 521px), (max-aspect-ratio: 1/1) {
+  .js #band,
+  .js :is(.steps, #kinds, .foot) {
+    position: absolute;
+    inset: auto 0 78px;
+    height: 52px;
+  }
+  .js #band {
+    z-index: 3;
+    background: #010101;
+  }
+  .js :is(.steps, #kinds, .foot) {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0 12px;
+    color: var(--muted);
+  }
+  .js #kinds {
+    transition: opacity 0.25s;
+  }
+  .js #kinds.off {
+    opacity: 0;
+    visibility: hidden;
+  }
+  .js :is(.steps, #kinds) .tab {
+    flex: 1 1 0;
+    min-height: 46px;
+    height: 46px;
+    font-size: 17px;
+    opacity: 0.8;
+    z-index: 1;
+  }
+  .js #kinds .tab {
+    font-size: 15px;
+  }
+  .js :is(.steps, #kinds) .tab::after {
+    display: none;
+  }
+  .js :is(.steps, #kinds) .tab:is([aria-current="true"], [aria-pressed="true"]) {
+    color: #fff;
+    opacity: 1;
+  }
+  /* the tab: --n choices, --i the chosen one */
+  .js :is(.steps, #kinds)::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 46px;
+    width: calc((100% - 24px) / var(--n));
+    transform: translateX(calc(12px + 100% * var(--i)));
+    transition: transform 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+    border-radius: 0 0 12px 12px;
+    background: linear-gradient(var(--bg), transparent 14px), color-mix(in srgb, #1b1b1b 62%, var(--bg));
+  }
+  .js .foot {
+    justify-content: space-between;
+    padding: 0 16px;
+  }
+  .js .foot .tab {
+    font-size: 13px;
+    opacity: 1;
+  }
   #ts {
     font-size: min(19vw, 11vh);
     top: 1vh;
   }
-  .tx {
+  .js .tx {
     width: auto;
-    right: var(--side);
-    top: auto;
-    bottom: 82px;
-    transform: translate(var(--tx, 0), 0);
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    padding: 0 var(--side) 142px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    transform: none;
+    pointer-events: none;
+    margin: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .js .tx > * {
+    pointer-events: auto;
+  }
+  .js .tx > :not(.steps, .foot) {
+    transform: translateX(var(--tx, 0));
+  }
+  /* words over a moving picture keep a quiet ground of their own */
+  .frost::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 130px;
+    height: calc(var(--words, 0) * 1px + 28px);
+    opacity: 0;
+    transition: opacity 0.35s;
+    background: color-mix(in srgb, var(--d) 62%, transparent);
+    -webkit-backdrop-filter: blur(26px) saturate(1.3);
+    backdrop-filter: blur(26px) saturate(1.3);
+  }
+  .frost.on::before {
+    opacity: 1;
   }
   .tx :is(h1, h2) {
     font-size: 27px;
@@ -313,19 +499,39 @@ body:not(.playing) #pp::after {
   .tx p {
     font-size: 15px;
   }
-  .steps {
-    margin-top: 4px;
-  }
   .tx .get {
     margin-top: 14px;
-  }
-  .tx .foot {
-    margin-top: 0;
-  }
-  .frost {
     width: auto;
-    margin: 0 -14px;
-    padding: 14px 14px 4px;
+    gap: 8px;
+  }
+  .get .act {
+    flex: 1 1 auto;
+    padding: 0 10px;
+    font-size: 15px;
+  }
+  #bar {
+    height: 78px;
+    padding: 14px 4px 0 16px;
+    gap: 0;
+  }
+  #bar .ico {
+    position: relative;
+    inset: auto;
+    margin: 0 !important;
+  }
+  #pr {
+    inset: 5px 16px auto;
+    width: auto;
+    transform: none;
+  }
+  #cv {
+    width: 56px;
+    height: 56px;
+  }
+  #who {
+    flex: 1;
+    max-width: none;
+    margin: 0 8px 0 12px;
   }
 }
 /* a phone on its side */
@@ -350,16 +556,41 @@ body:not(.playing) #pp::after {
   }
   .tx .foot {
     margin-top: -4px;
+    gap: 0 10px;
+  }
+  .foot .tab {
+    font-size: 13px;
   }
   .frost {
     padding: 8px 20px;
+    margin-left: -20px;
+    width: calc(36vw + 40px);
   }
   #bar {
-    height: 54px;
+    height: 58px;
   }
-  #pp {
+  #cv {
     width: 44px;
     height: 44px;
+  }
+  #bar .ico {
+    top: 1px;
+  }
+  #pr {
+    bottom: 5px;
+    height: 3px;
+  }
+  #kinds {
+    bottom: 5px;
+    gap: 16px;
+  }
+  @media (max-width: 760px) {
+    #kinds {
+      gap: 10px;
+    }
+    #kinds .tab {
+      font-size: 13px;
+    }
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -379,7 +610,7 @@ html:not(.js) #stage {
 html:not(.js) #track {
   height: auto !important;
 }
-html:not(.js) :is(#gl, #bar, .steps) {
+html:not(.js) :is(#gl, #bar, #kinds, .steps) {
   display: none;
 }
 html:not(.js) #ts {

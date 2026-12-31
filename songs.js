@@ -1,5 +1,6 @@
 /* Songs from Audius. No key and no account: the page only gives its name.
-   Returns the songs of one playlist that anyone may stream, in a random order. */
+   from is the name of a genre, for what is popular in it this month, or the link of a playlist.
+   Returns the songs that anyone may stream, in a random order. */
 const API = "https://api.audius.co/v1",
   ME = "app_name=Relay";
 async function get(path) {
@@ -21,13 +22,16 @@ export const allowed = (t) =>
   !/non.?commercial|\bNC\b/i.test(t.license || "") &&
   !t.remix_of?.tracks?.length &&
   !t.cover_original_song_title;
-export async function playlist(link) {
-  let p = await get("/resolve?url=" + encodeURIComponent(link));
-  if (Array.isArray(p)) p = p[0];
-  const all = (await get(`/playlists/${p.id}/tracks`)) || [],
-    songs = all.filter(allowed).map((t) => ({
-      title: t.title,
-      artist: t.user.name,
+export async function songsFrom(from) {
+  let all;
+  if (from.startsWith("https://")) {
+    const p = [await get("/resolve?url=" + encodeURIComponent(from))].flat()[0];
+    all = await get(`/playlists/${p.id}/tracks`);
+  } else all = await get(`/tracks/trending?time=month&limit=60&genre=${encodeURIComponent(from)}`);
+  const songs = (all || []).filter(allowed).map((t) => ({
+      t: t.title,
+      n: t.user.name,
+      art: [t.artwork?.["480x480"], ...(t.artwork?.mirrors || []).map((m) => m + new URL(t.artwork["480x480"]).pathname)].filter(Boolean),
       link: "https://audius.co" + t.permalink,
       src: `${API}/tracks/${t.id}/stream?${ME}`,
     }));
@@ -35,5 +39,5 @@ export async function playlist(link) {
     const j = Math.floor(Math.random() * (i + 1));
     [songs[i], songs[j]] = [songs[j], songs[i]];
   }
-  return { name: p.playlist_name, songs, all };
+  return songs;
 }
