@@ -43,7 +43,7 @@ try {
 gl.toneMapping = T.NeutralToneMapping;
 const scene = new T.Scene(),
   FOV = 26,
-  camera = new T.PerspectiveCamera(FOV, 1, 0.1, 120),
+  camera = new T.PerspectiveCamera(FOV, 1, 5, 120),
   DIST = 5 / Math.tan((FOV * PI) / 360); // 10 units tall at depth 0
 
 /* a photo studio made of soft boxes, for reflections */
@@ -111,13 +111,23 @@ const cover = picture(1024),
   skins = themes.map(() => picture(585, 1257)),
   wearT = picture(1024),
   sheenT = picture(512),
+  /* pictures wait here and are drawn one a frame, so opening the page and changing the song never make it stop */
+  once = [[wearT, () => wear(wearT.g, 1024)]],
   drawn = (w, h, draw) => {
     // a picture that never changes
     const p = picture(w, h);
-    draw(p.g, w, h);
+    once.push([p, () => draw(p.g, w, h)]);
     return p.t;
   };
-wear(wearT.g, 1024);
+let screensLeft = [];
+function drawNext() {
+  const next = screensLeft.shift() || once.shift();
+  if (!next) return false;
+  next[1]();
+  next[0].t.needsUpdate = true;
+  gl.initTexture(next[0].t); // on the graphics card now, not when it first comes into view
+  return true;
+}
 sheen(sheenT.g, 512);
 
 /* ---------- shapes ---------- */
@@ -237,6 +247,13 @@ function phone(map) {
   put(g, slab(2.06, 4.22, 0.2, 0.3, 0.05), metal);
   put(g, slab(2.0, 4.16, 0.02, 0.27, 0.004), black, 0, 0, 0.1);
   put(g, sheet(1.88, 4.04, 0.22), lit(map), 0, 0, 0.1125);
+  put(g, new T.CircleGeometry(0.045, 24), black, 0, 1.9, 0.114);
+  // its back, seen while it turns
+  put(g, slab(0.62, 1.16, 0.06, 0.2, 0.02), black, -0.6, 1.38, -0.12);
+  for (const y of [1.66, 1.1]) {
+    put(g, new T.CylinderGeometry(0.2, 0.2, 0.05, 32), metal, -0.6, y, -0.16).rotation.x = PI / 2;
+    put(g, new T.CylinderGeometry(0.15, 0.15, 0.06, 32), black, -0.6, y, -0.165).rotation.x = PI / 2;
+  }
   for (const y of [0.95, 0.45]) put(g, slab(0.05, y > 0.9 ? 0.3 : 0.55, 0.08, 0.02, 0.01), metal, 1.045, y, 0);
   return g;
 }
@@ -324,23 +341,60 @@ const row = (gap, ...maps) => {
 players.two = row(2.7, std.t, skins[1].t);
 players.gallery = row(2.7, ...shelf.map((p) => p.t));
 players.themes = row(2.35, ...skins.map((p) => p.t));
-{
-  // a Mac and a phone, with the same library
-  const g = (players.devices = new T.Group()),
+/* a laptop, open on a desk: y is up and the front edge is towards you */
+function laptop(map) {
+  const g = new T.Group(),
     lid = new T.Group(),
+    alu = std3({ color: 0xdfe2e6, metalness: 0.7, roughness: 0.45 }),
+    keyM = std3({ color: 0x141518, roughness: 0.6 }),
+    flat = (geo, mat, y, z) => (put(g, geo, mat, 0, y, z).rotation.x = -PI / 2);
+  flat(slab(4.9, 3.2, 0.14, 0.18, 0.04), alu, 0, 0);
+  flat(sheet(1.76, 1.04, 0.07), std3({ color: 0x7d8289, metalness: 0.6, roughness: 0.5 }), 0.0712, 0.93); // the trackpad and its thin edge
+  flat(sheet(1.73, 1.01, 0.06), std3({ color: 0xcdd1d6, metalness: 0.7, roughness: 0.38 }), 0.0722, 0.93);
+  flat(sheet(0.7, 0.05, 0.02), black, 0.0712, 1.575); // where a finger opens it
+  /* the keys: how wide each one is, row by row, 14.5 to a row */
+  const one = (n) => Array(n).fill(1),
+    rows = [Array(14).fill(14.5 / 14), [...one(13), 1.5], [1.5, ...one(13)], [1.75, ...one(11), 1.75], [2.25, ...one(10), 2.25], [1, 1, 1, 1.25, 5, 1.25, 1, 1, 1, 1]],
+    u = 4.3 / 14.5,
+    keys = new T.InstancedMesh(new T.BoxGeometry(1, 0.03, 1), keyM, rows.flat().length),
+    m = new T.Matrix4();
+  let n = 0,
+    z = -1.34;
+  rows.forEach((r, j) => {
+    const d = j ? 0.28 : 0.17;
+    let x = -2.15;
+    for (const w of r) {
+      m.makeScale(w * u - 0.045, 1, d - 0.045).setPosition(x + (w * u) / 2, 0.083, z + d / 2);
+      keys.setMatrixAt(n++, m);
+      x += w * u;
+    }
+    z += d;
+  });
+  g.add(keys);
+  put(g, new T.CylinderGeometry(0.065, 0.065, 4.1, 20), black, 0, 0.06, -1.55).rotation.z = PI / 2;
+  put(lid, slab(4.9, 3.14, 0.09, 0.18, 0.03), alu, 0, 1.6, 0);
+  put(lid, sheet(4.84, 3.08, 0.15), black, 0, 1.6, 0.0455);
+  put(lid, sheet(4.66, 2.91, 0.07), lit(map), 0, 1.6, 0.0475);
+  put(lid, new T.CircleGeometry(0.02, 16), keyM, 0, 3.095, 0.047);
+  lid.position.set(0, 0.06, -1.56);
+  lid.rotation.x = -0.34; // leaning back
+  g.add(lid);
+  return g;
+}
+{
+  // a laptop and a phone, with the same library
+  const g = (players.devices = new T.Group()),
+    l = laptop(mac.t),
     p = phone(std.t);
-  put(lid, slab(4.9, 3.14, 0.1, 0.12, 0.03), metal);
-  put(lid, slab(4.82, 3.06, 0.02, 0.1, 0.004), black, 0, 0, 0.045);
-  put(lid, sheet(4.64, 2.9, 0.05), lit(mac.t), 0, 0, 0.0565);
-  lid.position.set(-0.6, 0.12, 0);
-  put(g, slab(5.3, 0.12, 1.3, 0.05, 0.03), metal, -0.6, -1.5, 0.6);
-  p.scale.setScalar(0.46);
-  p.position.set(2.75, -0.55, 0.7);
-  p.rotation.y = -0.15;
-  g.add(lid, p);
+  l.position.set(-0.55, -1.15, 0);
+  l.rotation.x = 0.36; // seen from a little above, so the keyboard shows
+  p.scale.setScalar(0.5);
+  p.position.set(2.5, -0.9, 1.5);
+  p.rotation.y = -0.2;
+  g.add(l, p);
 }
 /* how wide each one is; those not named are as wide as they are tall */
-const wide = { cassette: 4.3, two: 5.1, gallery: 5.1, themes: 6.7, devices: 6.6 },
+const wide = { cassette: 4.3, two: 5.1, gallery: 5.1, themes: 6.7, devices: 7 },
   pnames = Object.keys(players);
 pnames.forEach((k) => scene.add(players[k]));
 
@@ -555,21 +609,27 @@ async function seen(urls) {
   return { img, ...coloursOf(p.getImageData(0, 0, 48, 48).data) };
 }
 /* real covers everywhere: first the next song of each genre in place of its invented album, then the shelves,
-   a few at a time, with the genres taking turns. Where Audius does not answer, the invented ones stay. */
-let filled = false;
-async function fill() {
-  if (filled || !audio.dataset.songs) return;
-  filled = true;
+   with the genres taking turns. Where Audius does not answer, the invented ones stay. */
+let filled = false,
+  opened = false;
+async function albums() {
+  if (!audio.dataset.songs) return;
   const all = await Promise.all(kinds.map((_, g) => listOf(g).catch(() => [])));
   await Promise.all(
     all.map(async ([t], g) => {
       if (!t) return;
       if (!t.d) await dress(t, g);
       if (!t.img) return;
+      if (opened && cur === songs[g]) cur = { ...cur }; // too late for this one: the album in view stays until the song changes
       Object.assign(songs[g], t);
-      if (g === genre && !track) setSong(songs[g]);
     }),
   );
+}
+async function fill() {
+  if (filled || !audio.dataset.songs) return;
+  filled = true;
+  await early;
+  await albums();
   const m = await import("./songs.js"),
     rows = await Promise.all(kinds.map((_, g) => m.songsFrom(from(g)).catch(() => []))), // as Audius ranks them, so the kept copies are used again
     want = port ? WALL / 2 : WALL,
@@ -579,19 +639,20 @@ async function fill() {
       const got = await seen(t.tile);
       if (!got.img || real.length >= want) continue;
       shelve(real.push({ t: t.t, n: t.n, link: t.link, img: got.img, hue: got.hue }) - 1);
-      if (real.length % 12 === 0) {
-        atlas.t.needsUpdate = true;
-        arrange();
-      }
     }
   };
   await Promise.all([1, 2, 3, 4, 5, 6].map(worker));
   const n = real.length;
   if (n < 12) filled = false; // hardly any came: try again at the next press
   else for (let i = n; i < WALL; i++) shelve(real.push(real[i % n]) - 1);
-  atlas.t.needsUpdate = true;
-  setSong(cur);
+  /* all at once: the small covers draw in, and come back out as the real ones */
+  swap = () => {
+    atlas.t.needsUpdate = true;
+    setSong(cur);
+  };
 }
+let swap = null,
+  turned = 0;
 function setGenre(k) {
   genre = (k + kinds.length) % kinds.length;
   kinds.forEach((b, i) => b.setAttribute("aria-pressed", i === genre));
@@ -628,16 +689,18 @@ function setSong(s) {
   drawCover(small.g, 256, s);
   drawCover($("#cv").getContext("2d"), 168, s);
   drawCover($("#bk").getContext("2d"), 96, s);
-  screens.standard(std.g, std.w, std.h, s, cover.g.canvas);
-  screens.wheel(whl.g, whl.w, whl.h, s, cover.g.canvas);
-  screens.pocket(pock.g, pock.w, pock.h, s, cover.g.canvas);
-  screens.tape(tape.g, tape.w, tape.h, s, cover.g.canvas);
-  shelf.forEach((p, i) => screens.shelf(p.g, p.w, p.h, i));
-  screens.mac(mac.g, mac.w, mac.h, s, cover.g.canvas);
-  skins.forEach((p, i) => themed(themes[i], () => screens.standard(p.g, p.w, p.h, s, cover.g.canvas)));
-  drawCover(bare, 640, s, false); // the year has words of its own
-  screens.year(card.g, card.w, card.h, s, bare.canvas);
-  [cover, small, std, whl, pock, tape, card, mac, ...skins, ...shelf].forEach((p) => (p.t.needsUpdate = true));
+  cover.t.needsUpdate = small.t.needsUpdate = true;
+  const on = (p, name) => [p, () => screens[name](p.g, p.w, p.h, s, cover.g.canvas)];
+  screensLeft = [
+    on(whl, "wheel"),
+    on(std, "standard"),
+    on(tape, "tape"),
+    on(pock, "pocket"),
+    ...skins.map((p, i) => [p, () => themed(themes[i], on(p, "standard")[1])]),
+    [card, () => (drawCover(bare, 640, s, false), screens.year(card.g, card.w, card.h, s, bare.canvas))], // the year has words of its own
+    ...shelf.map((p, i) => [p, () => screens.shelf(p.g, p.w, p.h, i)]),
+    on(mac, "mac"),
+  ];
   for (const k of ["d", "m", "l", "a"]) goal[k] = new T.Color(s[k]);
   arrange();
   who();
@@ -967,6 +1030,12 @@ function frame(dt) {
   turning.forEach(([o, r]) => (o.rotation.z = -spinA * r));
 
   /* tiles */
+  if (swap || turned) {
+    turned = calm ? 1 : min(1, turned + dt / 0.9);
+    if (turned >= 0.5) (swap?.(), (swap = null));
+    if (turned === 1) turned = 0;
+  }
+  const big = turned ? ease(abs(turned * 2 - 1)) : 1;
   const F0 = places[s0.show[0]] || places.none,
     F1 = places[s1.show[0]] || places.none,
     moving = f > 0 && f < 1 && F0 !== F1;
@@ -986,7 +1055,7 @@ function frame(dt) {
       (f < 0.5 ? F0 : F1)(A, i);
       ca.copy(now[A[10] | 0]);
     }
-    M.compose(V.set(A[0], A[1], A[2]), Q.setFromEuler(E3.set(A[6], A[7], A[8])), S.set(max(A[3], 1e-5), max(A[4], 1e-5), max(A[5], 1e-5)));
+    M.compose(V.set(A[0], A[1], A[2]), Q.setFromEuler(E3.set(A[6], A[7], A[8])), S.set(max(A[3] * big, 1e-5), max(A[4] * big, 1e-5), max(A[5] * big, 1e-5)));
     tiles.setMatrixAt(i, M);
     tiles.setColorAt(i, ca);
     aCov.array[i] = A[9];
@@ -1085,6 +1154,14 @@ addEventListener("deviceorientation", (ev) => {
 });
 
 /* ---------- start ---------- */
+/* The words are already on the page. The album waits a moment for its letters and its real cover, so that it does not
+   change in front of the visitor, and comes in when everything it needs is ready. */
+const atMost = (ms, p) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]),
+  thrifty = navigator.connection?.saveData;
+measure(); // the page has its full height at once, so a reload finds its place again
+const early = thrifty ? null : albums().catch(() => {});
+await atMost(1500, Promise.all([document.fonts?.load?.("400 16px Inter"), early]));
+opened = true;
 setGenre(0);
 for (const k in goal) C[k].copy(goal[k]);
 setVar("--d", songs[0].d);
@@ -1095,13 +1172,11 @@ const named = () => {
 };
 addEventListener("resize", measure);
 addEventListener("hashchange", named);
-document.fonts?.ready.then(() => {
-  setSong(cur); // draw the screens again with the real letters
-  measure();
-  named();
-  if (!navigator.connection?.saveData) fill();
-});
-let last = 0;
+named();
+if (scrollY > H / 3) while (drawNext()); // opened further down: its pictures are needed now
+await atMost(3000, gl.compileAsync(scene, camera));
+let last = 0,
+  frames = 0;
 gl.setAnimationLoop((t) => {
   const dt = clamp((t - last) / 1000, 0.001, 0.05);
   last = t;
@@ -1110,6 +1185,10 @@ gl.setAnimationLoop((t) => {
     root.dataset.song = s.t;
     for (const k of ["d", "m", "l", "a"]) setVar("--" + k, s[k]);
   }
+  drawNext();
   frame(dt);
+  if (++frames === 3) {
+    root.classList.add("ready");
+    if (!thrifty) fill();
+  }
 });
-root.classList.add("ready");

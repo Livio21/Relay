@@ -2,7 +2,7 @@
   font-family: Inter;
   src: url(inter.woff2) format("woff2");
   font-weight: 100 900;
-  font-display: swap;
+  font-display: block; /* it is asked for first, and the big titles would jump if another font came before it */
 }
 @property --bg {
   syntax: "<color>";
@@ -157,6 +157,49 @@ button {
 }
 .held #gl {
   cursor: grabbing;
+}
+
+/* until the 3D is here: the first section's words, and a record turning where the album will be */
+.js:not(.ready) .tx:not(#relay),
+.js:not(.ready):has(.tx:not(#relay):target) #relay {
+  visibility: hidden;
+}
+.js:not(.ready) #ts a:not(:first-child) {
+  opacity: 0.32;
+}
+#wait {
+  position: absolute;
+  left: 67.5%;
+  top: 54%;
+  width: min(44vh, 28vw);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, var(--m) 0 2.5%, var(--l) 3% 23%, transparent 23.5%),
+    conic-gradient(transparent 8%, #fff3 14%, transparent 20% 58%, #fff3 64%, transparent 70%),
+    repeating-radial-gradient(circle, #0b0c0e 0 3px, #17191c 4px 5px);
+  animation:
+    turn 1.8s linear infinite,
+    come 0.5s 0.25s backwards;
+  transition:
+    opacity 0.5s,
+    visibility 0.5s;
+  pointer-events: none;
+}
+.ready #wait {
+  opacity: 0;
+  visibility: hidden;
+}
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes come {
+  from {
+    opacity: 0;
+  }
 }
 
 /* the sideways titles */
@@ -445,11 +488,16 @@ button {
   }
   .js .foot {
     justify-content: space-between;
-    padding: 0 16px;
+    padding: 0 10px;
   }
   .js .foot .tab {
-    font-size: 13px;
+    font-size: clamp(11px, 3.1vw, 13px);
     opacity: 1;
+  }
+  #wait {
+    left: 50%;
+    top: 36%;
+    width: min(52vw, 30vh);
   }
   #ts {
     font-size: min(19vw, 11vh);
@@ -625,7 +673,7 @@ html:not(.js) #stage {
 html:not(.js) #track {
   height: auto !important;
 }
-html:not(.js) :is(#gl, #bar, #kinds, .steps) {
+html:not(.js) :is(#gl, #wait, #bar, #kinds, .steps) {
   display: none;
 }
 html:not(.js) #ts {
