@@ -2,6 +2,23 @@
 
 Read `docs/PROJECT_GUIDE.md` first, then this. This file is the execution brief for the next agent session. Work top-down; each task is independently shippable. Polish functionality first — visual design comes later.
 
+## Party mode, first version (2027-01-01, not released)
+
+The owner asked for parties where only one person has the song. In this version the sound comes from the host's phone only.
+
+- **`party/Party.kt`** in the shared code holds the guests, added songs, votes and skips. `arranged` gives the queue that the votes ask for and leaves
+  the playing song alone. Most votes come first, and equal votes keep their order.
+- **`party/PartyServer.kt`** in `androidApp` is a small web server with no library behind it. It listens on the hotspot's or the Wi-Fi's address only,
+  never on mobile data. Every path starts with a random code, and sizes, times and the number of guests are limited.
+  Guests get titles, artists and small covers, never a file, a folder or a source's address.
+- **`assets/party.html`** is the guests' page. It asks for the state every two seconds and stops while it is hidden.
+- **`PartyScreen.kt`** is the host's page. `onStartParty` is null on the Mac and the iPhone, so the row is not there.
+- **Next:** sound on every device, where the host chooses at the start of a party. That sends songs to guests, which `IMPLEMENTATION_PLAN.md` rules
+  out for Play Together, and needs much tighter timing. Also the same visuals on every screen.
+- **Limits:** closing Relay ends the party. A plain web page can't keep a guest's screen awake.
+
+**Not checked on a phone:** all of it. Above all whether guests reach the host on real Wi-Fi and on a hotspot, and whether it lasts with the screen off.
+
 ## Lagoon player and theme (2026-12-30, not released)
 
 The owner asked for a player like the media player that came with computers around 2001. It is Relay's own drawing, with no logo, icon or name from it.

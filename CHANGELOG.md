@@ -6,6 +6,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Party mode** under Settings → party mode, on Android. Friends scan a code and join in their browser, on the same Wi-Fi or the phone's hotspot. They add songs from your library, vote on what comes next and vote to skip. The sound stays on the host's phone.
+
 ## [1.7.0] - 2026-12-30
 
 ### Added

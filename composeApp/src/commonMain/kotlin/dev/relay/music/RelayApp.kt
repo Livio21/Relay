@@ -31,6 +31,7 @@ import dev.relay.music.model.SleepTimer
 import dev.relay.music.model.SongInfo
 import dev.relay.music.model.Track
 import dev.relay.music.model.TrackFlags
+import dev.relay.music.party.PartyRules
 import dev.relay.music.playback.PlaybackState
 import dev.relay.music.player.HoldPoint
 import dev.relay.music.playback.RepeatMode
@@ -137,6 +138,7 @@ data class RelayAppState(
     val lanSync: LanSyncUiState = LanSyncUiState(),
     val pairedDevices: List<PairedDeviceUi> = emptyList(),
     val playTogether: PlayTogetherUiState = PlayTogetherUiState(),
+    val party: PartyUiState = PartyUiState(),
     /** LAN hosts found through network discovery for the active browse. */
     val discoveredLanHosts: List<DiscoveredLanHost> = emptyList(),
     /** Mode currently being browsed; null when discovery is off. */
@@ -232,6 +234,10 @@ data class RelayAppActions(
     val onConfirmPlayTogether: (Boolean) -> Unit = {},
     val onLeavePlayTogether: () -> Unit = {},
     val onResyncPlayTogether: () -> Unit = {},
+    /** Null where the app can't host a party. */
+    val onStartParty: (() -> Unit)? = null,
+    val onEndParty: () -> Unit = {},
+    val onPartyRulesChange: (PartyRules) -> Unit = {},
     /** Toggles NSD browsing for LAN sessions of one mode; tapping a result joins it. */
     val onScanNetwork: (LanPairingLink.Mode) -> Unit = {},
     val onJoinDiscovered: (DiscoveredLanHost) -> Unit = {},

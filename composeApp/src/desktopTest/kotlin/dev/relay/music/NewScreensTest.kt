@@ -45,4 +45,11 @@ class NewScreensTest : AppScreens() {
         upright("new/seek-round", state(appearance = Appearance(seekStyle = SeekStyle.ROUND, seekThickness = SeekThickness.THICK, seekColour = SeekColour.COVER)))
         upright("new/seek-flat", state(appearance = Appearance(seekStyle = SeekStyle.FLAT, seekThickness = SeekThickness.THIN, seekColour = SeekColour.WHITE)))
     }
+
+    @Test
+    fun party() {
+        val page = RelayDestination(SETTINGS_VIEW, settingsSubmenu = SettingsSubmenu.PARTY)
+        upright("new/party-start", state(), page)
+        upright("new/party-running", state().copy(party = PartyUiState(link = "192.168.1.20:4000/k7m2px", guests = listOf("Ana", "Ben", "Kim"))), page)
+    }
 }

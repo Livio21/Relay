@@ -62,6 +62,7 @@ internal fun sampleState(tracks: List<Track> = sampleTracks) = RelayAppState(
     )
 
 internal fun sampleActions() = RelayAppActions(
+    onStartParty = {},
         onTrackSelected = {},
         onPlayPause = {},
         onPrevious = {},

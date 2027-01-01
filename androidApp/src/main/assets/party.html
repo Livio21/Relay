@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#050505">
+<title>Relay party</title>
+<style>
+:root{color-scheme:dark;--ink:#050505;--line:#414141;--paper:#fbfbf5;--muted:#c4c4ba;--go:#ff4f00}
+*{box-sizing:border-box;min-width:0}
+body{margin:0 auto;max-width:560px;min-height:100vh;padding:20px 16px 40px;background:var(--ink);color:var(--paper);font:400 16px/1.45 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,p{margin:0}
+h1{font-size:40px;line-height:42px;font-weight:300;letter-spacing:-.6px;padding-bottom:10px}
+button,input{font:inherit;color:inherit;background:none;border:0;border-radius:0;padding:0}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--paper);outline-offset:2px}
+[hidden]{display:none!important}
+.kicker{display:block;font-size:12px;letter-spacing:.4px;color:var(--muted)}
+.small{font-size:13px;color:var(--muted)}
+.act{min-height:48px;padding:4px 12px;border:1px solid var(--line);font-size:15px;font-weight:500}
+.main{width:100%;background:var(--go);border-color:var(--go);color:var(--ink);font-weight:600}
+button:active{opacity:.7}
+input{width:100%;height:48px;border-bottom:1px solid var(--line);font-size:20px;font-weight:300;outline:0;-webkit-appearance:none;appearance:none}
+input:focus{border-color:var(--go);outline:0}
+form{display:grid;gap:24px;margin-top:24px}
+.cover{position:relative;flex:none;width:48px;height:48px;background:#1a1a1a;overflow:hidden}
+.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#now{display:flex;gap:16px;align-items:flex-end}
+#now .cover{width:min(40vw,200px);height:auto;aspect-ratio:1}
+#now h2{font-size:25px;line-height:1.1;font-weight:300;overflow-wrap:anywhere}
+.bar{height:3px;margin:16px 0 12px;background:var(--line)}
+.bar i{display:block;height:100%;width:0;background:var(--go)}
+#skip{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.on{background:var(--go);border-color:var(--go);color:var(--ink);font-weight:600}
+#tabs{display:flex;margin:16px 0 4px}
+#tabs button{flex:1;min-height:48px;font-size:17px;font-weight:300;color:var(--muted);border-bottom:2px solid transparent}
+#tabs [aria-selected=true]{color:var(--go);border-color:var(--go)}
+.song{display:flex;align-items:center;gap:12px;min-height:64px}
+.song>div:nth-child(2){flex:1}
+.song b,.song span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song b{font-size:15px;font-weight:500}
+.vote{flex:none;min-width:56px;height:48px;padding:0 10px;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);font-size:15px}
+svg{width:18px;height:18px;fill:currentColor;flex:none}
+#say{position:fixed;left:0;right:0;bottom:0;padding:14px 16px;background:#0e0e0e;border-top:1px solid var(--line);font-size:15px;text-align:center}
+</style></head><body>
+<section id="join" hidden>
+<h1>party</h1><p id="playing" class="small"></p>
+<form><label><span class="kicker">your name</span><input id="name" maxlength="20" autocomplete="given-name" required></label>
+<p class="small">The music plays on the host's phone. Here you can see what comes next<span id="can"></span>.</p>
+<button class="act main">Join the party</button></form>
+</section>
+<main id="party" hidden>
+<div id="now"></div><div class="bar"><i id="bar"></i></div>
+<div id="skip"><p class="small" id="count"></p><button class="act" id="skipper" aria-pressed="false">Skip this song</button></div>
+<div id="tabs" role="tablist"><button role="tab" id="t0">up next</button><button role="tab" id="t1">add a song</button></div>
+<div id="next" role="tabpanel" aria-labelledby="t0"></div>
+<div id="add" role="tabpanel" aria-labelledby="t1" hidden><input id="find" type="search" placeholder="search the host's library" aria-label="Search the host's library" maxlength="80" autocomplete="off"><div id="found"></div></div>
+</main>
+<section id="over" hidden><h1>no answer</h1><p class="small">The party is over, or this device is not on the same Wi-Fi as the host. This page tries again by itself.</p></section>
+<p id="say" role="status" hidden></p>
+<script>
+"use strict";
+var base="/"+location.pathname.split("/")[1]+"/",KEY="relay-party"+base,$=function(id){return document.getElementById(id)};
+var me=null,S=null,tab=0,misses=0,at=0,busy=0,drawn={};
+try{me=localStorage.getItem(KEY)}catch(e){}
+var UP="M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z",ADD="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z",DONE="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z";
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+function icon(d){var s=document.createElementNS("http://www.w3.org/2000/svg","svg"),p=document.createElementNS("http://www.w3.org/2000/svg","path");s.setAttribute("viewBox","0 0 24 24");s.setAttribute("aria-hidden","true");p.setAttribute("d",d);s.appendChild(p);return s}
+function cover(song){var c=el("div","cover"),i=new Image;i.alt="";i.onerror=function(){i.remove()};i.src=base+"cover/"+song.id;c.appendChild(i);return c}
+function ask(path,body){
+ var o={headers:{}};if(me)o.headers["X-Guest"]=me;
+ if(body){o.method="POST";o.headers["Content-Type"]="application/json";o.body=JSON.stringify(body)}
+ var stop=window.AbortController&&new AbortController;if(stop){o.signal=stop.signal;setTimeout(function(){stop.abort()},6000)}
+ return fetch(base+path,o).then(function(r){return r.json().then(function(j){if(!r.ok){var e=new Error(j.problem);e.said=true;throw e}return j})});
+}
+var quiet;
+function say(text){$("say").textContent=text;$("say").hidden=false;clearTimeout(quiet);quiet=setTimeout(function(){$("say").hidden=true},4000)}
+function tell(e){say(e.said?e.message:"The host's phone did not answer. Try again.")}
+/* Draws a part only when it changed, so a press or a focus is not lost every two seconds. */
+function once(part,value,draw){var v=JSON.stringify(value);if(drawn[part]===v)return;drawn[part]=v;var f=document.activeElement,id=$(part).contains(f)&&f.dataset.id;draw();if(id){var b=$(part).querySelector('[data-id="'+id+'"]');if(b)b.focus({preventScroll:true})}}
+function row(song,end,sub){var r=el("div","song"),t=el("div");r.appendChild(cover(song));t.appendChild(el("b","",song.title));t.appendChild(el("span","small",sub));r.appendChild(t);if(end)r.appendChild(end);return r}
+function show(s){
+ S=s;at=Date.now();misses=0;$("over").hidden=true;
+ var inside=!!s.name;$("join").hidden=inside;$("party").hidden=!inside;
+ if(!inside){$("playing").textContent=s.now?"Playing now: "+s.now.title+" by "+s.now.artist:"Nothing is playing yet.";$("can").textContent=s.canAdd&&s.canVote?", add songs and vote":s.canAdd?" and add songs":s.canVote?" and vote":"";return}
+ once("now",s.now,function(){var n=$("now");n.textContent="";if(!s.now){n.appendChild(el("h2","","Nothing is playing yet"));return}var t=el("div");t.appendChild(el("h2","",s.now.title));t.appendChild(el("p","small",s.now.artist));n.appendChild(cover(s.now));n.appendChild(t)});
+ $("skip").hidden=!s.canVote||!s.now;
+ $("count").textContent=s.skip.votes?s.skip.votes+" of the "+s.skip.needed+" votes it takes to skip":s.guests===1?"1 guest here":s.guests+" guests here";
+ $("skipper").setAttribute("aria-pressed",s.skip.mine);$("skipper").className="act"+(s.skip.mine?" on":"");$("skipper").textContent=s.skip.mine?"Voted to skip":"Skip this song";
+ if(!s.canAdd&&tab)open(0);$("t1").hidden=!s.canAdd;
+ once("next",[s.next,s.canVote],function(){var n=$("next"),was={};Array.prototype.forEach.call(n.children,function(c){if(c.dataset.song)was[c.dataset.song]=c.getBoundingClientRect().top});n.textContent="";
+  if(!s.next.length)n.appendChild(el("p","small",s.canAdd?"Nothing comes next yet. Add a song.":"Nothing comes next yet."));
+  s.next.forEach(function(o){var b=null;if(s.canVote){b=el("button","vote"+(o.mine?" on":""));b.dataset.id="v"+o.id;b.setAttribute("aria-pressed",o.mine);b.setAttribute("aria-label","Vote for "+o.title+", "+o.votes+(o.votes===1?" vote":" votes"));b.appendChild(icon(UP));b.appendChild(el("span","",o.votes));b.onclick=function(){send("vote",{id:o.id,on:!o.mine})}}
+   var r=row(o,b,o.artist+(o.by?", added by "+o.by:""));r.dataset.song=o.id;n.appendChild(r);
+   if(was[o.id]!=null&&r.animate&&!matchMedia("(prefers-reduced-motion:reduce)").matches){var d=was[o.id]-r.getBoundingClientRect().top;if(d)r.animate([{transform:"translateY("+d+"px)"},{transform:"none"}],{duration:280,easing:"cubic-bezier(.2,.7,.2,1)"})}});
+  found()});
+ place();
+}
+function place(){if(!S||!S.now)return $("bar").style.width="0";var p=S.positionMs+(S.playing?Date.now()-at:0);$("bar").style.width=(S.durationMs?Math.min(100,p/S.durationMs*100):0)+"%"}
+/* A press counts at once; an answer to an older look at the party is left out. */
+function send(path,body){busy++;return ask(path,body).then(function(s){busy--;show(s);setTimeout(look,400);return s},function(e){busy--;tell(e);look()})}
+function look(){var b=busy;return ask("state").then(function(s){if(b===busy&&!busy)show(s)},function(){if(++misses>2){$("over").hidden=false;$("join").hidden=$("party").hidden=true}})}
+var songs=[],asked=0;
+function search(){var n=++asked;ask("songs?q="+encodeURIComponent($("find").value)).then(function(r){if(n===asked){songs=r.songs;found()}},tell)}
+function found(){once("found",[songs,S.next.map(function(o){return o.id}),S.now&&S.now.id],function(){var f=$("found"),coming={};S.next.forEach(function(o){coming[o.id]=1});if(S.now)coming[S.now.id]=1;f.textContent="";
+ if(!songs.length)f.appendChild(el("p","small","No songs found."));
+ songs.forEach(function(o){var b=el("button","vote"+(coming[o.id]?" on":""));b.dataset.id="a"+o.id;b.disabled=!!coming[o.id];b.setAttribute("aria-label",(coming[o.id]?"Added: ":"Add ")+o.title);b.appendChild(icon(coming[o.id]?DONE:ADD));b.onclick=function(){send("add",{id:o.id}).then(function(s){if(s)say(o.title+" is in the queue.")})};f.appendChild(row(o,b,o.artist))})})}
+function open(n){tab=n;$("t0").setAttribute("aria-selected",!n);$("t1").setAttribute("aria-selected",!!n);$("next").hidden=!!n;$("add").hidden=!n;if(n)search()}
+$("t0").onclick=function(){open(0)};$("t1").onclick=function(){open(1)};
+$("skipper").onclick=function(){send("skip",{on:!S.skip.mine})};
+var typed;$("find").oninput=function(){clearTimeout(typed);typed=setTimeout(search,250)};
+document.querySelector("form").onsubmit=function(e){e.preventDefault();ask("join",{name:$("name").value}).then(function(r){me=r.guest;try{localStorage.setItem(KEY,me)}catch(x){}look()},tell)};
+if(window.FontFace)new FontFace("Inter","url("+base+"font)",{weight:"100 900"}).load().then(function(f){document.fonts.add(f)},function(){});
+open(0);look();
+setInterval(function(){if(!document.hidden)look()},2000);setInterval(place,500);
+document.addEventListener("visibilitychange",function(){if(!document.hidden)look()});
+</script></body></html>

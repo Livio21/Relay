@@ -2,6 +2,10 @@ package dev.relay.music
 
 import dev.relay.music.settings.DepthSource
 import dev.relay.music.extension.DepthAddOn
+import dev.relay.music.party.PartyRules
+import dev.relay.music.party.PartyServer
+import dev.relay.music.party.partyAddress
+import dev.relay.music.party.smallCover
 import dev.relay.music.playback.DeviceVolume
 import android.content.Intent
 import android.content.IntentFilter
@@ -50,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import dev.relay.music.library.LocalMusicSource
 import dev.relay.music.library.DownloadDetails
 import dev.relay.music.library.DownloadsController
@@ -422,6 +427,9 @@ class MainActivity : ComponentActivity() {
     private var pendingExtensionUninstallPackage: String? = null
 
     private var lanPairingQr by mutableStateOf<ImageBitmap?>(null)
+    private var party by mutableStateOf(PartyUiState())
+    private var partyServer: PartyServer? = null
+    private var partyJob: Job? = null
     private var discoveredLanHosts by mutableStateOf(emptyList<DiscoveredLanHost>())
     private var discoveringLanMode by mutableStateOf<LanPairingLink.Mode?>(null)
     private val lanAdvertiser by lazy { LanAdvertiser(this) }
@@ -1038,6 +1046,7 @@ class MainActivity : ComponentActivity() {
                     discoveredLanHosts = discoveredLanHosts,
                     discoveringLanMode = discoveringLanMode,
                     lanPairingQr = lanPairingQr,
+                    party = party,
                     localProfile = localProfile,
                     listeningEvents = listeningEvents,
                     nowEpochMs = nowEpochMs,
@@ -1081,6 +1090,9 @@ class MainActivity : ComponentActivity() {
                     onConfirmPlayTogether = ::confirmPlayTogether,
                     onLeavePlayTogether = ::leavePlayTogether,
                     onResyncPlayTogether = ::resyncPlayTogether,
+                    onStartParty = ::startParty,
+                    onEndParty = ::endParty,
+                    onPartyRulesChange = ::changePartyRules,
                     onScanNetwork = ::toggleLanDiscovery,
                     onJoinDiscovered = ::joinDiscovered,
                     onScanPairingLink = { scanPairingLink() },
@@ -1308,6 +1320,7 @@ class MainActivity : ComponentActivity() {
         musicBrainzApi.close()
         appleSearchApi.close()
         lyricsApi.close()
+        partyServer?.close()
         playerEngine.release()
         runCatching { unregisterReceiver(extensionInstallReceiver) }
         lanAdvertiser.unregister()
@@ -2653,6 +2666,61 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun startParty() {
+        if (partyServer != null) return
+        val address = partyAddress()
+        if (address == null) {
+            party = party.copy(message = "Connect to Wi-Fi or turn on your hotspot, then start the party.")
+            return
+        }
+        val server = PartyServer(
+            address,
+            file = { name -> runCatching { assets.open(if (name == PartyServer.FONT) PARTY_FONT else name).use { it.readBytes() } }.getOrNull() },
+            cover = { smallCover(this, it.artworkUri) },
+            onQueueChanged = { runOnUiThread(::arrangeParty) },
+            onSkip = { runOnUiThread { if (partyServer != null) playerEngine.skipNext() } },
+        )
+        partyServer = server
+        party = party.copy(message = null)
+        partyJob = activityScope.launch {
+            val started = withContext(Dispatchers.IO) { runCatching { server.start() }.isSuccess }
+            if (!started) {
+                endParty()
+                party = party.copy(message = "Could not start the party on this network.")
+                return@launch
+            }
+            server.setRules(party.rules)
+            party = party.copy(link = server.link, qr = generateLanQr("http://${server.link}"))
+            launch { playerEngine.state.collect { server.follow(it) } }
+            launch { snapshotFlow { tracks }.collect { server.setLibrary(it) } }
+            while (true) {
+                val guests = server.guestsHere()
+                if (guests != party.guests) party = party.copy(guests = guests)
+                delay(PARTY_LOOK_MS)
+            }
+        }
+    }
+
+    private fun endParty() {
+        partyJob?.cancel()
+        partyServer?.close()
+        partyServer = null
+        party = PartyUiState(rules = party.rules)
+    }
+
+    private fun changePartyRules(rules: PartyRules) {
+        party = party.copy(rules = rules)
+        partyServer?.setRules(rules)
+        arrangeParty()
+    }
+
+    /** Puts what the guests added and voted for into the queue. The song that is playing goes on. */
+    private fun arrangeParty() {
+        val state = playerEngine.state.value
+        val edit = partyServer?.arranged(state, ::playable) ?: return
+        applyQueueEdit(edit, state.isPlaying || state.queue.isEmpty(), state.positionMs, keepPosition = true)
+    }
+
     private fun localLanAddress(): String = Collections.list(NetworkInterface.getNetworkInterfaces())
         .flatMap { Collections.list(it.inetAddresses) }
         .firstOrNull { it.isSiteLocalAddress && !it.isLoopbackAddress }?.hostAddress ?: "LOCAL-IP"
@@ -2818,13 +2886,12 @@ class MainActivity : ComponentActivity() {
         messenger.info("Added to queue.", longLength = false)
     }
 
+    private fun playable(track: Track): Track? =
+        (offlineDownloadUris[track.key()] ?: track.playbackUri.ifBlank { track.extensionStreamPlaceholder() })?.let { track.copy(playbackUri = it) }
+
     /** Extension tracks without an eager stream URL queue as a placeholder the service resolves. */
     private fun queueableTracks(songs: List<Track>): List<Track>? {
-        val playable = songs.mapNotNull { track ->
-            val uri = offlineDownloadUris[track.key()]
-                ?: track.playbackUri.ifBlank { track.extensionStreamPlaceholder() }
-            uri?.let { track.copy(playbackUri = it) }
-        }
+        val playable = songs.mapNotNull(::playable)
         if (playable.isEmpty()) messenger.info("This track has no playable source.", longLength = true)
         return playable.ifEmpty { null }
     }
@@ -3259,6 +3326,8 @@ class MainActivity : ComponentActivity() {
         private const val ACTION_EXTENSION_INSTALL_STATUS = "dev.relay.music.EXTENSION_INSTALL_STATUS"
         private const val UNDO_SHOWN_MS = 10_000L
         private const val QUEUE_SAVE_INTERVAL_MS = 15_000L
+        private const val PARTY_LOOK_MS = 2_000L
+        private const val PARTY_FONT = "composeResources/relay.composeapp.generated.resources/font/inter_variable.ttf"
         }
 }
 

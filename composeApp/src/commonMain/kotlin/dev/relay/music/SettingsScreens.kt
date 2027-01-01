@@ -66,6 +66,7 @@ import dev.relay.music.ui.RelayIcons
 import dev.relay.music.ui.RelayType
 import dev.relay.music.playback.newShuffleProfile
 import dev.relay.music.haptics.HapticIntensity
+import dev.relay.music.party.PartyRules
 import dev.relay.music.settings.RelaySettings
 import dev.relay.music.sync.DiscoveredLanHost
 import dev.relay.music.sync.LanPairingLink
@@ -124,6 +125,10 @@ internal fun SettingsScreen(
     onConfirmPlayTogether: (Boolean) -> Unit = {},
     onLeavePlayTogether: () -> Unit = {},
     onResyncPlayTogether: () -> Unit = {},
+    party: PartyUiState = PartyUiState(),
+    onStartParty: (() -> Unit)? = null,
+    onEndParty: () -> Unit = {},
+    onPartyRulesChange: (PartyRules) -> Unit = {},
     onBackupScheduleChange: (BackupSchedule) -> Unit,
     onAutoBackupExpiryChange: (Int) -> Unit,
     connectionState: LastFmConnectionState,
@@ -180,6 +185,7 @@ internal fun SettingsScreen(
                     SettingsSubmenu.BACKUP -> HostFeature.BACKUP in features
                     SettingsSubmenu.ADVANCED -> onExportDiagnostics != null
                     SettingsSubmenu.SYNC -> onSyncExport != null && onSyncImport != null
+                    SettingsSubmenu.PARTY -> onStartParty != null
                     SettingsSubmenu.WALLPAPER -> onOpenAlbumWallpaperPicker != null
                     // Opens from appearance.
                     in APPEARANCE_PAGES -> false
@@ -234,6 +240,7 @@ internal fun SettingsScreen(
                     onScanPairingLink = onScanPairingLink,
                 )
             }
+            SettingsSubmenu.PARTY -> if (onStartParty != null) PartySettings(party, onStartParty, onEndParty, onPartyRulesChange)
             SettingsSubmenu.THEME_PACKS -> {
                 ThemePackSettings(settings, onImportThemePack, onApplyThemePack, onRemoveThemePack, onImportThemeBackground)
             }
@@ -266,6 +273,7 @@ internal enum class SettingsSubmenu(val title: String) {
     STORAGE("storage"),
     BACKUP("backup and restore"),
     SYNC("device sync"),
+    PARTY("party mode"),
     APPEARANCE("appearance"),
     COLOURS("colours"),
     PLAYER("player"),
