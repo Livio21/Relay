@@ -542,6 +542,10 @@ const heard = (v) => {
     k = floor(x);
   return calm ? 0.35 : mix(0.25, mix(spec[k], spec[k + 1], x - k), power);
 };
+const speaker = () => {
+  ac ||= new (window.AudioContext || window.webkitAudioContext)();
+  ac.resume();
+};
 function play(v) {
   on = v;
   document.body.classList.toggle("playing", on);
@@ -550,15 +554,14 @@ function play(v) {
   who();
   if (!from() && !audio.getAttribute("src")) return;
   if (!on) return audio.pause();
-  if (!ac) {
-    ac = new (window.AudioContext || window.webkitAudioContext)();
+  speaker();
+  if (!an) {
     an = ac.createAnalyser();
     an.fftSize = 1024;
     an.smoothingTimeConstant = 0.6;
     bins = new Uint8Array(an.frequencyBinCount);
     ac.createMediaElementSource(audio).connect(an).connect(ac.destination);
   }
-  ac.resume();
   audio.play().catch(() => {});
   if (from() && !track) nextTrack();
   fill();
@@ -1100,6 +1103,21 @@ $("#pv").addEventListener("click", () => (track ? nextTrack(true) : setGenre(gen
 $("#kinds").style.setProperty("--n", kinds.length);
 kinds.forEach((b, i) => b.addEventListener("click", () => setGenre(i)));
 $$(".mac").forEach((a) => a.addEventListener("click", () => $(".note", a.closest(".tx")).classList.add("on")));
+/* the switch in the share section: one short tick of noise, lower when it opens again */
+$(".click").addEventListener("click", ({ currentTarget: b }) => {
+  const shut = b.getAttribute("aria-pressed") !== "true";
+  b.setAttribute("aria-pressed", shut);
+  speaker();
+  const tick = ac.createBufferSource(),
+    tone = ac.createBiquadFilter(),
+    buf = ac.createBuffer(1, ac.sampleRate * 0.03, ac.sampleRate);
+  buf.getChannelData(0).forEach((_, i, d) => (d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 8));
+  tone.type = "bandpass";
+  tone.frequency.value = shut ? 2600 : 1500;
+  tick.buffer = buf;
+  tick.connect(tone).connect(ac.destination);
+  tick.start();
+});
 const stage = $("#stage");
 stage.addEventListener("pointermove", (ev) => {
   if (ev.pointerType !== "touch") {

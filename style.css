@@ -301,6 +301,42 @@ button {
   font-size: 15px;
 }
 
+/* the switch in the share section: open until it is pressed, then the line goes through */
+.click {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 0 14px;
+  align-items: center;
+  min-height: 48px;
+  margin-top: 12px;
+  text-align: left;
+  font-size: 15px;
+  line-height: 1.35;
+  -webkit-tap-highlight-color: transparent;
+}
+.click svg {
+  overflow: visible;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.click .arm {
+  transform-origin: 16px 20px;
+  transform: rotate(-32deg);
+  transition: transform 0.07s ease-in;
+}
+.click[aria-pressed="true"] .arm {
+  transform: none;
+}
+/* both lines hold the same place, so nothing moves when they change */
+.click span {
+  grid-area: 1 / 2;
+}
+.click[aria-pressed="false"] span:last-child,
+.click[aria-pressed="true"] span:nth-of-type(1) {
+  visibility: hidden;
+}
+
 /* the bar that stays: the app's own, over the blurred cover of the song. On a computer the song is at the left
    and the buttons in the middle with the line under them, on a phone the line is on top. */
 #bar {
@@ -617,6 +653,9 @@ button {
   .tx .get {
     margin-top: 8px;
   }
+  .click {
+    display: none; /* no room for it here */
+  }
   .tx .foot {
     margin-top: -4px;
     gap: 0 10px;
@@ -673,7 +712,7 @@ html:not(.js) #stage {
 html:not(.js) #track {
   height: auto !important;
 }
-html:not(.js) :is(#gl, #wait, #bar, #kinds, .steps) {
+html:not(.js) :is(#gl, #wait, #bar, #kinds, .steps, .click) {
   display: none;
 }
 html:not(.js) #ts {
